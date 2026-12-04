@@ -231,6 +231,7 @@ export const test = base.extend<Fixtures>({
     await page.getByLabel('Dev role', { exact: true }).selectOption(devRole);
     await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Refresh overview', exact: true })).toBeEnabled();
     await provide(page);
     expect(errors, 'No uncaught browser errors').toEqual([]);
   },

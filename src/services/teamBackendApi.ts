@@ -11,6 +11,22 @@ const json = (method: string, value?: unknown): RequestInit => ({ method, body: 
 const campaigns = () => requestTeamApi<TeamCampaign[]>(endpoint);
 const runsFor = (id: string) => requestTeamApi<TeamRun[]>(`${endpoint}/${encodeURIComponent(id)}/runs`);
 
+async function overviewScenarios() {
+  try {
+    const page = await scenarios.search({ pageSize: 5, status: "ACTIVE" });
+    return { totalCount: page.totalCount, items: page.items.map(row => ({
+      id: row.id, name: row.name, category: row.category,
+      map: row.mapName ?? "", weather: row.weatherPreset ?? "",
+      version: row.latestVersionNumber > 0 ? `v${row.latestVersionNumber}` : "Draft",
+      status: row.latestVersionStatus === "READY" ? "Active" as const : "Draft" as const,
+    })) };
+  } catch (error) {
+    if (!(error instanceof TeamApiError) || error.status !== 403) throw error;
+    const page = await scenarios.ready({ pageSize: 5 });
+    return { totalCount: page.totalCount, items: page.items.map(teamScenarioFromReady) };
+  }
+}
+
 async function allUiScenarios(filters: Parameters<AutoScenarioApi["listScenarios"]>[0] = {}) {
   try { return await scenarios.listScenarios(filters); }
   catch (error) {
@@ -101,19 +117,17 @@ export const teamBackendApi: AutoScenarioApi = {
   },
   saveWorkers: workers => mockApi.saveWorkers(workers),
   async getOverview(): Promise<OverviewData> {
-    const all = await campaigns();
+    const [all, scenarioPage] = await Promise.all([campaigns(), overviewScenarios()]);
     const runs = (await Promise.all(all.filter(item => item.runCount > 0).map(item => runsFor(item.id)))).flat();
-    let totalScenarios: number;
-    try { totalScenarios = (await scenarios.search({ pageSize: 1 })).totalCount; }
-    catch (error) { if (!(error instanceof TeamApiError) || error.status !== 403) throw error; totalScenarios = (await scenarios.ready({ pageSize: 1 })).totalCount; }
     const terminal = runs.filter(item => item.verdict);
     const days = Array.from({ length: 7 }, (_, index) => { const date = new Date(); date.setDate(date.getDate() - 6 + index); return date; });
     const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-    return { totalScenarios, activeCampaigns: all.filter(item => item.status === "Running").length,
+    return { totalScenarios: scenarioPage.totalCount, activeCampaigns: all.filter(item => item.status === "Running").length,
       passRate: terminal.length ? Math.round(terminal.filter(item => item.verdict === "PASS").length / terminal.length * 1000) / 10 : 0,
       failureClusters: 0, weeklyRuns: days.map(date => runs.filter(run => run.finishedAt && dayKey(new Date(run.finishedAt)) === dayKey(date)).length),
       weeklyLabels: days.map(date => date.toLocaleDateString(undefined, { weekday: "short" })),
       recentActivity: all.slice(0, 5).map(item => ({ id: item.id, title: item.name, detail: `${item.code} · ${item.status} · ${item.runCount} runs`, time: item.createdAt, type: "info" })),
+      preview: { campaigns: all.map(campaignToUi), scenarios: scenarioPage.items },
     };
   },
 };

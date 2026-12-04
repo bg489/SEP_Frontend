@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocale } from "../localeContext";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useModalDialog } from "../hooks/useModalDialog";
+import { pollWhileVisible } from "../utils/pollWhileVisible";
 import type { AppPage, UserRole } from "../types";
 import type { TeamApiClient, TeamCatalog, TeamMap, TeamPage } from "../services/teamContracts";
 import type { OracleConfig, RankResult, ReadyVersion, RunResult, TeamCampaign, TeamRun, WorkerIntegration } from "../services/teamOperations";
@@ -26,6 +27,9 @@ const safeDate = (value: string | null | undefined, locale: string) => value ? n
 const editable = (campaign: TeamCampaign) => !["Running", "Completed"].includes(campaign.status);
 const suiteEditable = (campaign: TeamCampaign) => editable(campaign) && campaign.runCount === 0;
 const activeRun = (run: TeamRun) => ["Queued", "Claimed", "Running"].includes(run.status);
+const campaignRefreshMs = 30_000;
+const queueRefreshMs = 15_000;
+const videoArrivalWindowMs = 90_000;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const workerProfileKey = "autoscenariox.team-worker.mock-profile";
 const loadLocalWorkerProfile = (): WorkerIntegration => {
@@ -96,7 +100,11 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const isOraclePage = page === "oracles";
   const isPriorityPage = page === "priority";
   const isExecutionPage = ["execution", "run-detail", "failures", "review", "report"].includes(page);
-  const selectedRun = runs.find(item => item.id === runId);
+  const selectedRun = runs.find(item => item.id === runId && item.campaignId === campaignId);
+  const selectedRunId = selectedRun?.id;
+  const selectedRunStatus = selectedRun?.status;
+  const selectedRunVerdict = selectedRun?.verdict;
+  const hasActiveCampaign = campaigns.some(item => item.status === "Running" || (item.status === "Queued" && item.runCount > 0));
   const rankInputsValid = Number.isInteger(seed) && seed >= -2147483648 && seed <= 2147483647
     && Number.isFinite(riskWeight) && riskWeight >= 0 && riskWeight <= 1
     && Number.isFinite(diversityWeight) && diversityWeight >= 0 && diversityWeight <= 1
@@ -131,85 +139,91 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     let alive = true;
     setLoading(true); setError("");
     if (isWorkerPage) { setLoading(false); return () => { alive = false; }; }
-    const requests = isOraclePage ? [api.listOracleConfigs()]
-      : [api.listCampaigns(), api.listStrategies()];
-    void Promise.allSettled(requests).then(values => {
-      if (!alive) return;
-      if (isOraclePage) {
-        if (values[0].status === "fulfilled") setOracles(values[0].value as OracleConfig[]);
-      } else {
-        if (values[0].status === "fulfilled") {
-          const data = values[0].value as TeamCampaign[];
-          setCampaigns(data);
-          setCampaignId(current => data.some(item => item.id === current) ? current : data[0]?.id ?? "");
+    const timer = window.setTimeout(() => {
+      const requests = isOraclePage ? [api.listOracleConfigs()]
+        : [api.listCampaigns(), api.listStrategies()];
+      void Promise.allSettled(requests).then(values => {
+        if (!alive) return;
+        if (isOraclePage) {
+          if (values[0].status === "fulfilled") setOracles(values[0].value as OracleConfig[]);
+        } else {
+          if (values[0].status === "fulfilled") {
+            const data = values[0].value as TeamCampaign[];
+            setCampaigns(data);
+            setCampaignId(current => data.some(item => item.id === current) ? current : data[0]?.id ?? "");
+          }
+          if (values[1].status === "fulfilled") setStrategies(values[1].value as Strategy[]);
         }
-        if (values[1].status === "fulfilled") setStrategies(values[1].value as Strategy[]);
-      }
-      const rejected = values.find(value => value.status === "rejected");
-      if (rejected?.status === "rejected") setError(errorText(rejected.reason));
-      setUpdatedAt(new Date().toISOString()); setLoading(false);
-    });
-    return () => { alive = false; };
+        const rejected = values.find(value => value.status === "rejected");
+        if (rejected?.status === "rejected") setError(errorText(rejected.reason));
+        setUpdatedAt(new Date().toISOString()); setLoading(false);
+      });
+    }, 0);
+    return () => { alive = false; window.clearTimeout(timer); };
   }, [api, page, isOraclePage, isWorkerPage, revision]);
 
   useEffect(() => {
-    if (!campaignId || isOraclePage || isWorkerPage) return;
-    let alive = true;
-    void api.getCampaign(campaignId).then(data => {
-      if (alive) setCampaigns(current => current.map(item => item.id === data.id ? data : item));
-    }).catch(reason => { if (alive) setError(errorText(reason)); });
-    return () => { alive = false; };
-  }, [api, campaignId, isOraclePage, isWorkerPage, revision]);
+    if (!isExecutionPage || !hasActiveCampaign || loading) return;
+    return pollWhileVisible(async isCurrent => {
+      try {
+        const data = await api.listCampaigns();
+        if (isCurrent()) { setCampaigns(data); setUpdatedAt(new Date().toISOString()); }
+      } catch (reason) { if (isCurrent()) setError(errorText(reason)); }
+    }, campaignRefreshMs, false);
+  }, [api, isExecutionPage, hasActiveCampaign, loading, revision]);
 
   useEffect(() => {
-    if (!isExecutionPage) return;
-    let alive = true;
-    let busy = false;
-    const timer = window.setInterval(() => {
-      if (busy) return;
-      busy = true;
-      void api.listCampaigns().then(data => {
-        if (alive) { setCampaigns(data); setUpdatedAt(new Date().toISOString()); }
-      }).catch(reason => { if (alive) setError(errorText(reason)); }).finally(() => { busy = false; });
-    }, 5000);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, [api, isExecutionPage]);
+    setRuns([]); setRunId(""); setResult(null);
+  }, [campaignId, isExecutionPage]);
 
   useEffect(() => {
-    if (!isExecutionPage || !campaignId) { setRuns([]); setRunId(""); setResult(null); return; }
-    let alive = true;
-    let busy = false;
-    setRunsLoading(true); setRuns([]); setRunId(""); setResult(null);
-    const load = async () => {
-      if (busy) return;
-      busy = true;
+    if (!isExecutionPage || !campaignId) return;
+    setRunsLoading(true);
+    return pollWhileVisible(async isCurrent => {
       try {
         const data = await api.listRuns(campaignId);
-        if (alive) { setRuns(data); setRunId(current => data.some(item => item.id === current) ? current : data[0]?.id ?? ""); setUpdatedAt(new Date().toISOString()); }
-      } catch (reason) { if (alive) setError(errorText(reason)); }
-      finally { busy = false; if (alive) setRunsLoading(false); }
-    };
-    void load();
-    const timer = window.setInterval(() => { void load(); }, 5000);
-    return () => { alive = false; window.clearInterval(timer); };
+        if (isCurrent()) {
+          setRuns(data); setRunId(current => data.some(item => item.id === current) ? current : data[0]?.id ?? "");
+          setUpdatedAt(new Date().toISOString());
+        }
+        return data.some(activeRun);
+      } catch (reason) { if (isCurrent()) setError(errorText(reason)); }
+      finally { if (isCurrent()) setRunsLoading(false); }
+    }, queueRefreshMs);
   }, [api, campaignId, isExecutionPage, revision]);
 
   useEffect(() => {
-    if (!runId || !isExecutionPage) { setResult(null); return; }
-    let alive = true;
-    let busy = false;
+    if (!selectedRunId || !isExecutionPage) { setResult(null); return; }
     setResultLoading(true); setResult(null);
-    const load = async () => {
-      if (busy) return;
-      busy = true;
-      try { const data = await api.getRunResult(runId); if (alive) setResult(data); }
-      catch (reason) { if (alive) setError(errorText(reason)); }
-      finally { busy = false; if (alive) setResultLoading(false); }
-    };
-    void load();
-    const timer = window.setInterval(() => { void load(); }, 5000);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, [api, runId, isExecutionPage]);
+    const deadline = Date.now() + videoArrivalWindowMs;
+    let videoCheckUntil: number | undefined;
+    let errorMessage = "";
+    let consecutiveFailures = 0;
+    return pollWhileVisible(async isCurrent => {
+      if (videoCheckUntil !== undefined && Date.now() >= videoCheckUntil) return false;
+      try {
+        const data = await api.getRunResult(selectedRunId);
+        if (!isCurrent()) return false;
+        setResult(data);
+        if (errorMessage) {
+          const previousError = errorMessage;
+          setError(current => current === previousError ? "" : current);
+          errorMessage = "";
+        }
+        consecutiveFailures = 0;
+        // Telemetry and verdict arrive before the worker finishes uploading the recording.
+        videoCheckUntil = Math.min(deadline, Date.parse(data.finishedAt ?? "") + videoArrivalWindowMs);
+        return !data.hasVideo && Date.now() < videoCheckUntil;
+      } catch (reason) {
+        if (isCurrent()) {
+          errorMessage = errorText(reason);
+          setError(errorMessage);
+        }
+        consecutiveFailures += 1;
+        return consecutiveFailures < 2;
+      } finally { if (isCurrent()) setResultLoading(false); }
+    }, queueRefreshMs);
+  }, [api, selectedRunId, selectedRunStatus, selectedRunVerdict, isExecutionPage, revision]);
 
   useEffect(() => {
     if (!builderOpen || form.suiteLocked) return;
@@ -303,7 +317,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
 
   return <div className="team-operations">
     {isPriorityPage && rank && <RankingHistory metrics={rank.metrics} />}
-    {isExecutionPage && runs.some(run => run.id === runId && ["Claimed", "Running"].includes(run.status)) && <RunProgressPanel client={client} runId={runId} />}
+    {isExecutionPage && selectedRunId && (selectedRunStatus === "Claimed" || selectedRunStatus === "Running") && <RunProgressPanel client={client} runId={selectedRunId} />}
     <section className="ops-intro card">
       <div><span className="ops-eyebrow">AUTOSCENARIOX · {t("CONNECTED WORKSPACE", "KHÔNG GIAN KẾT NỐI")}</span>
         <h2>{isWorkerPage ? t("CARLA worker", "Worker CARLA") : isOraclePage ? t("Oracle configurations", "Cấu hình Oracle") : isPriorityPage ? t("Scenario prioritization", "Ưu tiên scenario") : isExecutionPage ? t("Execution & evidence", "Thực thi & bằng chứng") : t("Test campaigns", "Chiến dịch kiểm thử")}</h2>
@@ -374,7 +388,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
           {!isExecutionPage && <div className="ops-actions ops-section-space"><button className="btn btn-secondary" onClick={() => onNavigate?.("priority")}><Icon name="priority" />{t("Prioritize this suite", "Ưu tiên bộ test")}</button><button className="btn btn-primary" onClick={() => onNavigate?.("execution")}><Icon name="play" />{t("Execution & results", "Thực thi & kết quả")}</button></div>}
           <details className="ops-section-space"><summary>{t("Full campaign details", "Chi tiết campaign đầy đủ")}</summary><pre className="ops-json">{pretty(selected)}</pre></details>
         </section>}
-        {isExecutionPage && selected && <section className="card ops-panel"><div className="ops-panel-heading"><div><h3>{t("Scenario runs", "Các run scenario")}</h3><p>{t("Updates every 5 seconds. A PASS verdict is shown only when returned by the backend oracle.", "Cập nhật mỗi 5 giây. Chỉ hiển thị PASS khi Oracle backend trả về kết quả đó.")}</p></div>{onNavigate && <button className="btn btn-secondary" onClick={() => onNavigate("nodes")}><Icon name="nodes" />{t("Worker status", "Trạng thái worker")}</button>}</div>{runsLoading && <div className="ops-loading">{spinner}{t("Loading runs…", "Đang tải run…")}</div>}<div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>Scenario</th><th>{t("State", "Trạng thái")}</th><th>{t("Verdict", "Kết luận")}</th><th>Seed</th><th>{t("Started / finished", "Bắt đầu / kết thúc")}</th><th>{t("Evidence", "Bằng chứng")}</th></tr></thead><tbody>{runs.map(run => <tr key={run.id} className={runId === run.id ? "selected" : ""}><td><b>{run.scenarioName}</b><small>#{run.sortOrder + 1} · {run.scenarioCode} · v{run.versionNumber} · {run.category}</small><small>{run.mapName ?? "—"} · {run.weatherPreset ?? "—"}</small>{run.errorMessage && <p className="ops-run-error">{run.errorMessage}</p>}</td><td><span className={`ops-status ${activeRun(run) ? "active" : ""}`}>{run.status}</span></td><td><span className={`ops-verdict ${run.verdict?.toLowerCase() ?? "pending"}`}>{run.verdict ?? t("Pending", "Chưa có")}</span></td><td>{run.seed ?? "—"}</td><td>{safeDate(run.startedAt, locale)}<small>{safeDate(run.finishedAt, locale)}</small></td><td><button className="btn btn-secondary" onClick={() => setRunId(run.id)}><Icon name="eye" />{t("Inspect", "Xem chi tiết")}</button></td></tr>)}</tbody></table></div>{!runsLoading && !runs.length && <div className="ops-empty">{t("No runs exist for this campaign. Start the campaign, then activate the worker to execute queued runs.", "Campaign chưa có run. Hãy chạy campaign, rồi kích hoạt worker để thực thi run trong hàng đợi.")}</div>}</section>}
+        {isExecutionPage && selected && <section className="card ops-panel"><div className="ops-panel-heading"><div><h3>{t("Scenario runs", "Các run scenario")}</h3><p>{t("Active runs are checked about every 15 seconds while this tab is visible. Use Refresh to load the latest evidence.", "Các run đang chạy được kiểm tra khoảng 15 giây một lần khi tab đang mở. Bấm Làm mới để tải bằng chứng mới nhất.")}</p></div>{onNavigate && <button className="btn btn-secondary" onClick={() => onNavigate("nodes")}><Icon name="nodes" />{t("Worker status", "Trạng thái worker")}</button>}</div>{runsLoading && <div className="ops-loading">{spinner}{t("Loading runs…", "Đang tải run…")}</div>}<div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>Scenario</th><th>{t("State", "Trạng thái")}</th><th>{t("Verdict", "Kết luận")}</th><th>Seed</th><th>{t("Started / finished", "Bắt đầu / kết thúc")}</th><th>{t("Evidence", "Bằng chứng")}</th></tr></thead><tbody>{runs.map(run => <tr key={run.id} className={runId === run.id ? "selected" : ""}><td><b>{run.scenarioName}</b><small>#{run.sortOrder + 1} · {run.scenarioCode} · v{run.versionNumber} · {run.category}</small><small>{run.mapName ?? "—"} · {run.weatherPreset ?? "—"}</small>{run.errorMessage && <p className="ops-run-error">{run.errorMessage}</p>}</td><td><span className={`ops-status ${activeRun(run) ? "active" : ""}`}>{run.status}</span></td><td><span className={`ops-verdict ${run.verdict?.toLowerCase() ?? "pending"}`}>{run.verdict ?? t("Pending", "Chưa có")}</span></td><td>{run.seed ?? "—"}</td><td>{safeDate(run.startedAt, locale)}<small>{safeDate(run.finishedAt, locale)}</small></td><td><button className="btn btn-secondary" onClick={() => setRunId(run.id)}><Icon name="eye" />{t("Inspect", "Xem chi tiết")}</button></td></tr>)}</tbody></table></div>{!runsLoading && !runs.length && <div className="ops-empty">{t("No runs exist for this campaign. Start the campaign, then activate the worker to execute queued runs.", "Campaign chưa có run. Hãy chạy campaign, rồi kích hoạt worker để thực thi run trong hàng đợi.")}</div>}</section>}
         {isExecutionPage && runId && <section className="card ops-panel">{resultLoading ? <div className="ops-loading">{spinner}{t("Loading oracle result…", "Đang tải kết quả Oracle…")}</div> : result && <><div className="ops-panel-heading"><div><span className="ops-eyebrow">{t("ACTUAL BACKEND RESULT", "KẾT QUẢ THỰC TẾ BACKEND")}</span><h3>{result.scenarioName} · v{result.versionNumber}</h3><p>{result.campaignCode ?? result.campaignName} · {result.scenarioCode} · {result.status}</p></div><span className={`ops-verdict large ${result.verdict?.toLowerCase() ?? "pending"}`}>{result.verdict ?? t("Awaiting oracle", "Đợi Oracle")}</span></div><dl className="ops-facts"><div><dt>Run ID</dt><dd className="ops-id">{result.runId}</dd></div><div><dt>{t("Duration", "Thời gian")}</dt><dd>{result.durationS === null ? "—" : `${result.durationS.toFixed(2)} s`}</dd></div><div><dt>{t("Outcome", "Kết quả thực thi")}</dt><dd>{result.outcome ?? "—"}</dd></div><div><dt>{t("Infrastructure retries", "Lần thử lại hạ tầng")}</dt><dd>{result.infraRetryCount}</dd></div><div><dt>{t("Telemetry received", "Đã nhận telemetry")}</dt><dd>{safeDate(result.telemetryReceivedAt, locale)}</dd></div><div><dt>{t("Started / finished", "Bắt đầu / kết thúc")}</dt><dd>{safeDate(result.startedAt, locale)}<br />{safeDate(result.finishedAt, locale)}</dd></div><div><dt>Seed</dt><dd>{result.seed ?? "—"}</dd></div><div><dt>{t("Content hash", "Mã băm nội dung")}</dt><dd className="ops-id">{selectedRun?.contentHash ?? "—"}</dd></div></dl><div className="ops-actions"><button className="btn btn-secondary" disabled={pending("download-result")} onClick={() => void perform("download-result", async () => { await api.downloadRunResult(result.runId); })}>{pending("download-result") ? spinner : <Icon name="download" />}{t("Download result JSON", "Tải kết quả JSON")}</button><button className="btn btn-secondary" disabled={!result.hasVideo || !api.supportsVideoMedia || pending("preview-video")} onClick={previewVideo}>{pending("preview-video") ? spinner : <Icon name="play" />}{t("Watch camera video", "Xem video camera")}</button><button className="btn btn-secondary" disabled={!result.hasVideo || pending("download-video")} onClick={() => void perform("download-video", async () => { await api.downloadVideo(result.runId); })}>{pending("download-video") ? spinner : <Icon name="download" />}{t("Download camera video", "Tải video camera")}</button>{!result.hasVideo && <span className="ops-note">{t("No video has been uploaded for this run.", "Run này chưa có video được tải lên.")}</span>}</div>
           {!result.evaluations.length && <div className="ops-callout">{t("No oracle evaluation is available yet. Queued/running runs have no verdict; inspect worker logs if progress stops.", "Chưa có đánh giá Oracle. Run đang đợi/đang chạy chưa có kết luận; hãy xem nhật ký worker nếu tiến độ dừng.")}</div>}
           <div className="ops-evidence-summary"><span>{result.evaluations.length} {t("oracle evaluations", "lần đánh giá Oracle")}</span><span>{result.evaluations.reduce((sum, evaluation) => sum + evaluation.violations.length, 0)} {t("violations across evaluations", "vi phạm qua các lần đánh giá")}</span></div>{result.evaluations.map(evaluation => <article className="ops-evaluation" key={evaluation.id}><div className="ops-panel-heading"><h4>Oracle v{evaluation.oracleVersion}</h4><span className={`ops-verdict ${evaluation.verdict.toLowerCase()}`}>{evaluation.verdict}</span></div><p className="ops-note">{safeDate(evaluation.evaluatedAt, locale)} · {t("Config", "Cấu hình")} {evaluation.oracleConfigId} · {t("Evaluation", "Lần đánh giá")} {evaluation.id} · {evaluation.violations.length} {t("violations", "vi phạm")}</p>{evaluation.errorReason && <p className="ops-run-error">{evaluation.errorReason}</p>}{evaluation.violations.length ? <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Check", "Điều kiện")}</th><th>{t("Severity", "Mức độ")}</th><th>{t("Time", "Thời điểm")}</th><th>{t("Duration", "Thời lượng")}</th><th>{t("Measured evidence", "Bằng chứng đo được")}</th></tr></thead><tbody>{evaluation.violations.map(violation => <tr key={violation.id}><td><b>{violation.check}</b></td><td>{violation.severity}</td><td>{violation.t.toFixed(2)} s</td><td>{violation.durationS === null ? "—" : `${violation.durationS.toFixed(2)} s`}</td><td><pre className="ops-evidence-json">{pretty(violation.details)}</pre></td></tr>)}</tbody></table></div> : <p className="ops-note">{t("No violations were reported by this oracle evaluation.", "Lần đánh giá Oracle này không báo vi phạm.")}</p>}</article>)}<details className="ops-section-space"><summary>{t("Raw result JSON", "JSON kết quả đầy đủ")}</summary><pre className="ops-json">{pretty(result)}</pre></details></>}</section>}

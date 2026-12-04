@@ -61,18 +61,19 @@ test('FE-UT-052: Start stays pending until the backend creates the queued runs',
   await expect(page.getByRole('heading', { name: 'Scenario runs', exact: true })).toHaveCount(0);
   expect(operations.matching('POST', path)).toHaveLength(1);
 
-  // Keep the background refresh pending while checking the action's own notice.
-  const refresh = operations.holdNext('GET', '/api/v1/scenarios');
+  const scenarioReads = operations.matching('GET', '/api/v1/scenarios').length;
+  const queueRead = operations.holdNext('GET', `/api/v1/campaigns/${ids.campaign}/runs`);
   await held.release();
-  await refresh.received;
+  await queueRead.received;
   await expect(page.getByRole('heading', { name: 'Scenario runs', exact: true })).toBeVisible();
   expect(backend.campaigns.get(ids.campaign)!.runCount).toBe(2);
   await expect(page.locator('.toast')).toContainText(queuedNotice);
+  await queueRead.release();
   await expect(page.getByRole('row').filter({ hasText: 'Rain crossing' }).filter({ hasText: 'Pending' })).toContainText('Queued');
   await expect(page.getByRole('row').filter({ hasText: 'Highway braking' }).filter({ hasText: 'Pending' })).toContainText('Queued');
   await expect(resultPanel(page)).toContainText('Awaiting oracle');
   await expect(page.locator('.ops-evaluation')).toHaveCount(0);
-  await refresh.release();
+  expect(operations.matching('GET', '/api/v1/scenarios')).toHaveLength(scenarioReads);
 });
 
 for (const failure of ['API', 'network'] as const) {
@@ -104,13 +105,13 @@ test('FE-UT-053: polling displays backend queue progress and only the returned o
   await expect(resultPanel(page)).toContainText('Awaiting oracle');
   const runs = operations.runs(ids.campaign);
   operations.runLists.set(ids.campaign, [{ ...runs[0], status: 'Running', startedAt: timestamp }, runs[1]]);
-  await page.clock.fastForward(5000);
+  await page.clock.fastForward(16_000);
   await expect(rain()).toContainText('Running');
   await expect(rain()).toContainText('Pending');
   await expect(resultPanel(page)).toContainText('Awaiting oracle');
 
   operations.runLists.set(ids.campaign, [{ ...runs[0], status: 'Completed', verdict: 'FAIL', finishedAt: timestamp }, runs[1]]);
-  await page.clock.fastForward(5000);
+  await page.clock.fastForward(16_000);
   await expect(rain()).toContainText('Completed');
   await expect(rain()).toContainText('FAIL');
   await expect(resultPanel(page).locator('.ops-verdict.large')).toHaveText('FAIL');
@@ -153,7 +154,65 @@ test('FE-UT-053: a result API error clears the previous evidence and polling can
   await expect(page.getByRole('alert')).toContainText('Oracle result is unavailable.');
   await expect(resultPanel(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Watch camera video', exact: true })).toHaveCount(0);
-  await page.clock.fastForward(5000);
+  await page.clock.fastForward(16_000);
   await expect(resultPanel(page)).toContainText(runIds.highway);
   await expect(resultPanel(page)).not.toContainText(runIds.rain);
+});
+
+test('overview reads one preview and campaign snapshot until manually refreshed', async ({ workspace: page, operations }) => {
+  const refresh = page.getByRole('button', { name: 'Refresh overview', exact: true });
+  await expect(page.getByRole('heading', { name: 'Current campaigns', exact: true })).toBeVisible();
+  await page.clock.install();
+  const campaignPath = '/api/v1/campaigns';
+  const scenarioPath = '/api/v1/scenarios';
+  const completedRunsPath = `/api/v1/campaigns/${ids.completed}/runs`;
+  const checkCounts = (count: number) => {
+    expect(operations.matching('GET', campaignPath)).toHaveLength(count);
+    expect(operations.matching('GET', completedRunsPath)).toHaveLength(count);
+    const scenarioReads = operations.matching('GET', scenarioPath);
+    expect(scenarioReads).toHaveLength(count);
+    expect(new URL(scenarioReads[0].url()).searchParams.get('pageSize')).toBe('5');
+    expect(operations.matching('GET', `${scenarioPath}/${ids.rain}`)).toHaveLength(0);
+  };
+  checkCounts(1);
+  await page.clock.fastForward(60_000);
+  checkCounts(1);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  checkCounts(2);
+});
+
+test('completed runs remain idle and Refresh can load a later recording', async ({ workspace: page, operations }) => {
+  await page.clock.install();
+  await openQueue(page);
+  await page.getByRole('button', { name: 'Completed campaign', exact: true }).click();
+  await expect(resultPanel(page)).toContainText(runIds.completed);
+  const path = resultPath(runIds.completed);
+  const runRequestCount = operations.matching('GET', path).length;
+  expect(runRequestCount).toBe(1);
+
+  await page.clock.fastForward(60_000);
+  expect(operations.matching('GET', path)).toHaveLength(runRequestCount);
+  operations.results.set(runIds.completed, { hasVideo: true });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Watch camera video', exact: true })).toBeEnabled();
+  expect(operations.matching('GET', path)).toHaveLength(runRequestCount + 1);
+});
+
+test('a newly finished run briefly checks for its recording and stops once it arrives', async ({ workspace: page, operations }) => {
+  const now = new Date();
+  operations.results.set(runIds.completed, { finishedAt: now.toISOString() });
+  await page.clock.install({ time: now });
+  await openQueue(page);
+  await page.getByRole('button', { name: 'Completed campaign', exact: true }).click();
+  const preview = page.getByRole('button', { name: 'Watch camera video', exact: true });
+  await expect(preview).toBeDisabled();
+  const path = resultPath(runIds.completed);
+  expect(operations.matching('GET', path)).toHaveLength(1);
+
+  operations.results.set(runIds.completed, { finishedAt: now.toISOString(), hasVideo: true });
+  await page.clock.fastForward(16_000);
+  await expect(preview).toBeEnabled();
+  await page.clock.fastForward(120_000);
+  expect(operations.matching('GET', path)).toHaveLength(2);
 });

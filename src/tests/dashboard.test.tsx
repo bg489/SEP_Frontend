@@ -10,7 +10,7 @@ const empty: OverviewData = { totalScenarios: 0, activeCampaigns: 0, passRate: 0
 describe("API overview", () => {
   it.each(["Scenario Engineer", "Test Engineer", "Test Reviewer", "Administrator"] as UserRole[])("%s sees truthful empty data and the correct primary journey", async role => {
     const navigate = vi.fn();
-    render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}><TeamOverview overview={empty} scenarios={[]} campaigns={[]}
+    render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}><TeamOverview overview={empty}
       role={role} onNavigate={navigate} onScenario={vi.fn()} /></LocaleContext.Provider>);
     expect(screen.getByText("Weekly activity is not available yet.")).toBeVisible();
     expect(screen.getByText("No campaigns have been created yet.")).toBeVisible();
@@ -21,9 +21,20 @@ describe("API overview", () => {
   });
   it("recorded zero activity remains zero rather than fabricated trends", () => {
     render(<LocaleContext.Provider value={{ locale: "vi", setLocale: vi.fn() }}><TeamOverview
-      overview={{ ...empty, weeklyRuns: [0, 0], weeklyLabels: ["Mon", "Tue"] }} scenarios={[]} campaigns={[]}
+      overview={{ ...empty, weeklyRuns: [0, 0], weeklyLabels: ["Mon", "Tue"] }}
       role="Test Engineer" onNavigate={vi.fn()} onScenario={vi.fn()} /></LocaleContext.Provider>);
     expect(screen.getByText("Chưa ghi nhận lượt chạy hoàn tất trong giai đoạn này.")).toBeVisible();
     expect(screen.getByRole("img")).toHaveAttribute("aria-label", "Mon: 0; Tue: 0");
+  });
+
+  it("opens an available scenario from the lightweight preview", async () => {
+    const onScenario = vi.fn();
+    const scenario = { id: "scenario-1", name: "Rain crossing", category: "crossing",
+      map: "Town01", weather: "HardRainNoon", version: "v2", status: "Active" as const };
+    render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}><TeamOverview
+      overview={{ ...empty, preview: { scenarios: [scenario], campaigns: [] } }} role="Scenario Engineer"
+      onNavigate={vi.fn()} onScenario={onScenario} /></LocaleContext.Provider>);
+    await userEvent.click(screen.getByRole("button", { name: "Rain crossing" }));
+    expect(onScenario).toHaveBeenCalledWith(scenario);
   });
 });
