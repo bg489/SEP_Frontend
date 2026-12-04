@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import type { AppDispatch, RootState } from "../app/store";
 import { changePasswordRequested, profileUpdateRequested } from "../features/auth/authSlice";
@@ -9,23 +9,31 @@ import { Icon } from "./Icon";
 /** Account writes go through authSaga; names are displayed from the returned account. */
 export function AccountSettings() {
   const dispatch = useDispatch<AppDispatch>();
-  const { user, busy, error, message } = useSelector((state: RootState) => state.auth);
+  const { user, busy, error, message, passwordChangeCount } = useSelector((state: RootState) => state.auth);
   const { locale } = useLocale();
   const text = (en: string, vi: string) => locale === "vi" ? vi : en;
   const [name, setName] = useState(user?.name ?? "");
   const [passwordError, setPasswordError] = useState("");
+  const passwordForm = useRef<HTMLFormElement>(null);
+  const lastPasswordChange = useRef(passwordChangeCount);
+
+  useEffect(() => {
+    if (lastPasswordChange.current === passwordChangeCount) return;
+    lastPasswordChange.current = passwordChangeCount;
+    passwordForm.current?.reset();
+  }, [passwordChangeCount]);
+
   if (!user) return null;
   const password = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
+    if (busy || isTeamDevAuth) return;
+    const data = new FormData(event.currentTarget);
     const newPassword = String(data.get("newPassword") ?? "");
     if (newPassword !== data.get("confirmPassword")) {
       setPasswordError(text("Passwords do not match.", "Hai mật khẩu không khớp.")); return;
     }
     setPasswordError("");
     dispatch(changePasswordRequested({ currentPassword: String(data.get("currentPassword") ?? ""), newPassword }));
-    form.reset();
   };
   return <div className="role-page-stack account-settings">
     <section className="profile-hero"><span className="profile-large-avatar"><Icon name="users" size={28} /></span>
@@ -41,7 +49,7 @@ export function AccountSettings() {
         <label>{text("Workspace role", "Vai trò")}<input value={user.role} readOnly /></label>
         <button className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? <i className="button-spinner" /> : <Icon name="check" size={15} />}{text("Save profile", "Lưu hồ sơ")}</button>
       </form>
-      <form className="card profile-form" aria-busy={busy} onSubmit={password}>
+      <form ref={passwordForm} className="card profile-form" aria-busy={busy} onSubmit={password}>
         <h3>{text("Change password", "Đổi mật khẩu")}</h3>
         {isTeamDevAuth && <p>{text("Password changes require signing in with your Supabase account.", "Đổi mật khẩu yêu cầu đăng nhập bằng tài khoản Supabase.")}</p>}
         <label>{text("Current password", "Mật khẩu hiện tại")}<input name="currentPassword" type="password" autoComplete="current-password" required disabled={busy || isTeamDevAuth} /></label>

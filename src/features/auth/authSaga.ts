@@ -27,6 +27,7 @@ import {
   resetPasswordRequested,
   profileUpdateRequested,
   changePasswordRequested,
+  changePasswordSucceeded,
   accountOperationSucceeded,
   accountOperationFailed,
   adminStatusChangeRequested,
@@ -99,8 +100,12 @@ function* updateProfile(action: PayloadAction<string>) {
 
 function* changePassword(action: PayloadAction<ChangePasswordInput>) {
   try {
-    const message: string = yield call(authApi.changePassword, action.payload);
-    yield put(accountOperationSucceeded({ message }));
+    const { message }: { message?: string } = yield race({
+      message: call(authApi.changePassword, action.payload),
+      logout: take(logoutRequested.type),
+      sessionExpired: take(authAnonymous.type),
+    });
+    if (message !== undefined) yield put(changePasswordSucceeded(message));
   } catch (error) {
     yield put(accountOperationFailed(error instanceof Error ? error.message : "Unable to change your password."));
   }

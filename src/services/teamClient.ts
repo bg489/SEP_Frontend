@@ -72,14 +72,20 @@ export async function refreshTeamSession(): Promise<void> {
 /** Pass complete API paths, for example /api/v1/scenarios. Exposes ETag headers. */
 export async function requestTeamResponse(path: string, init: RequestInit = {}, authenticated = true): Promise<Response> {
   const finish = beginApiActivity();
-  const send = () => {
+  const send = async () => {
     const headers = new Headers(init.headers);
     if (authenticated && isTeamDevAuth) headers.set("X-Asx-Dev-Role", getDevRole());
     else headers.delete("X-Asx-Dev-Role");
     if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     const token = getTokenSession()?.accessToken;
     if (authenticated && !isTeamDevAuth && token) headers.set("Authorization", `Bearer ${token}`);
-    return fetch(authApiBaseUrl + path, { ...init, headers });
+    const response = await fetch(authApiBaseUrl + path, { ...init, headers });
+    if (authenticated && path === "/api/v1/auth/change-password" && response.status === 401) {
+      const error = await problemFrom(response.clone());
+      // This error rejects the current password while the sign-in session is still valid.
+      if (error.code === "INVALID_CREDENTIALS") throw error;
+    }
+    return response;
   };
   try {
     const current = getTokenSession();

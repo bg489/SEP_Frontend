@@ -12,6 +12,7 @@ interface AuthState {
   busy: boolean;
   error: string | null;
   message: string | null;
+  passwordChangeCount: number;
   adminUsers: AdminUser[];
   adminUsersBusy: boolean;
   adminUsersError: string | null;
@@ -23,6 +24,7 @@ const initialState: AuthState = {
   busy: false,
   error: null,
   message: null,
+  passwordChangeCount: 0,
   adminUsers: [],
   adminUsersBusy: false,
   adminUsersError: null,
@@ -72,6 +74,12 @@ const authSlice = createSlice({
     },
     changePasswordRequested(state, _action: PayloadAction<ChangePasswordInput>) {
       state.busy = true; state.error = null; state.message = null;
+    },
+    changePasswordSucceeded(state, action: PayloadAction<string>) {
+      state.passwordChangeCount += 1;
+      state.busy = false;
+      state.error = null;
+      state.message = action.payload;
     },
     accountOperationSucceeded(state, action: PayloadAction<{ message: string; user?: DemoUser }>) {
       if (action.payload.user) state.user = action.payload.user;
@@ -155,6 +163,7 @@ export const {
   resetPasswordRequested,
   profileUpdateRequested,
   changePasswordRequested,
+  changePasswordSucceeded,
   accountOperationSucceeded,
   accountOperationFailed,
   adminStatusChangeRequested,

@@ -35,6 +35,38 @@ describe("HTTP authentication transport", () => {
     expect(fetcher).toHaveBeenCalledTimes(3); expect(getTokenSession()).toBeNull();
   });
 
+  it("reports incorrect current passwords without refreshing or expiring a valid session", async () => {
+    const session = token();
+    storeTokenSession(session);
+    const fetcher = vi.fn().mockResolvedValue(json({
+      title: "Current password could not be verified.",
+      code: "INVALID_CREDENTIALS",
+    }, 401));
+    vi.stubGlobal("fetch", fetcher);
+
+    await expect(requestTeamApi("/api/v1/auth/change-password", { method: "POST" })).rejects.toMatchObject({
+      code: "INVALID_CREDENTIALS",
+      message: "Current password could not be verified.",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(getTokenSession()).toEqual(session);
+  });
+
+  it("refreshes an expired session before reporting an incorrect current password", async () => {
+    storeTokenSession(token());
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(json({ accessToken: "new", refreshToken: "rotated", expiresIn: 3600 }))
+      .mockResolvedValueOnce(json({ code: "INVALID_CREDENTIALS" }, 401));
+    vi.stubGlobal("fetch", fetcher);
+
+    await expect(requestTeamApi("/api/v1/auth/change-password", { method: "POST" })).rejects.toMatchObject({
+      code: "INVALID_CREDENTIALS",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(getTokenSession()).toMatchObject({ accessToken: "new", refreshToken: "rotated" });
+  });
+
   it("FE-UT-013 preserves abort errors and reports network errors separately", async () => {
     const abort = new DOMException("cancelled", "AbortError"); const fetcher = vi.fn().mockRejectedValueOnce(abort).mockRejectedValueOnce(new TypeError("offline"));
     vi.stubGlobal("fetch", fetcher);
