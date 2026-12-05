@@ -5,15 +5,13 @@ import "./TeamOverview.css";
 
 type Props = {
   overview: OverviewData;
-  scenarios: Scenario[];
-  campaigns: Campaign[];
   role: UserRole;
   onNavigate: (page: AppPage) => void;
-  onScenario: (scenario: Scenario) => void;
+  onScenario: (scenario: Pick<Scenario, "id">) => void;
 };
 
 /** A presentation of API-provided values, without simulated health or growth metrics. */
-export function TeamOverview({ overview, scenarios, campaigns, role, onNavigate, onScenario }: Props) {
+export function TeamOverview({ overview, role, onNavigate, onScenario }: Props) {
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const canAuthor = role === "Scenario Engineer" || role === "Administrator";
@@ -27,7 +25,8 @@ export function TeamOverview({ overview, scenarios, campaigns, role, onNavigate,
   const weeklyMax = Math.max(1, ...weekly.map(item => item.value));
   const primaryPage: AppPage = canAuthor ? "scenarios" : canRun ? "campaigns" : "run-detail";
   const primaryLabel = canAuthor ? t("Open scenario library", "Mở kho kịch bản") : canRun ? t("Open campaigns", "Mở chiến dịch") : t("Inspect run results", "Xem kết quả chạy");
-  const currentCampaigns = [...campaigns].sort((a, b) => {
+  const scenarios = overview.preview?.scenarios ?? [];
+  const currentCampaigns = [...(overview.preview?.campaigns ?? [])].sort((a, b) => {
     const active = (value: Campaign) => value.status === "Running" ? 2 : value.status === "Queued" ? 1 : 0;
     return active(b) - active(a) || (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
   }).slice(0, 4);

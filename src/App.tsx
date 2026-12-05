@@ -9,6 +9,8 @@ import {
 import { useDispatch, useSelector } from "react-redux";
 import { Icon, type IconName } from "./components/Icon";
 import { AuthScreen } from "./components/AuthScreen";
+import { TeamAdministrationWorkspace } from "./components/TeamAdministrationWorkspace";
+import { TeamSimilarityWorkspace } from "./components/TeamSimilarityWorkspace";
 import { RolePages, RoleWelcome } from "./components/RolePages";
 import { LanguageProvider, LanguageSwitcher } from "./i18n";
 import { useLocale } from "./localeContext";
@@ -46,6 +48,7 @@ import {
   loginRequested,
   logoutRequested,
   passwordResetRequested,
+  resetPasswordRequested,
   registerRequested,
   switchDevRoleRequested,
 } from "./features/auth/authSlice";
@@ -317,6 +320,11 @@ export default function App() {
   );
 }
 
+const emptyOverview: OverviewData = {
+  totalScenarios: 0, activeCampaigns: 0, passRate: 0, failureClusters: 0,
+  weeklyRuns: [], weeklyLabels: [], recentActivity: [],
+};
+
 function AppContent() {
   const { locale } = useLocale();
   const vi = locale === "vi";
@@ -325,7 +333,11 @@ function AppContent() {
   const user = auth.user;
   const [profilePreview, setProfilePreview] = useState<DemoUser | null>(null);
   const [page, setPage] = useState<Page>("overview");
-  const [overview, setOverview] = useState<OverviewData>(isMockMode ? mockOverview : { totalScenarios: 0, activeCampaigns: 0, passRate: 0, failureClusters: 0, weeklyRuns: [], weeklyLabels: [], recentActivity: [] });
+  const [overview, setOverview] = useState<OverviewData>(mockOverview);
+  const [teamOverview, setTeamOverview] = useState<{ account: string; data: OverviewData } | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(false);
+  const [overviewRevision, setOverviewRevision] = useState(0);
+  const overviewAccount = JSON.stringify([user?.email, user?.role]);
   const [scenarios, setScenarios] = useState<Scenario[]>(isMockMode ? mockScenarios : []);
   const [campaigns, setCampaigns] = useState<Campaign[]>(isMockMode ? mockCampaigns : []);
   const [failures, setFailures] = useState<FailureCluster[]>(isMockMode ? mockFailures : []);
@@ -386,15 +398,6 @@ function AppContent() {
 
   useEffect(() => subscribeToApiActivity(setApiRequestCount), []);
 
-  useEffect(() => {
-    if (isMockMode || auth.status !== "authenticated") return;
-    let active = true;
-    void api.getOracleProfileState().then((profile) => {
-      if (active) setOracleProfile(profile);
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, [auth.status]);
-
   const navigate = (target: Page) => {
     if (!usesTeamBackend && teamUtilityPages.includes(target)) {
       notify(vi ? "Chức năng này cần chế độ API của backend nhóm." : "This feature requires team backend API mode."); return;
@@ -421,6 +424,7 @@ function AppContent() {
   };
 
   useEffect(() => {
+    if (usesTeamBackend) return;
     if (auth.status !== "authenticated") { setReady(false); return; }
     let mounted = true;
     Promise.allSettled([
@@ -436,27 +440,13 @@ function AppContent() {
       .then(([o, s, c, f, w, r, runResult, carlaResult]) => {
         if (!mounted) return;
         if (o.status === "fulfilled") setOverview(o.value);
-        else if (!isMockMode) setOverview({ totalScenarios: 0, activeCampaigns: 0, passRate: 0, failureClusters: 0, weeklyRuns: [], weeklyLabels: [], recentActivity: [] });
         if (s.status === "fulfilled") setScenarios(s.value);
-        else if (!isMockMode) setScenarios([]);
         if (c.status === "fulfilled") setCampaigns(c.value);
-        else if (!isMockMode) setCampaigns([]);
         if (f.status === "fulfilled") setFailures(f.value);
-        else if (!isMockMode) setFailures([]);
         if (w.status === "fulfilled") setWorkers(w.value);
-        else if (!isMockMode) setWorkers([]);
         if (r.status === "fulfilled") setRules(r.value);
-        else if (!isMockMode) setRules([]);
         if (runResult.status === "fulfilled") setRuns(runResult.value);
-        else if (!isMockMode) setRuns([]);
         if (carlaResult.status === "fulfilled") setCarlaConfig(carlaResult.value);
-        if (
-          !isMockMode &&
-          [o, s, c, f, w, r, runResult, carlaResult].some((result) => result.status === "rejected")
-        )
-          setToast(
-            "Some backend data could not be loaded. Check the API connection and permissions.",
-          );
       })
       .finally(() => {
         if (mounted) setReady(true);
@@ -511,32 +501,17 @@ function AppContent() {
   }, [runs]);
 
   useEffect(() => {
-    if (!ready || isMockMode || auth.status !== "authenticated" || page !== "overview") return;
-    let mounted = true;
-    let inFlight = false;
-    const refreshExecution = async () => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const [runResult, campaignResult, overviewResult] = await Promise.allSettled([
-          api.listRuns(),
-          api.listCampaigns(),
-          api.getOverview(),
-        ]);
-        if (!mounted) return;
-        if (runResult.status === "fulfilled") setRuns(runResult.value);
-        if (campaignResult.status === "fulfilled") setCampaigns(campaignResult.value);
-        if (overviewResult.status === "fulfilled") setOverview(overviewResult.value);
-      } finally {
-        inFlight = false;
-      }
-    };
-    const timer = window.setInterval(() => void refreshExecution(), 4000);
-    return () => {
-      mounted = false;
-      window.clearInterval(timer);
-    };
-  }, [ready, auth.status, page]);
+    if (!usesTeamBackend) return;
+    if (auth.status !== "authenticated") { setTeamOverview(null); setOverviewLoading(false); return; }
+    if (page !== "overview") return;
+    let active = true;
+    setOverviewLoading(true);
+    void api.getOverview()
+      .then(data => { if (active) setTeamOverview({ account: overviewAccount, data }); })
+      .catch(error => { if (active) setToast(error instanceof Error ? error.message : "Could not load the workspace overview."); })
+      .finally(() => { if (active) setOverviewLoading(false); });
+    return () => { active = false; };
+  }, [auth.status, page, overviewAccount, overviewRevision]);
 
   useEffect(() => {
     if (!toast) return;
@@ -607,8 +582,7 @@ function AppContent() {
     if (rulesResult.status === "fulfilled") setRules(rulesResult.value);
     if (runsResult.status === "fulfilled") setRuns(runsResult.value);
     if (carlaResult.status === "fulfilled") setCarlaConfig(carlaResult.value);
-    if (isMockMode) setOracleProfile(getOracleProfileState());
-    else void api.getOracleProfileState().then(setOracleProfile).catch(() => undefined);
+    setOracleProfile(getOracleProfileState());
     notify(results.some((result) => result.status === "rejected")
       ? "Some workspace sources could not be refreshed."
       : "Workspace data refreshed from its current data source.");
@@ -1131,6 +1105,7 @@ function AppContent() {
         onLogin={(input) => dispatch(loginRequested(input))}
         onRegister={(input) => dispatch(registerRequested(input))}
         onRequestPasswordReset={(email) => dispatch(passwordResetRequested(email))}
+        onResetPassword={(input) => dispatch(resetPasswordRequested(input))}
       />
     );
   }
@@ -1335,7 +1310,11 @@ function AppContent() {
               <h1>{titles[page]}</h1>
               <p>{pageDescription(page)}</p>
             </div>
-            <div className="page-actions">{action}</div>
+            <div className="page-actions">{usesTeamBackend && page === "overview" && (
+              <button className="btn btn-light" disabled={overviewLoading} onClick={() => setOverviewRevision(value => value + 1)}>
+                <Icon name="refresh" size={15} />{vi ? "Làm mới tổng quan" : "Refresh overview"}
+              </button>
+            )}{action}</div>
           </div>
           {isMockMode && (
             <div className="demo-banner">
@@ -1356,7 +1335,7 @@ function AppContent() {
               </button>
             </div>
           )}
-          {!ready && (
+          {(!usesTeamBackend && !ready || usesTeamBackend && page === "overview" && overviewLoading) && (
             <div className="loading-line">
               <i /> Loading workspace data
             </div>
@@ -1368,25 +1347,28 @@ function AppContent() {
               : moduleSource(page, role) === "mixed"
                 ? page === "oracles"
                   ? (vi ? "Cấu hình Oracle phía trên lấy từ backend. Form chỉnh sửa mẫu phía dưới chỉ lưu trong trình duyệt, không thay đổi ngưỡng đánh giá thật." : "The Oracle configurations above come from the backend. The demo editor below saves only in this browser and does not change actual evaluation thresholds.")
-                   : (vi ? "Kịch bản, coverage, chiến dịch, kết quả chạy và phân tích lỗi lấy từ API. Quản trị tài khoản, phân cụm kịch bản và tùy chỉnh hồ sơ vẫn dùng dữ liệu mẫu ở các màn hình có nhãn Mock." : "Scenarios, coverage, campaigns, run results and failure analysis use the API. User administration, scenario clustering and profile changes remain local demos on screens labeled Mock.")
+                   : (vi ? "Kịch bản, coverage, chiến dịch, kết quả chạy, phân tích lỗi và quản trị lấy từ API. Tổng quan được tổng hợp từ các dữ liệu backend." : "Scenarios, coverage, campaigns, run results, failure analysis and administration use the API. Overview summaries are derived from backend records.")
                 : (vi ? "Dữ liệu được đọc và ghi qua Redux Saga tới backend AutoScenarioX mới." : "Data is read and written through Redux Saga to the new AutoScenarioX backend.")}</span>
           </div>
           {isTeamDevAuth && <div className="capability-banner mock" role="note"><strong>Development authentication</strong><span>{vi ? "Dùng bộ chọn Vai trò Dev trên thanh trên cùng để đổi quyền kiểm thử. Tài khoản Dev không kiểm tra mật khẩu; việc chọn role không thay đổi database. Dùng Supabase khi cần đăng nhập thật." : "Use the Dev role selector in the top bar to switch test permissions. The Dev account does not verify a password, and selecting a role does not change the database. Use Supabase for real sign-in."}</span></div>}
           {usesTeamBackend && ["execution", "run-detail", "nodes"].includes(page) && <div className="capability-banner mixed" role="note"><strong>{vi ? "Thực thi qua worker bên ngoài" : "Execution uses an external worker"}</strong><span>{vi ? "Start campaign tạo hàng đợi qua API. Worker Python phải nhận run, thực thi CARLA Low và gửi telemetry; frontend hiển thị kết luận backend trả về. Công cụ Worker API cho phép kiểm tra callback thủ công, không khởi động mô phỏng." : "Start campaign creates the API queue. The Python worker must claim runs, execute CARLA at Low quality and submit telemetry; the frontend displays the verdict returned by the backend. Worker API tools inspect manual callbacks and do not launch a simulation."}</span></div>}
           {usesTeamBackend && teamScenarioPages.includes(page) && <TeamScenarioWorkspace
-            service={teamScenarios} page={page} initialScenarioId={editorScenarioId} onChanged={refreshWorkspace} onNotify={notify} />}
-          {usesTeamBackend && teamOperationPages.includes(page) && <TeamOperationsWorkspace
-            client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onChanged={refreshWorkspace} onNotify={notify} />}
+            service={teamScenarios} page={page} initialScenarioId={editorScenarioId} onNotify={notify} />}
+          {usesTeamBackend && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
+            client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onNotify={notify} />}
           {usesTeamBackend && page === "backend-data" && <BackendDataWorkspace client={sagaTeamClient} role={role} onRefreshSession={async () => { await api.backendRefreshSession(); dispatch(bootstrapAuthRequested()); }} />}
           {usesTeamBackend && page === "worker-protocol" && <WorkerProtocolPanel client={sagaTeamClient} role={role} onNotify={notify} />}
           {usesTeamBackend && page === "coverage" && <TeamCoveragePanel client={sagaTeamClient} />}
-          {usesTeamBackend && teamAnalysisPages.includes(page) && <TeamFailureAnalysisWorkspace key={`${role}:${page}`} client={sagaTeamClient} role={role} initialView={page === "report" ? "effectiveness" : page === "review" ? "review" : "analysis"} onChanged={refreshWorkspace} onNotify={notify} />}
-          {usesTeamBackend && page === "oracles" && role === "Administrator" && <section><div className="capability-banner mock"><strong>{vi ? "Form chỉnh sửa Oracle · Mock" : "Oracle editor · Mock"}</strong><span>{vi ? "Backend hiện chưa có API chỉnh sửa Oracle. Form này không thay đổi cấu hình thật phía trên." : "The backend has no Oracle editing API. This form does not change the actual configurations above."}</span></div><Oracles rules={rules} profile={oracleProfile} onSave={saveRules} /></section>}
-          {!(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages].includes(page)) && <>
+          {usesTeamBackend && teamAnalysisPages.includes(page) && <TeamFailureAnalysisWorkspace key={`${role}:${page}`} client={sagaTeamClient} role={role} initialView={page === "report" ? "effectiveness" : page === "review" ? "review" : "analysis"} onNotify={notify} />}
+          {usesTeamBackend && (["users", "nodes", "analytics", "audit"].includes(page) || page === "oracles" && role === "Administrator") && <TeamAdministrationWorkspace key={`${role}:${page}`} client={sagaTeamClient} page={page} role={role} />}
+          {usesTeamBackend && page === "clusters" && <TeamSimilarityWorkspace client={sagaTeamClient} />}
+          {!(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages, "users", "analytics", "audit", "clusters"].includes(page)) && <>
           {page === "overview" && (
             <RoleWelcome role={role} onNavigate={navigate} />
           )}
-          {page === "overview" && usesTeamBackend && <TeamOverview overview={overview} scenarios={scenarios} campaigns={campaigns} role={role} onNavigate={navigate} onScenario={openScenario} />}
+          {page === "overview" && usesTeamBackend && <TeamOverview overview={teamOverview?.account === overviewAccount ? teamOverview.data : emptyOverview} role={role} onNavigate={navigate} onScenario={scenario => {
+            setEditorScenarioId(scenario.id); navigate("scenario-editor");
+          }} />}
           {page === "overview" && !usesTeamBackend && (
             <Overview
               role={role}
