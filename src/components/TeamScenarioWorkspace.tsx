@@ -10,6 +10,7 @@ import type {
 } from "../services/teamContracts";
 import { teamObject } from "../services/teamContracts";
 import { TeamScenarioService } from "../services/teamScenarios";
+import { importFailure, type ImportFailure, type ImportField } from "../services/teamScenarioImportError";
 import { parameterRangeValues, schemaUpdate } from "../services/teamSchemaEditor";
 import { TeamSchemaEditor } from "./TeamSchemaEditor";
 import { TeamMapView } from "./TeamMapView";
@@ -89,6 +90,8 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   const createDialogRef = useModalDialog(createOpen, 'input[name="name"]');
   const [importOpen, setImportOpen] = useState(false);
   const importDialogRef = useModalDialog(importOpen, 'select');
+  const [importError, setImportError] = useState<ImportFailure | null>(null);
+  const importAttempt = useRef(0);
   const [cloneOpen, setCloneOpen] = useState(false);
   const cloneDialogRef = useModalDialog(cloneOpen, 'input[name="name"]');
   const [schemaResult, setSchemaResult] = useState<TeamObject | null>(null);
@@ -145,6 +148,8 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
     return () => { disposed = true; };
   }, [service]);
   useEffect(() => {
+    importAttempt.current += 1;
+    setImportError(null);
     setImportOpen(workspacePage === "import");
     setCreateOpen(workspacePage === "scenario-editor" && !initialScenarioId);
     setTab(workspacePage === "compare" ? "versions" : "definition");
@@ -213,16 +218,51 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   }
   async function importScenario(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget); const file = data.get("file");
-    if (!(file instanceof File) || !file.size) return;
+    if (!(file instanceof File) || !file.name) return;
     if (dirty && !window.confirm(t("Discard unsaved editor changes and open the imported scenario?", "Bỏ thay đổi chưa lưu và mở kịch bản đã nhập?"))) return;
     await perform("import", async () => {
-      if (!importFormat && !/\.(json|ya?ml|xosc|osc)$/i.test(file.name)) throw new Error(t("Choose JSON, YAML or OpenSCENARIO when the file has no recognized extension.", "Chọn định dạng JSON, YAML hoặc OpenSCENARIO khi tệp không có đuôi được nhận diện."));
-      const result = await service.importFile(file, String(data.get("name") ?? "").trim() || undefined,
-        String(data.get("category") ?? "") || undefined, importFormat === "json" || importFormat === "yaml" || importFormat === "openscenario" ? importFormat : undefined);
+      const attempt = ++importAttempt.current;
+      setImportError(null);
+      setImportResult(null);
+      if (!importFormat && !/\.(json|ya?ml|xosc|osc)$/i.test(file.name)) {
+        const message = t("Choose JSON, YAML or OpenSCENARIO when the file has no recognized extension.", "Chọn định dạng JSON, YAML hoặc OpenSCENARIO khi tệp không có đuôi được nhận diện.");
+        setImportError({ summary: "", fields: { format: [{ message }] }, otherIssues: [] });
+        return;
+      }
+      let result: TeamImportResult;
+      try {
+        const name = String(data.get("name") ?? "").trim();
+        const category = String(data.get("category") ?? "");
+        const format = importFormat === "json" || importFormat === "yaml" || importFormat === "openscenario" ? importFormat : undefined;
+        result = await service.importFile(file, name || undefined, category || undefined, format);
+      } catch (cause) {
+        if (attempt === importAttempt.current) setImportError(importFailure(cause));
+        return;
+      }
+      if (attempt !== importAttempt.current) return;
       setImportResult(result);
       setSelectedId(result.scenario.id); setImportOpen(false); setTab("definition"); await changed();
       announce(`Imported ${result.originalFileName}; review the draft before publishing.`, `Đã nhập ${result.originalFileName}; hãy xem lại bản nháp trước khi xuất bản.`);
     });
+  }
+  function clearImportError() {
+    importAttempt.current += 1;
+    setImportError(null);
+  }
+  function changeImportOpen(open: boolean) {
+    clearImportError();
+    setImportOpen(open);
+  }
+  function importFieldProps(field: ImportField) {
+    const invalid = Boolean(importError?.fields[field]?.length);
+    return { "aria-invalid": invalid || undefined, "aria-describedby": invalid ? `scenario-import-${field}-errors` : undefined };
+  }
+  function importFieldErrors(field: ImportField) {
+    const issues = importError?.fields[field];
+    if (!issues?.length) return null;
+    return <ul className="team-import-issues team-error-text" id={`scenario-import-${field}-errors`}>
+      {issues.map(({ path, message }, index) => <li key={index}>{path && <><code>{path}</code> · </>}{message}</li>)}
+    </ul>;
   }
   async function cloneScenario(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!detail) return;
@@ -273,12 +313,20 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
     <section className="card team-workspace-intro">
       <div><small className="section-kicker">{t("SCENARIO MANAGEMENT", "QUẢN LÝ KỊCH BẢN")} · /api/v1</small><h2>{workspacePage === "compare" ? t("Scenario version comparison", "So sánh phiên bản kịch bản") : workspacePage === "import" ? t("Import canonical scenarios", "Nhập kịch bản theo schema") : workspacePage === "scenario-editor" ? t("Scenario authoring", "Soạn kịch bản") : t("Canonical scenario workspace", "Không gian cấu hình kịch bản")}</h2>
         <p>{t("Draft → schema, business and CARLA validation → immutable READY version. Every edit retains the full backend JSON contract.", "Bản nháp → kiểm tra cấu trúc, nghiệp vụ và CARLA → phiên bản READY bất biến. Mọi chỉnh sửa giữ nguyên hợp đồng JSON đầy đủ của backend.")}</p></div>
-      <div className="team-actions">{button("schema", "View scenario schema", "Xem schema kịch bản", async () => setSchemaResult(await service.schema()))}<button className="btn btn-light" disabled={busy} onClick={() => setImportOpen(true)}>{t("Import file", "Nhập tệp")}</button><button className="btn btn-primary" disabled={busy} onClick={() => { setError(""); setCreateOpen(true); }}>{t("New scenario", "Tạo kịch bản")}</button></div>
+      <div className="team-actions">{button("schema", "View scenario schema", "Xem schema kịch bản", async () => setSchemaResult(await service.schema()))}<button className="btn btn-light" disabled={busy} onClick={() => changeImportOpen(true)}>{t("Import file", "Nhập tệp")}</button><button className="btn btn-primary" disabled={busy} onClick={() => { setError(""); setCreateOpen(true); }}>{t("New scenario", "Tạo kịch bản")}</button></div>
     </section>
     {!createOpen && !importOpen && !cloneOpen && requestError}
     {notice && <div className="team-message team-success" role="status">{notice}</div>}
     {schemaResult && <details className="card team-result" open><summary>{t("Backend scenario JSON Schema", "JSON Schema kịch bản từ backend")} · {catalog?.schemaVersion}</summary><p className="team-help">{t("The full JSON editor accepts every field defined here. Saving keeps the entire document; validation reports point to JSON paths that need changes.", "Trình soạn JSON đầy đủ hỗ trợ mọi trường định nghĩa tại đây. Lưu giữ nguyên tài liệu; báo cáo kiểm tra chỉ ra đường dẫn JSON cần sửa.")}</p><pre>{pretty(schemaResult)}</pre><button className="btn btn-light" onClick={() => setSchemaResult(null)}>{t("Close schema", "Đóng schema")}</button></details>}
-    {importResult && <details className="card team-result"><summary>{t("Import mapping report", "Báo cáo ánh xạ tệp nhập")} · {importResult.originalFileName}</summary><p>SHA-256: <code>{importResult.originalHash}</code></p>{importResult.report.warnings.map((issue,index) => <p className="team-warning-text" key={index}>{issue.path} · {issue.message}</p>)}<pre>{pretty({ mapped: importResult.report.mapped, ignored: importResult.report.ignored, defaulted: importResult.report.defaulted })}</pre></details>}
+    {importResult && <details className="card team-result">
+      <summary>
+        {t("Import mapping report", "Báo cáo ánh xạ tệp nhập")} · {importResult.originalFileName}
+        {importResult.importRecordId && <span className="team-import-reference">{t("Import record ID", "Mã lần nhập")}: <code>{importResult.importRecordId}</code></span>}
+      </summary>
+      <p>SHA-256: <code>{importResult.originalHash}</code></p>
+      {importResult.report.warnings.map((issue,index) => <p className="team-warning-text" key={index}>{issue.path} · {issue.message}</p>)}
+      <pre>{pretty({ mapped: importResult.report.mapped, ignored: importResult.report.ignored, defaulted: importResult.report.defaulted })}</pre>
+    </details>}
     <section className="card team-repository">
       <div className="team-repository-filters">
         <label>{t("Search name or code", "Tìm tên hoặc mã")}<input value={query} maxLength={100} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder="SCN-00001" /></label>
@@ -376,14 +424,33 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
       <fieldset className="team-template-picker" disabled={busy}><legend>{t("Starting situation", "Tình huống khởi đầu")}</legend><label className="team-template-option"><input type="radio" name="template" value="" checked={!createTemplate} onChange={() => setCreateTemplate("")} /><span><b>{t("Blank draft", "Bản nháp trống")}</b><small>{t("Configure a new scenario from its minimal definition.", "Tự cấu hình kịch bản từ định nghĩa tối thiểu.")}</small></span></label>{templates.map(template => <label className={`team-template-option${createTemplate === template.key ? " selected" : ""}`} key={template.key}><input type="radio" name="template" value={template.key} checked={createTemplate === template.key} onChange={() => { const previous = templates.find(item => item.key === createTemplate); if (!createName.trim() || createName === previous?.title) setCreateName(template.title); setCreateTemplate(template.key); setCreateCategory(template.category); }} /><span><b>{template.title}</b><small>{template.summary}</small><small>{template.mapName} · {template.category} · {template.eventTypes.join(", ") || t("No scripted event", "Không có event kịch bản")}</small>{template.reference && <small>{template.reference}</small>}</span></label>)}</fieldset>
       <label>{t("Name", "Tên")}<input name="name" value={createName} onChange={event => setCreateName(event.target.value)} minLength={3} maxLength={120} required disabled={busy} /></label><label>{t("Description", "Mô tả")}<textarea name="description" maxLength={2000} disabled={busy} /></label><label>{t("Category", "Phân loại")}<select name="category" value={createCategory} onChange={event => setCreateCategory(event.target.value)} disabled={busy}>{(catalog?.categories ?? ["free_driving"]).map(item => <option key={item}>{item}</option>)}</select></label>{requestError}<div className="modal-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={() => setCreateOpen(false)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={busy}>{actions.isPending("create") && <i className="button-spinner" />}{t("Create draft", "Tạo bản nháp")}</button></div>
     </form></dialog>}
-    {importOpen && <dialog ref={importDialogRef} className="modal-backdrop create-dialog-backdrop" aria-labelledby="import-scenario-title" onCancel={event => { event.preventDefault(); if (!busy) setImportOpen(false); }}><form className="modal" aria-busy={actions.isPending("import")} onSubmit={event => void importScenario(event)}>
-      <div className="modal-head"><div><h2 id="import-scenario-title">{t("Import scenario", "Nhập kịch bản")}</h2><p>{t("JSON / YAML / OpenSCENARIO · imported scenarios become drafts. File size follows backend configuration.", "JSON / YAML / OpenSCENARIO · kịch bản nhập vào trở thành bản nháp. Kích thước tệp theo cấu hình backend.")}</p></div><button type="button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setImportOpen(false)}>×</button></div>
-      <label>{t("Format", "Định dạng")}<select value={importFormat} disabled={busy} onChange={event => setImportFormat(event.target.value)}><option value="">{t("Detect from file extension", "Nhận diện theo đuôi tệp")}</option><option value="json">JSON</option><option value="yaml">YAML</option><option value="openscenario">OpenSCENARIO (.xosc / .osc)</option></select></label>
-      <label>{t("Scenario file", "Tệp kịch bản")}<input type="file" name="file" accept={importFormat ? undefined : ".json,.yaml,.yml,.xosc,.osc"} required disabled={busy} /></label>
-      <label>{t("Optional scenario name", "Tên kịch bản tùy chọn")}<input name="name" maxLength={120} disabled={busy} /></label>
-      <label>{t("Optional category override", "Ghi đè phân loại tùy chọn")}<select name="category" disabled={busy}><option value="">{t("Use metadata.category from file", "Dùng metadata.category trong tệp")}</option>{catalog?.categories.map(item => <option key={item}>{item}</option>)}</select></label>
+    {importOpen && <dialog ref={importDialogRef} className="modal-backdrop create-dialog-backdrop" aria-labelledby="import-scenario-title" onCancel={event => { event.preventDefault(); if (!busy) changeImportOpen(false); }}><form className="modal" aria-busy={actions.isPending("import")} onChange={clearImportError} onSubmit={event => void importScenario(event)}>
+      <div className="modal-head"><div><h2 id="import-scenario-title">{t("Import scenario", "Nhập kịch bản")}</h2><p>{t("JSON / YAML / OpenSCENARIO · imported scenarios become drafts. File size follows backend configuration.", "JSON / YAML / OpenSCENARIO · kịch bản nhập vào trở thành bản nháp. Kích thước tệp theo cấu hình backend.")}</p></div><button type="button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => changeImportOpen(false)}>×</button></div>
+      <div>
+        <label>{t("Format", "Định dạng")}<select value={importFormat} disabled={busy} {...importFieldProps("format")} onChange={event => setImportFormat(event.target.value)}><option value="">{t("Detect from file extension", "Nhận diện theo đuôi tệp")}</option><option value="json">JSON</option><option value="yaml">YAML</option><option value="openscenario">OpenSCENARIO (.xosc / .osc)</option></select></label>
+        {importFieldErrors("format")}
+      </div>
+      <div>
+        <label>{t("Scenario file", "Tệp kịch bản")}<input type="file" name="file" accept={importFormat ? undefined : ".json,.yaml,.yml,.xosc,.osc"} required disabled={busy} {...importFieldProps("file")} /></label>
+        {importFieldErrors("file")}
+      </div>
+      <div>
+        <label>{t("Optional scenario name", "Tên kịch bản tùy chọn")}<input name="name" maxLength={120} disabled={busy} {...importFieldProps("name")} /></label>
+        {importFieldErrors("name")}
+      </div>
+      <div>
+        <label>{t("Optional category override", "Ghi đè phân loại tùy chọn")}<select name="category" disabled={busy} {...importFieldProps("category")}><option value="">{t("Use metadata.category from file", "Dùng metadata.category trong tệp")}</option>{catalog?.categories.map(item => <option key={item}>{item}</option>)}</select></label>
+        {importFieldErrors("category")}
+      </div>
       <p className="team-help">{t("OpenSCENARIO supports the documented static CARLA route subset. FileHeader description must start with CARLA:. Catalog references and dynamic Story elements are rejected explicitly.", "OpenSCENARIO hỗ trợ phần tuyến đường CARLA tĩnh đã mô tả. FileHeader description phải bắt đầu bằng CARLA:. Tham chiếu catalog và Story động chưa hỗ trợ sẽ báo lỗi rõ.")}</p>
-      {requestError}<div className="modal-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={() => setImportOpen(false)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={busy}>{actions.isPending("import") && <i className="button-spinner" />}{t("Import draft", "Nhập bản nháp")}</button></div>
+      {importError && <div className="team-message team-error" role="alert">
+        <b>{t("Import needs attention", "Cần kiểm tra tệp nhập")}</b>
+        {importError.summary && <span>{importError.summary}</span>}
+        {importError.otherIssues.map(({ path, message }, index) => <span key={index}>{path && <><code>{path}</code> · </>}{message}</span>)}
+        {importError.importRecordId && <small>{t("Import record ID", "Mã lần nhập")}: <code>{importError.importRecordId}</code></small>}
+        {importError.traceId && <small>{t("Request trace ID", "Mã tra cứu yêu cầu")}: <code>{importError.traceId}</code></small>}
+      </div>}
+      <div className="modal-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={() => changeImportOpen(false)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={busy}>{actions.isPending("import") && <i className="button-spinner" />}{t("Import draft", "Nhập bản nháp")}</button></div>
     </form></dialog>}
     {cloneOpen && detail && <dialog ref={cloneDialogRef} className="modal-backdrop create-dialog-backdrop" aria-labelledby="clone-scenario-title" onCancel={event => { event.preventDefault(); if (!busy) setCloneOpen(false); }}><form className="modal" onSubmit={event => void cloneScenario(event)}>
       <div className="modal-head"><div><h2 id="clone-scenario-title">{t("Clone published version", "Nhân bản phiên bản xuất bản")}</h2><p>{t("Choose any published version, including deprecated versions, as the source of a new draft scenario.", "Chọn bất kỳ phiên bản đã xuất bản, kể cả phiên bản ngừng dùng, làm nguồn cho kịch bản nháp mới.")}</p></div><button type="button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setCloneOpen(false)}>×</button></div>
