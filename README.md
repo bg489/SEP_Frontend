@@ -148,7 +148,9 @@ UI → Redux Saga → teamClient → .NET API → Supabase PostgreSQL
                     Python worker ↔ CARLA 0.9.16
 ```
 
-Scenario phải được save/validate/publish READY trước khi chọn vào campaign. Start campaign tạo hàng đợi; worker claim/chạy/upload telemetry để có kết quả. Rerun tạo attempt mới có liên kết, giữ kết quả và bằng chứng cũ. Backend chưa có cancel campaign.
+Scenario phải được lưu, kiểm tra và publish READY trước khi chọn vào campaign. Start tạo hàng đợi để worker nhận lượt, chạy và gửi telemetry. Rerun tạo attempt mới có liên kết và giữ bằng chứng cũ.
+
+Test Engineer và Admin có thể chọn **Hủy campaign** rồi xác nhận. Backend hủy các lượt đang chờ. Lượt đã nhận hoặc đang chạy vẫn có thể hoàn tất và giữ bằng chứng. Khi backend xác nhận đã hủy, giao diện bỏ nút Start và Rerun của campaign đó.
 
 Backend nhóm dùng canonical JSON/YAML và Python API worker. Nó không dùng endpoint OpenSCENARIO/ScenarioRunner của backend cũ. Không diễn giải các ghi chú tự do thành route/event có thể thực thi.
 

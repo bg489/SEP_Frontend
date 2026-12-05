@@ -77,6 +77,7 @@ export function operationsApi(client: TeamApiClient) {
     updateCampaign: (campaignId: string, body: CampaignUpdateInput) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`, write("PATCH", body)),
     startCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/start`, { method: "POST" }),
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
+    cancelCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/cancel`, { method: "POST" }),
     listRuns: (campaignId: string) => client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`),
     availableReady: (query: ReadyVersionQuery = {}) => {
       const params = new URLSearchParams();
@@ -121,9 +122,10 @@ export function campaignToUi(c: TeamCampaign): Campaign {
 export function runToUi(r: TeamRun): ScenarioRun {
   const state: ScenarioRun["state"] = r.status === "Queued" ? "Queued"
     : r.status === "Claimed" ? "Assigned" : r.status === "Running" ? "Running"
+    : r.status === "Cancelled" ? "Cancelled"
     : r.status === "TimedOut" ? "Timed Out" : r.verdict === "PASS" ? "Passed" : "Failed";
   return { id: r.id, campaignId: r.campaignId, scenarioId: r.scenarioId, scenarioName: r.scenarioName,
-    scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
+    scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" || state === "Cancelled" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
     verdict: r.verdict === "PASS" || r.verdict === "FAIL" || r.verdict === "ERROR" ? r.verdict : undefined,
     randomSeed: r.seed ?? undefined, startedAt: r.startedAt ?? undefined, artifacts: ["oracle-result.json"],
     evidence: r.errorMessage ? [{ timestamp: r.finishedAt ?? "", rule: "Execution", measured: r.status,
