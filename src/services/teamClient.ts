@@ -5,7 +5,7 @@ import { getDevRole } from "./devRole";
 
 export interface TeamValidationIssue { tier?: string; path: string; message: string }
 export interface TeamProblemDetails {
-  title?: string; detail?: string; message?: string; code?: string; traceId?: string;
+  title?: string; detail?: string; message?: string; code?: string; traceId?: string; importRecordId?: string;
   errors?: Record<string, string[]>;
   report?: { errors?: TeamValidationIssue[]; warnings?: TeamValidationIssue[]; stoppedAt?: string | null };
 }
@@ -13,21 +13,26 @@ export interface TeamProblemDetails {
 export class TeamApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly summary: string;
   readonly fields: Record<string, string[]>;
   readonly report: TeamProblemDetails["report"];
   readonly traceId?: string;
+  readonly importRecordId?: string;
   constructor(status: number, problem: TeamProblemDetails) {
     const fieldMessages = Object.entries(problem.errors ?? {}).flatMap(([field, errors]) => errors.map((message) => `${field}: ${message}`));
     const issueMessages = (problem.report?.errors ?? []).map((issue) => `${issue.path}: ${issue.message}`);
     const headline = problem.message ?? problem.title ?? problem.detail ?? `Request failed (HTTP ${status}).`;
     const detail = problem.detail && problem.detail !== headline ? problem.detail : undefined;
-    super([headline, detail, ...fieldMessages, ...issueMessages].filter(Boolean).join("\n"));
+    const summary = detail ? `${headline}\n${detail}` : headline;
+    super([summary, ...fieldMessages, ...issueMessages].filter(Boolean).join("\n"));
     this.name = "TeamApiError";
     this.status = status;
     this.code = problem.code ?? `HTTP_${status}`;
+    this.summary = summary;
     this.fields = problem.errors ?? {};
     this.report = problem.report;
     this.traceId = problem.traceId;
+    this.importRecordId = problem.importRecordId;
   }
 }
 

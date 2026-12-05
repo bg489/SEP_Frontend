@@ -45,7 +45,12 @@ try {
   await admin.updateUser(user.id, { role: "TEST_REVIEWER", isActive: true });
   failNext = true; await assert.rejects(admin.updateUser(user.id, { isActive: false }), /Fixture Admin protection/);
   await admin.workers(); await admin.registerWorker({ name: "fixture", host: "127.0.0.1", rpcPort: 2000, capacity: 1, carlaVersion: "0.9.16", maps: ["Town01"] });
-  await admin.updateWorker({ id: workerId, capacity: 1 }, false); await admin.recoverLost();
+  await admin.updateWorker(workerId, { enabled: false, capacity: 1 });
+  assert.deepEqual(calls.at(-1).body, { enabled: false, capacity: 1 });
+  const workerConfig = { enabled: false, capacity: 2, host: "worker.example.invalid", rpcPort: 2300, carlaVersion: "0.9.16", maps: ["Town03"] };
+  await admin.updateWorker(workerId, workerConfig);
+  assert.deepEqual(calls.at(-1).body, workerConfig);
+  await admin.recoverLost();
   await teamClient.request(`/api/v1/workers/${workerId}/heartbeat`, { method: "POST", body: JSON.stringify({ maps: ["Town01"], error: null }) });
   await admin.oracles(); await admin.createOracle({ name: "Fixture", speedingToleranceKmh: 5, speedingMinDurationS: 2, freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5 });
   await admin.activateOracle(workerId); await admin.settings(); await admin.saveSettings({ similarityWarningPercent: 85, similarityBlockPercent: 98, retentionDays: 30, retentionEnabled: false }); await admin.audit();
