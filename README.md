@@ -63,6 +63,18 @@ Khi test lỗi, `test-results/` giữ screenshot và trace; báo cáo HTML nằm
 
 Mọi thao tác ghi dùng cùng transport Redux Saga. Regroup thay phiên phân tích đang có; Return to Flow 3 có thể xóa telemetry/evaluation/video của các run được backend chọn; Rerun có thể thay run cũ. Giao diện giải thích tác động và yêu cầu xác nhận cho các thao tác này. Một kết quả `null` hoặc chưa đủ bước phân tích được hiển thị là chưa có dữ liệu, không thay bằng APFD/APFDc giả.
 
+### Cấu hình lượt chạy của campaign
+
+Form tính tổng lượt dự kiến bằng số phiên bản scenario đã chọn nhân với số lần lặp. Các trường dùng trong POST, PATCH và response campaign mẫu như sau.
+
+~~~json
+{ "repetitions": 3, "randomSeed": 0 }
+~~~
+
+- Số lần lặp là số nguyên từ 1 đến 20, mặc định là 1.
+- Seed là số nguyên 32 bit có dấu. Gửi `randomSeed: null` để dùng seed mặc định của backend hoặc xóa seed đã lưu. PATCH bỏ qua trường này thì giữ seed hiện có.
+- Khi mở lại form, frontend đọc cấu hình từ response campaign. Response cũ thiếu hai trường sẽ hiển thị 1 lần lặp và seed trống. Playwright mô phỏng POST, PATCH và tải lại dữ liệu để kiểm tra luồng này trong lúc backend triển khai.
+
 ## Chạy trên máy
 
 Yêu cầu Node.js tương thích Vite, npm; .NET **8 SDK** và cấu hình database theo repository backend của nhóm.

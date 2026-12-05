@@ -88,6 +88,7 @@ class BrowserApi {
       name: input.name, description: input.description ?? '', strategy: input.strategy ?? 'proposed_failure_history',
       status: 'Draft', progress: 0, passRate: 0, failedRuns: 0, estimatedDuration: '2 min',
       owner: 'Browser tester', createdAt: timestamp, startedAt: null, runCount: 0,
+      repetitions: input.repetitions, randomSeed: input.randomSeed,
       sut: { type: input.sutType ?? 'behavior_agent', behavior: input.sutBehavior ?? 'normal', carlaVersion: input.sutCarlaVersion ?? '0.9.16' },
       scenarioVersionIds: input.scenarioVersionIds,
       scenarios: input.scenarioVersionIds.map((versionId, sortOrder) => {
@@ -193,7 +194,15 @@ class BrowserApi {
         if (!suffix && method === 'GET') return reply(item);
         if (!suffix && method === 'PATCH') {
           const input = request.postDataJSON();
-          const saved = { ...this.makeCampaign(id, { name: item.name, strategy: item.strategy, description: item.description, scenarioVersionIds: item.scenarioVersionIds, sutType: item.sut.type, sutBehavior: item.sut.behavior, sutCarlaVersion: item.sut.carlaVersion, ...input }), status: item.status, runCount: item.runCount };
+          const saved = {
+            ...this.makeCampaign(id, {
+              name: item.name, strategy: item.strategy, description: item.description, scenarioVersionIds: item.scenarioVersionIds,
+              sutType: item.sut.type, sutBehavior: item.sut.behavior, sutCarlaVersion: item.sut.carlaVersion,
+              repetitions: item.repetitions, randomSeed: item.randomSeed,
+              ...input,
+            }),
+            status: item.status, runCount: item.runCount,
+          };
           this.campaigns.set(id, saved); return reply(saved);
         }
         if (['/start', '/rerun'].includes(suffix) && method === 'POST') { item.status = 'Queued'; item.runCount = item.scenarioVersionIds.length; return reply(item); }
