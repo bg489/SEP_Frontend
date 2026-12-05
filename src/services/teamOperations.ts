@@ -8,7 +8,7 @@ export interface TeamCampaign {
   owner: string; createdAt: string; startedAt: string | null; runCount: number;
   repetitions?: number; randomSeed?: number | null;
   sut: { type: string; behavior: string; carlaVersion: string };
-  scenarioVersionIds: string[];
+  scenarioVersionIds: string[]; oracleConfigId?: string | null;
   scenarios: { scenarioVersionId: string; scenarioId: string; scenarioCode: string; scenarioName: string;
     versionNumber: number; mapName: string | null; weatherPreset: string | null; category: string; sortOrder: number }[];
 }
@@ -18,6 +18,11 @@ export interface TeamRun {
   category: string; mapName: string | null; weatherPreset: string | null; sortOrder: number;
   verdict: string | null; contentHash: string | null; seed: number | null;
   startedAt: string | null; finishedAt: string | null; errorMessage: string | null;
+  attempt?: number; previousRunId?: string | null; isCurrent?: boolean; workerId?: string | null;
+}
+export interface RunProgress {
+  runId: string; status: string; updatedAt: string | null;
+  progress: { frame: number; simulationTimeS: number; egoX: number; egoY: number; egoZ: number; speedKmh: number; message: string | null } | null;
 }
 export interface OracleConfig {
   id: string; version: number; name: string; description: string | null;
@@ -37,7 +42,8 @@ export interface RunResult {
 export interface RankResult {
   runId: string; strategy: string; createdAt: string;
   metrics: { apfdEstimate: number; apfdcEstimate: number; faultsFoundEarlyEstimate: number;
-    faultsTotalEstimate: number; estimatedSuiteMinutes: number; note: string };
+    faultsTotalEstimate: number; estimatedSuiteMinutes: number; note: string;
+    historyStatus?: string; observedRuns?: number; observedApfd?: number | null; observedApfdc?: number | null };
   ordered: { rank: number; scenarioVersionId: string; scenarioId: string; scenarioCode: string;
     scenarioName: string; category: string; mapName: string | null; weatherPreset: string | null;
     severity: string; failureSignalEstimate: number; score: number; rationale: string; estimatedCostMinutes: number }[];
@@ -47,6 +53,7 @@ export interface CampaignCreateInput {
   name: string; description?: string | null; strategy?: string; scenarioVersionIds: string[];
   sutType?: string; sutBehavior?: string; sutCarlaVersion?: string;
   repetitions?: number; randomSeed?: number | null;
+  oracleConfigId?: string;
 }
 export type CampaignUpdateInput = Partial<CampaignCreateInput>;
 export interface ReadyVersionQuery {
@@ -82,6 +89,7 @@ export function operationsApi(client: TeamApiClient) {
     rank: (body: PrioritizationInput) => client.request<RankResult>("/api/v1/prioritization/rank", write("POST", body)),
     listOracleConfigs: () => client.request<OracleConfig[]>("/api/v1/oracle-configs"),
     getRunResult: (runId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/result`),
+    getRunProgress: (runId: string) => client.request<RunProgress>(`/api/v1/runs/${id(runId)}/progress`),
     downloadRunResult: (runId: string, fileName = `oracle-${runId}.json`) => client.download(`/api/v1/runs/${id(runId)}/result`, fileName),
     downloadVideo: (runId: string, fileName = `carla-${runId}.mp4`) => client.download(`/api/v1/runs/${id(runId)}/video`, fileName),
     videoMedia: (runId: string) => client.media ? client.media(`/api/v1/runs/${id(runId)}/video`) : Promise.reject(new Error("Authenticated video preview is unavailable.")),
@@ -94,8 +102,8 @@ export interface WorkerIntegration {
   connectionStatus: string; validated: boolean; active: boolean; message: string; updatedAt: string;
 }
 export const workerDefaults: WorkerIntegration = {
-  carlaRoot: "D:\\Download\\CARLA_0.9.16",
-  pythonExecutable: "D:\\Download\\CARLA_0.9.16\\ScenarioRunner\\.venv\\Scripts\\python.exe",
+  carlaRoot: "",
+  pythonExecutable: "",
   host: "127.0.0.1", rpcPort: 2000, trafficManagerPort: 8000, qualityLevel: "Low", recordVideo: true,
   workerRunning: false, workerPid: null, connectionStatus: "Not tested", validated: false,
   active: false, message: "", updatedAt: "",

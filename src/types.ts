@@ -223,6 +223,10 @@ export interface OverviewData {
     time: string;
     type: "success" | "warning" | "info";
   }[];
+  preview?: {
+    campaigns: Campaign[];
+    scenarios: Pick<Scenario, "id" | "name" | "category" | "map" | "weather" | "version" | "status">[];
+  };
 }
 
 export interface CreateScenarioInput {
