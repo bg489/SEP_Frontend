@@ -58,7 +58,7 @@ test('build a campaign with ordered READY versions, SUT settings, repetitions an
     name: 'Browser campaign', description: 'Selected and ordered through the browser', strategy: 'random',
     scenarioVersionIds: ['00000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-000000000102'],
     sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16',
-    repetitions: 3, randomSeed: 0,
+    iterations: 3, baseSeed: 0,
   });
   await expect(form).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Browser campaign', exact: true })).toBeVisible();
@@ -87,7 +87,7 @@ test('edit a legacy draft, reload its saved execution settings and clear the see
   const update = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith(`/campaigns/${ids.campaign}`));
   await save.click();
   expect((await update).postDataJSON()).toMatchObject({
-    name: 'Updated regression', sutType: 'autopilot', repetitions: 5, randomSeed: 431,
+    name: 'Updated regression', sutType: 'autopilot', iterations: 5, baseSeed: 431,
     scenarioVersionIds: ['00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000103'],
   });
   await expect(form).toHaveCount(0);
@@ -105,9 +105,11 @@ test('edit a legacy draft, reload its saved execution settings and clear the see
   await seed.fill('');
   const clear = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith(`/campaigns/${ids.campaign}`));
   await save.click();
-  expect((await clear).postDataJSON()).toMatchObject({ repetitions: 5, randomSeed: null });
+  const clearedSettings = (await clear).postDataJSON();
+  expect(clearedSettings).toMatchObject({ baseSeed: null });
+  expect(clearedSettings).not.toHaveProperty('iterations');
   await expect(form).toHaveCount(0);
-  expect(backend.campaigns.get(ids.campaign)).toMatchObject({ repetitions: 5, randomSeed: null });
+  expect(backend.campaigns.get(ids.campaign)).toMatchObject({ iterations: 5, baseSeed: null });
 });
 
 test('block invalid repetitions or seed values before submitting the campaign', async ({ workspace: page, backend }) => {
@@ -121,7 +123,7 @@ test('block invalid repetitions or seed values before submitting the campaign', 
   await form.getByRole('checkbox', { name: /Rain crossing/ }).check();
   await expect(save).toBeEnabled();
 
-  for (const value of ['0', '21', '1.5']) {
+  for (const value of ['', '0', '21', '1.5']) {
     await repetitions.fill(value);
     await expect(save).toBeDisabled();
     await expect(estimatedRuns).toHaveText('—');
@@ -130,14 +132,38 @@ test('block invalid repetitions or seed values before submitting the campaign', 
   await repetitions.fill('20');
   await expect(estimatedRuns).toHaveText('20');
   await expect(save).toBeEnabled();
-  for (const value of ['1.5', '2147483648', '-2147483649']) {
+  for (const value of ['-1', '1.5', '2147483648', '2147483629']) {
     await seed.fill(value);
     await expect(save).toBeDisabled();
   }
   await seed.press('Enter');
-  await seed.fill('-2147483648');
+  await seed.fill('2147483628');
   await expect(save).toBeEnabled();
+  await repetitions.fill('1');
+  await seed.fill('2147483647');
+  await expect(save).toBeEnabled();
+  await repetitions.fill('2');
+  await expect(save).toBeDisabled();
   expect(backend.requests.filter(request => request.method() === 'POST' && request.url().endsWith('/api/v1/campaigns'))).toHaveLength(0);
+});
+
+test('warn if a legacy backend saves the campaign without the requested run settings', async ({ workspace: page, backend }) => {
+  backend.acceptCampaignRunSettings = false;
+  await page.getByRole('button', { name: 'Build campaign', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Campaign builder' });
+  await form.getByLabel('Campaign name', { exact: true }).fill('Campaign with unsupported settings');
+  await form.getByLabel('Repetitions', { exact: true }).fill('3');
+  await form.getByLabel('Seed (optional)', { exact: true }).fill('10');
+  await form.getByRole('checkbox', { name: /Rain crossing/ }).check();
+  await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
+
+  await expect(page.getByRole('alert')).toContainText('backend did not confirm the requested repetitions or seed');
+  await expect(page.getByRole('status').filter({ hasText: 'Campaign saved to the backend.' })).toHaveCount(0);
+  const row = page.getByRole('row').filter({ hasText: 'Campaign with unsupported settings' });
+  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(form.getByLabel('Repetitions', { exact: true })).toHaveValue('1');
+  await expect(form.getByLabel('Seed (optional)', { exact: true })).toHaveValue('');
+  expect(backend.requests.filter(request => request.method() === 'POST' && request.url().endsWith('/api/v1/campaigns'))).toHaveLength(1);
 });
 
 test('failed campaign creation keeps the builder values for a retry', async ({ workspace: page, backend }) => {
@@ -153,9 +179,29 @@ test('failed campaign creation keeps the builder values for a retry', async ({ w
   await expect(page.getByRole('status').filter({ hasText: 'Campaign saved to the backend.' })).toHaveCount(0);
   const retry = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/api/v1/campaigns'));
   await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
-  expect((await retry).postDataJSON()).toMatchObject({ repetitions: 1, randomSeed: null });
+  expect((await retry).postDataJSON()).toMatchObject({ iterations: 1, baseSeed: null });
   await expect(form).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Retry campaign', exact: true })).toBeVisible();
+});
+
+test('warn when a PATCH response does not confirm a cleared seed', async ({ workspace: page, backend }) => {
+  const savedCampaign = backend.campaigns.get(ids.campaign)!;
+  savedCampaign.baseSeed = 431;
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: 'Safety regression' });
+  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Campaign builder' });
+  const seed = form.getByLabel('Seed (optional)', { exact: true });
+  await expect(seed).toHaveValue('431');
+
+  await page.route(`**/api/v1/campaigns/${ids.campaign}`, route => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    expect(route.request().postDataJSON()).toMatchObject({ baseSeed: null });
+    return route.fulfill({ json: { ...savedCampaign, baseSeed: undefined } });
+  });
+  await seed.fill('');
+  await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('backend did not confirm the requested repetitions or seed');
 });
 
 test('start a campaign and inspect queued runs without an invented verdict', async ({ workspace: page }) => {
