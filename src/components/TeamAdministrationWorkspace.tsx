@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { AppPage, UserRole } from "../types";
 import type { TeamApiClient, TeamPage } from "../services/teamContracts";
-import { administrationApi, type ManagedUser, type ManagedWorker, type AdminOracle, type OracleInput, type SystemSettings, type AuditEntry } from "../services/teamAdministration";
+import { administrationApi, type ManagedUser, type ManagedWorker, type WorkerRegistration, type AdminOracle, type OracleInput, type SystemSettings, type AuditEntry } from "../services/teamAdministration";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
 import { Icon } from "./Icon";
+import { TeamWorkerConfigurationForm } from "./TeamWorkerConfigurationForm";
 import "./TeamAdministrationWorkspace.css";
 
 const roles = ["SCENARIO_ENGINEER", "TEST_ENGINEER", "TEST_REVIEWER", "ADMIN"];
@@ -22,6 +23,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
   const [message, setMessage] = useState("");
   const [users, setUsers] = useState<TeamPage<ManagedUser> | null>(null);
   const [workers, setWorkers] = useState<ManagedWorker[]>([]);
+  const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [oracles, setOracles] = useState<AdminOracle[]>([]);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -29,6 +31,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
   const [currentPage, setCurrentPage] = useState(1);
   const [oracle, setOracle] = useState<OracleInput>(defaultOracle);
   const admin = role === "Administrator";
+  const editingWorker = workers.find(worker => worker.id === editingWorkerId);
 
   useEffect(() => {
     if (!admin && page !== "nodes") { setLoading(false); return; }
@@ -52,12 +55,38 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       catch (cause) { setError(cause instanceof Error ? cause.message : "The operation failed."); }
     });
   };
-  const register = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form);
-    void mutate("register", async () => {
-      await api.registerWorker({ name: String(data.get("name") ?? "").trim(), host: String(data.get("host") ?? "").trim(), rpcPort: Number(data.get("rpcPort")), capacity: Number(data.get("capacity")), carlaVersion: "0.9.16", maps: String(data.get("maps") ?? "").split(",").map(value => value.trim()).filter(Boolean) });
-      form.reset();
-    }, t("Worker registered. Start its process to receive heartbeats.", "Đã đăng ký worker. Chạy tiến trình worker để gửi heartbeat."));
+  const saveWorker = async (input: WorkerRegistration) => {
+    if (!admin) return;
+    await actions.run("worker-config", async () => {
+      setError(""); setMessage("");
+      const { host, rpcPort, carlaVersion, capacity, maps } = input;
+      const configuredMapsChanged = maps.join(",") !== (editingWorker?.configuredMaps ?? []).join(",");
+      const saved = editingWorker
+        ? await api.updateWorker(editingWorker.id, {
+          host, rpcPort, carlaVersion, capacity, enabled: editingWorker.enabled,
+          ...(configuredMapsChanged ? { maps } : {}),
+        })
+        : await api.registerWorker(input);
+
+      setWorkers(current => [...current.filter(worker => worker.id !== saved.id), saved]
+        .sort((first, second) => first.name.localeCompare(second.name)));
+
+      const savedFieldsMatch = saved.host === host && saved.rpcPort === rpcPort
+        && saved.carlaVersion === carlaVersion && saved.capacity === capacity;
+      const savedMapsMatch = !editingWorker || !configuredMapsChanged
+        || (saved.configuredMaps ?? []).join(",") === maps.join(",");
+      if (!savedFieldsMatch || !savedMapsMatch) {
+        throw new Error(editingWorker
+          ? t("The backend did not save all requested worker settings.", "Backend chưa lưu đủ cấu hình worker đã yêu cầu.")
+          : t("This worker is already registered with different settings. Edit its configuration in the list.",
+            "Worker đã được đăng ký với cấu hình khác. Hãy sửa cấu hình trong danh sách."));
+      }
+
+      setEditingWorkerId(null);
+      setMessage(editingWorker
+        ? t("Worker configuration saved.", "Đã lưu cấu hình worker.")
+        : t("Worker registered. Start its process to receive heartbeats.", "Đã đăng ký worker. Chạy tiến trình worker để gửi heartbeat."));
+    });
   };
   const busy = loading || actions.pending;
   if (!admin && page !== "nodes") return <div role="alert">{t("Administrator access is required.", "Chức năng này yêu cầu quyền Admin.")}</div>;
@@ -77,11 +106,34 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
 
     {page === "nodes" && <>
       <section className="card admin-live-panel"><div className="admin-live-toolbar"><h3>{t("Workers and available capacity", "Worker và sức chứa")}</h3><span className="badge approved">CARLA 0.9.16 · Low</span></div>
-        <div className="admin-live-scroll"><table><thead><tr><th>Worker</th><th>{t("Connection", "Kết nối")}</th><th>{t("Capacity", "Sức chứa")}</th><th>{t("Heartbeat", "Nhịp kết nối")}</th>{admin && <th>{t("Action", "Thao tác")}</th>}</tr></thead><tbody>{workers.map(worker => <tr key={worker.id}><td><b>{worker.name}</b><small>{worker.host}:{worker.rpcPort}</small><small>{worker.maps.join(", ")}</small></td><td>{worker.health}<small>{worker.lastError}</small></td><td>{worker.activeRuns} / {worker.capacity}<small>{worker.availableCapacity} {t("available", "chỗ trống")}</small></td><td>{date(worker.lastHeartbeatAt)}</td>{admin && <td><button className="btn btn-light" disabled={busy} onClick={() => void mutate(worker.id, () => api.updateWorker(worker, !worker.enabled), t("Worker setting saved.", "Đã lưu cấu hình worker."))}>{worker.enabled ? t("Disable", "Tắt nhận việc") : t("Enable", "Cho nhận việc")}</button></td>}</tr>)}</tbody></table></div>
+        <div className="admin-live-scroll"><table>
+          <thead><tr><th>Worker</th><th>{t("Connection", "Kết nối")}</th><th>{t("Capacity", "Sức chứa")}</th><th>{t("Heartbeat", "Nhịp kết nối")}</th>{admin && <th>{t("Action", "Thao tác")}</th>}</tr></thead>
+          <tbody>{workers.map(worker => <tr key={worker.id}>
+            <td>
+              <b>{worker.name}</b><small>{worker.host}:{worker.rpcPort}</small><small>CARLA {worker.carlaVersion}</small>
+              <small>{t("Configured maps", "Bản đồ đã cấu hình")}: {worker.configuredMaps?.join(", ") || t("Automatic", "Tự động")}</small>
+              <small>{t("Reported maps", "Bản đồ worker báo về")}: {worker.maps.join(", ") || "—"}</small>
+            </td>
+            <td>{worker.health}<small>{worker.lastError}</small></td>
+            <td>{worker.activeRuns} / {worker.capacity}<small>{worker.availableCapacity} {t("available", "chỗ trống")}</small></td>
+            <td>{date(worker.lastHeartbeatAt)}</td>
+            {admin && <td><div className="admin-worker-actions">
+              <button className="btn btn-light" disabled={busy} onClick={() => {
+                setEditingWorkerId(worker.id); setMessage("");
+              }}>{t("Edit configuration", "Sửa cấu hình")}</button>
+              <button className="btn btn-light" disabled={busy} onClick={() => void mutate(worker.id,
+                () => api.updateWorker(worker.id, { enabled: !worker.enabled, capacity: worker.capacity }),
+                t("Worker setting saved.", "Đã lưu cấu hình worker."))}>
+                {worker.enabled ? t("Disable", "Tắt nhận việc") : t("Enable", "Cho nhận việc")}
+              </button>
+            </div></td>}
+          </tr>)}</tbody>
+        </table></div>
         {!loading && !workers.length && <p>{t("No worker is registered yet.", "Chưa có worker được đăng ký.")}</p>}
         {admin && <button className="btn btn-light" disabled={busy} onClick={() => void mutate("recover", api.recoverLost, t("Lost worker runs have been checked.", "Đã kiểm tra run của worker mất kết nối."))}>{t("Recover lost worker runs", "Thu hồi run từ worker mất kết nối")}</button>}
       </section>
-      {admin && <form className="card admin-live-panel" onSubmit={register}><h3>{t("Register a worker", "Đăng ký worker")}</h3><div className="admin-live-grid"><label>{t("Worker name", "Tên worker")}<input name="name" required maxLength={120} disabled={busy} /></label><label>Host / IP<input name="host" defaultValue="127.0.0.1" required disabled={busy} /></label><label>RPC port<input name="rpcPort" type="number" min={1} max={65535} defaultValue={2000} required disabled={busy} /></label><label>{t("Capacity", "Sức chứa")}<input name="capacity" type="number" min={1} max={16} defaultValue={1} required disabled={busy} /></label><label className="admin-live-wide">{t("Supported maps (comma separated)", "Bản đồ hỗ trợ (cách nhau bằng dấu phẩy)")}<input name="maps" defaultValue="Town01,Town01_Opt,Town02,Town02_Opt,Town03,Town03_Opt,Town04,Town04_Opt,Town05,Town05_Opt,Town10HD,Town10HD_Opt" required disabled={busy} /></label></div><button className="btn btn-primary" disabled={busy}>{actions.isPending("register") && <i className="button-spinner" />}{t("Register worker", "Đăng ký worker")}</button></form>}
+      {admin && <TeamWorkerConfigurationForm key={editingWorker?.id ?? "register-worker"} worker={editingWorker}
+        busy={busy} saving={actions.isPending("worker-config")} onSave={saveWorker} onCancel={() => setEditingWorkerId(null)} />}
       <section className="card admin-live-panel"><h3>{t("Run the external CARLA worker", "Chạy worker CARLA bên ngoài")}</h3><p>{t("Start the API, queue a campaign, then run this command from the backend repository. The worker switches between all twelve maps using the execution package. Every simulation uses Low quality.", "Chạy API, đưa campaign vào hàng đợi, rồi chạy lệnh sau trong repo backend. Worker chọn một trong 12 map theo execution package. Mọi mô phỏng đều dùng Low.")}</p><pre className="admin-live-code">{'.\\Start-ASX-Worker.bat --carla-root "C:\\Users\\admin\\Downloads\\CARLA_0.9.16"'}</pre><p>{t("The web page cannot launch processes on another computer. Worker health comes from its actual heartbeat.", "Trang web không tự mở tiến trình trên máy khác. Sức khỏe worker được xác định từ heartbeat thực tế.")}</p></section>
     </>}
 

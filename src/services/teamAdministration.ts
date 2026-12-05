@@ -5,8 +5,11 @@ export interface ManagedUser { id: string; displayName: string; email: string; r
 export interface ManagedWorker {
   id: string; name: string; host: string; rpcPort: number; capacity: number; activeRuns: number;
   availableCapacity: number; enabled: boolean; health: string; quality: string; carlaVersion: string;
-  maps: string[]; lastHeartbeatAt: string | null; lastError: string | null;
+  maps: string[]; configuredMaps?: string[] | null; lastHeartbeatAt: string | null; lastError: string | null;
 }
+export type WorkerConfiguration = Pick<ManagedWorker, "host" | "rpcPort" | "carlaVersion" | "maps" | "capacity">;
+export type WorkerRegistration = WorkerConfiguration & Pick<ManagedWorker, "name">;
+type WorkerUpdate = Pick<ManagedWorker, "enabled" | "capacity"> & Partial<WorkerConfiguration>;
 export interface AdminOracle extends OracleConfig { isActive: boolean }
 export type OracleInput = Pick<OracleConfig, "name" | "description" | "speedingToleranceKmh" | "speedingMinDurationS" | "freezingMaxStillS" | "ttcThresholdS" | "routeGoalToleranceM">;
 export interface SystemSettings {
@@ -22,8 +25,8 @@ export function administrationApi(client: TeamApiClient) {
     users: (query = "", page = 1) => client.request<TeamPage<ManagedUser>>(`/api/v1/admin/users?search=${id(query)}&page=${page}&pageSize=25`),
     updateUser: (userId: string, patch: { role?: string; isActive?: boolean }) => client.request<ManagedUser>(`/api/v1/admin/users/${id(userId)}`, write("PATCH", patch)),
     workers: () => client.request<ManagedWorker[]>("/api/v1/workers"),
-    registerWorker: (body: { name: string; host: string; rpcPort: number; capacity: number; carlaVersion: string; maps: string[] }) => client.request<ManagedWorker>("/api/v1/workers", write("POST", body)),
-    updateWorker: (worker: ManagedWorker, enabled: boolean) => client.request<ManagedWorker>(`/api/v1/workers/${id(worker.id)}`, write("PATCH", { enabled, capacity: worker.capacity })),
+    registerWorker: (body: WorkerRegistration) => client.request<ManagedWorker>("/api/v1/workers", write("POST", body)),
+    updateWorker: (workerId: string, body: WorkerUpdate) => client.request<ManagedWorker>(`/api/v1/workers/${id(workerId)}`, write("PATCH", body)),
     recoverLost: () => client.request<unknown>("/api/v1/workers/recover-lost", { method: "POST" }),
     oracles: () => client.request<AdminOracle[]>("/api/v1/admin/oracle-configs"),
     createOracle: (body: OracleInput) => client.request<AdminOracle>("/api/v1/admin/oracle-configs", write("POST", body)),
