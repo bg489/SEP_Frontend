@@ -38,9 +38,9 @@ async function request(name, invoke, method, path, body) {
 }
 await request('list campaigns', () => api.listCampaigns(), 'GET', '/api/v1/campaigns');
 await request('campaign detail', () => api.getCampaign(campaignId), 'GET', `/api/v1/campaigns/${campaignId}`);
-const create = { name: 'Contract-only campaign', description: 'No backend writes', strategy: 'diversity', scenarioVersionIds: [versionId], sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16' };
+const create = { name: 'Contract-only campaign', description: 'No backend writes', strategy: 'diversity', scenarioVersionIds: [versionId], sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16', repetitions: 3, randomSeed: 0 };
 await request('create campaign', () => api.createCampaign(create), 'POST', '/api/v1/campaigns', create);
-const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenarioVersionIds: [versionId], sutType: 'autopilot', sutBehavior: 'normal', sutCarlaVersion: '0.9.16' };
+const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenarioVersionIds: [versionId], sutType: 'autopilot', sutBehavior: 'normal', sutCarlaVersion: '0.9.16', repetitions: 20, randomSeed: null };
 await request('patch all campaign fields', () => api.updateCampaign(campaignId, patch), 'PATCH', `/api/v1/campaigns/${campaignId}`, patch);
 await request('start campaign', () => api.startCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/start`);
 await request('rerun campaign', () => api.rerunCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/rerun`);
@@ -85,6 +85,7 @@ const metadataOnly = { description: null, sutType: 'autopilot', sutBehavior: 'ag
 await api.updateCampaign(campaignId, metadataOnly);
 equal(JSON.parse(calls.at(-1).init.body), metadataOnly, 'metadata-only PATCH preserves nullable description and all SUT fields');
 equal(Object.hasOwn(JSON.parse(calls.at(-1).init.body), 'scenarioVersionIds'), false, 'metadata-only PATCH leaves locked scenario order untouched');
+equal(Object.hasOwn(JSON.parse(calls.at(-1).init.body), 'randomSeed'), false, 'PATCH without a seed does not clear it');
 await api.getCampaign('unsafe /?#');
 equal(calls.at(-1).path, '/api/v1/campaigns/unsafe%20%2F%3F%23', 'path identifiers are URI encoded');
 const unavailable = operationsApi({ request: client.request, download: client.download });

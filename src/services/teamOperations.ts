@@ -6,6 +6,7 @@ export interface TeamCampaign {
   id: string; code: string; name: string; description: string | null; strategy: string;
   status: string; progress: number; passRate: number; failedRuns: number; estimatedDuration: string;
   owner: string; createdAt: string; startedAt: string | null; runCount: number;
+  repetitions?: number; randomSeed?: number | null;
   sut: { type: string; behavior: string; carlaVersion: string };
   scenarioVersionIds: string[]; oracleConfigId?: string | null;
   scenarios: { scenarioVersionId: string; scenarioId: string; scenarioCode: string; scenarioName: string;
@@ -51,6 +52,7 @@ export interface RankResult {
 export interface CampaignCreateInput {
   name: string; description?: string | null; strategy?: string; scenarioVersionIds: string[];
   sutType?: string; sutBehavior?: string; sutCarlaVersion?: string;
+  repetitions?: number; randomSeed?: number | null;
   oracleConfigId?: string;
 }
 export type CampaignUpdateInput = Partial<CampaignCreateInput>;
@@ -113,7 +115,8 @@ export function campaignToUi(c: TeamCampaign): Campaign {
     scenarioIds: c.scenarios.map(s => s.scenarioId), status: statuses[c.status] ?? c.status as Campaign["status"],
     progress: c.progress, passRate: c.passRate, failedRuns: c.failedRuns, owner: c.owner,
     createdAt: c.createdAt, estimatedDuration: c.estimatedDuration, sutName: c.sut.type,
-    sutVersion: c.sut.carlaVersion, agent: c.sut.type === "autopilot" ? "Autopilot" : "Behavior Agent" };
+    sutVersion: c.sut.carlaVersion, agent: c.sut.type === "autopilot" ? "Autopilot" : "Behavior Agent",
+    repetitions: c.repetitions, randomSeed: c.randomSeed ?? undefined };
 }
 export function runToUi(r: TeamRun): ScenarioRun {
   const state: ScenarioRun["state"] = r.status === "Queued" ? "Queued"
