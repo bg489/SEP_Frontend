@@ -76,12 +76,13 @@ Mọi thao tác ghi dùng cùng transport Redux Saga. Regroup thay phiên phân 
 Form tính tổng lượt dự kiến bằng số phiên bản scenario đã chọn nhân với số lần lặp. Các trường dùng trong POST, PATCH và response campaign mẫu như sau.
 
 ~~~json
-{ "repetitions": 3, "randomSeed": 0 }
+{ "iterations": 3, "baseSeed": 0 }
 ~~~
 
 - Số lần lặp là số nguyên từ 1 đến 20, mặc định là 1.
-- Seed là số nguyên 32 bit có dấu. Gửi `randomSeed: null` để dùng seed mặc định của backend hoặc xóa seed đã lưu. PATCH bỏ qua trường này thì giữ seed hiện có.
-- Khi mở lại form, frontend đọc cấu hình từ response campaign. Response cũ thiếu hai trường sẽ hiển thị 1 lần lặp và seed trống. Playwright mô phỏng POST, PATCH và tải lại dữ liệu để kiểm tra luồng này trong lúc backend triển khai.
+- Seed bắt đầu là số nguyên từ 0. Seed tăng 1 ở mỗi lần lặp và giá trị cuối không vượt 2.147.483.647. Để trống seed sẽ dùng seed của từng scenario. PATCH gửi `baseSeed: null` để xóa seed đã lưu, bỏ qua trường này để giữ nguyên.
+- Khi mở lại form, frontend đọc cấu hình từ response campaign. Response cũ thiếu hai trường sẽ hiển thị 1 lần lặp và seed trống. Form cảnh báo khi backend trả về cấu hình khác với yêu cầu.
+- Playwright kiểm tra với API giả theo hợp đồng `iterations` và `baseSeed`. Việc lưu cấu hình và tạo đủ lượt trên API thật cần tích hợp hợp đồng đó vào backend.
 
 ## Chạy trên máy
 
@@ -148,7 +149,9 @@ UI → Redux Saga → teamClient → .NET API → Supabase PostgreSQL
                     Python worker ↔ CARLA 0.9.16
 ```
 
-Scenario phải được save/validate/publish READY trước khi chọn vào campaign. Start campaign tạo hàng đợi; worker claim/chạy/upload telemetry để có kết quả. Rerun tạo attempt mới có liên kết, giữ kết quả và bằng chứng cũ. Backend chưa có cancel campaign.
+Scenario phải được lưu, kiểm tra và publish READY trước khi chọn vào campaign. Start tạo hàng đợi để worker nhận lượt, chạy và gửi telemetry. Rerun tạo attempt mới có liên kết và giữ bằng chứng cũ.
+
+Test Engineer và Admin có thể chọn **Hủy campaign** rồi xác nhận. Backend hủy các lượt đang chờ. Lượt đã nhận hoặc đang chạy vẫn có thể hoàn tất và giữ bằng chứng. Khi backend xác nhận đã hủy, giao diện bỏ nút Start và Rerun của campaign đó.
 
 Backend nhóm dùng canonical JSON/YAML và Python API worker. Nó không dùng endpoint OpenSCENARIO/ScenarioRunner của backend cũ. Không diễn giải các ghi chú tự do thành route/event có thể thực thi.
 

@@ -6,7 +6,7 @@ export interface TeamCampaign {
   id: string; code: string; name: string; description: string | null; strategy: string;
   status: string; progress: number; passRate: number; failedRuns: number; estimatedDuration: string;
   owner: string; createdAt: string; startedAt: string | null; runCount: number;
-  repetitions?: number; randomSeed?: number | null;
+  iterations?: number; baseSeed?: number | null;
   sut: { type: string; behavior: string; carlaVersion: string };
   scenarioVersionIds: string[]; oracleConfigId?: string | null;
   scenarios: { scenarioVersionId: string; scenarioId: string; scenarioCode: string; scenarioName: string;
@@ -52,7 +52,7 @@ export interface RankResult {
 export interface CampaignCreateInput {
   name: string; description?: string | null; strategy?: string; scenarioVersionIds: string[];
   sutType?: string; sutBehavior?: string; sutCarlaVersion?: string;
-  repetitions?: number; randomSeed?: number | null;
+  iterations?: number; baseSeed?: number | null;
   oracleConfigId?: string;
 }
 export type CampaignUpdateInput = Partial<CampaignCreateInput>;
@@ -77,6 +77,7 @@ export function operationsApi(client: TeamApiClient) {
     updateCampaign: (campaignId: string, body: CampaignUpdateInput) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`, write("PATCH", body)),
     startCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/start`, { method: "POST" }),
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
+    cancelCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/cancel`, { method: "POST" }),
     listRuns: (campaignId: string) => client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`),
     availableReady: (query: ReadyVersionQuery = {}) => {
       const params = new URLSearchParams();
@@ -116,14 +117,15 @@ export function campaignToUi(c: TeamCampaign): Campaign {
     progress: c.progress, passRate: c.passRate, failedRuns: c.failedRuns, owner: c.owner,
     createdAt: c.createdAt, estimatedDuration: c.estimatedDuration, sutName: c.sut.type,
     sutVersion: c.sut.carlaVersion, agent: c.sut.type === "autopilot" ? "Autopilot" : "Behavior Agent",
-    repetitions: c.repetitions, randomSeed: c.randomSeed ?? undefined };
+    repetitions: c.iterations, randomSeed: c.baseSeed ?? undefined };
 }
 export function runToUi(r: TeamRun): ScenarioRun {
   const state: ScenarioRun["state"] = r.status === "Queued" ? "Queued"
     : r.status === "Claimed" ? "Assigned" : r.status === "Running" ? "Running"
+    : r.status === "Cancelled" ? "Cancelled"
     : r.status === "TimedOut" ? "Timed Out" : r.verdict === "PASS" ? "Passed" : "Failed";
   return { id: r.id, campaignId: r.campaignId, scenarioId: r.scenarioId, scenarioName: r.scenarioName,
-    scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
+    scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" || state === "Cancelled" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
     verdict: r.verdict === "PASS" || r.verdict === "FAIL" || r.verdict === "ERROR" ? r.verdict : undefined,
     randomSeed: r.seed ?? undefined, startedAt: r.startedAt ?? undefined, artifacts: ["oracle-result.json"],
     evidence: r.errorMessage ? [{ timestamp: r.finishedAt ?? "", rule: "Execution", measured: r.status,

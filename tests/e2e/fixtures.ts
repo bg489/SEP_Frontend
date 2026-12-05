@@ -49,6 +49,7 @@ class BrowserApi {
     updatedAt: timestamp, content: structuredClone(content),
   }]]);
   campaigns = new Map<string, TeamCampaign>();
+  acceptCampaignRunSettings = true;
   validation: TeamValidation = {
     id: uuid(301), scenarioId: ids.draft, contentHash: 'validated-hash', isValid: true,
     stoppedAt: null, errors: [], warnings: [], schemaVersion: '1.0', validatorVersion: '1.0', createdAt: timestamp,
@@ -88,7 +89,8 @@ class BrowserApi {
       name: input.name, description: input.description ?? '', strategy: input.strategy ?? 'proposed_failure_history',
       status: 'Draft', progress: 0, passRate: 0, failedRuns: 0, estimatedDuration: '2 min',
       owner: 'Browser tester', createdAt: timestamp, startedAt: null, runCount: 0,
-      repetitions: input.repetitions, randomSeed: input.randomSeed,
+      ...(this.acceptCampaignRunSettings ? { iterations: input.iterations, baseSeed: input.baseSeed } : {}),
+      oracleConfigId: input.oracleConfigId,
       sut: { type: input.sutType ?? 'behavior_agent', behavior: input.sutBehavior ?? 'normal', carlaVersion: input.sutCarlaVersion ?? '0.9.16' },
       scenarioVersionIds: input.scenarioVersionIds,
       scenarios: input.scenarioVersionIds.map((versionId, sortOrder) => {
@@ -200,7 +202,7 @@ class BrowserApi {
             ...this.makeCampaign(id, {
               name: item.name, strategy: item.strategy, description: item.description, scenarioVersionIds: item.scenarioVersionIds,
               sutType: item.sut.type, sutBehavior: item.sut.behavior, sutCarlaVersion: item.sut.carlaVersion,
-              repetitions: item.repetitions, randomSeed: item.randomSeed,
+              iterations: item.iterations, baseSeed: item.baseSeed, oracleConfigId: item.oracleConfigId ?? undefined,
               ...input,
             }),
             status: item.status, runCount: item.runCount,

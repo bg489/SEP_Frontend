@@ -21,16 +21,17 @@ type Props = {
 type Strategy = { id: string; label: string; description: string };
 type CampaignForm = {
   id: string; name: string; description: string; strategy: string;
-  sutType: string; sutBehavior: string; sutCarlaVersion: string;
-  repetitions: string; randomSeed: string; scenarioVersionIds: string[]; suiteLocked: boolean;
+  sutType: string; sutBehavior: string; sutCarlaVersion: string; oracleConfigId: string;
+  iterations: string; baseSeed: string; originalIterations: number; originalBaseSeed: number | null;
+  scenarioVersionIds: string[]; suiteLocked: boolean;
 };
-const MAX_REPETITIONS = 20;
-const MIN_SEED = -2147483648;
+const MAX_ITERATIONS = 20;
 const MAX_SEED = 2147483647;
 const newForm = (): CampaignForm => ({
   id: "", name: "", description: "", strategy: "proposed_failure_history",
-  sutType: "behavior_agent", sutBehavior: "normal", sutCarlaVersion: "0.9.16",
-  repetitions: "1", randomSeed: "", scenarioVersionIds: [], suiteLocked: false,
+  sutType: "behavior_agent", sutBehavior: "normal", sutCarlaVersion: "0.9.16", oracleConfigId: "",
+  iterations: "1", baseSeed: "", originalIterations: 1, originalBaseSeed: null,
+  scenarioVersionIds: [], suiteLocked: false,
 });
 const json = (value: unknown) => JSON.stringify(value);
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
@@ -38,6 +39,8 @@ const safeDate = (value: string | null | undefined, locale: string) => value ? n
 const editable = (campaign: TeamCampaign) => !["Running", "Completed"].includes(campaign.status);
 const suiteEditable = (campaign: TeamCampaign) => editable(campaign) && campaign.runCount === 0;
 const activeRun = (run: TeamRun) => ["Queued", "Claimed", "Running"].includes(run.status);
+const cancellable = (campaign: TeamCampaign) => ["Draft", "Queued", "Running"].includes(campaign.status);
+const campaignExecutionKey = (campaign: TeamCampaign) => `execution-${campaign.id}`;
 const campaignRefreshMs = 30_000;
 const queueRefreshMs = 15_000;
 const videoArrivalWindowMs = 90_000;
@@ -88,6 +91,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const [builderOpen, setBuilderOpen] = useState(false);
+  const [runSettingsWarning, setRunSettingsWarning] = useState("");
   const builderDialogRef = useModalDialog(builderOpen, 'input[name="campaignName"]');
   const [form, setForm] = useState<CampaignForm>(newForm);
   const [readyPage, setReadyPage] = useState<TeamPage<ReadyVersion> | null>(null);
@@ -103,6 +107,9 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const [categories, setCategories] = useState<string[]>([]);
   const [rerunTarget, setRerunTarget] = useState<TeamCampaign | null>(null);
   const [rerunAccepted, setRerunAccepted] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<TeamCampaign | null>(null);
+  const [cancelError, setCancelError] = useState("");
+  const cancelDialogRef = useModalDialog(Boolean(cancelTarget), "[data-keep-campaign]");
   const selected = campaigns.find(item => item.id === campaignId) ?? null;
   const rankScope = json([campaignId, selected?.scenarioVersionIds, strategy, seed, riskWeight, diversityWeight, rankSource, rankLimit, rankVersionIds]);
   const rank = storedRank?.requestScope === rankScope ? storedRank : null;
@@ -111,11 +118,12 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const isOraclePage = page === "oracles";
   const isPriorityPage = page === "priority";
   const isExecutionPage = ["execution", "run-detail", "failures", "review", "report"].includes(page);
-  const repetitions = Number(form.repetitions);
-  const randomSeed = form.randomSeed === "" ? null : Number(form.randomSeed);
-  const repetitionsValid = Number.isInteger(repetitions) && repetitions >= 1 && repetitions <= MAX_REPETITIONS;
-  const randomSeedValid = randomSeed === null || (Number.isInteger(randomSeed) && randomSeed >= MIN_SEED && randomSeed <= MAX_SEED);
-  const canSaveCampaign = canManage && form.scenarioVersionIds.length > 0 && repetitionsValid && randomSeedValid;
+  const iterations = Number(form.iterations);
+  const baseSeed = form.baseSeed === "" ? null : Number(form.baseSeed);
+  const iterationsValid = Number.isInteger(iterations) && iterations >= 1 && iterations <= MAX_ITERATIONS;
+  const maxBaseSeed = iterationsValid ? MAX_SEED - (iterations - 1) : MAX_SEED;
+  const baseSeedValid = baseSeed === null || (Number.isInteger(baseSeed) && baseSeed >= 0 && baseSeed <= maxBaseSeed);
+  const canSaveCampaign = canManage && (form.suiteLocked || (form.scenarioVersionIds.length > 0 && iterationsValid && baseSeedValid));
   const selectedRun = runs.find(item => item.id === runId && item.campaignId === campaignId);
   const selectedRunId = selectedRun?.id;
   const selectedRunStatus = selectedRun?.status;
@@ -141,7 +149,12 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     try { await action.run(key, task); } catch (reason) { setError(errorText(reason)); }
   };
   const pending = (key: string) => action.isPending(key);
+  const cancelling = Boolean(cancelTarget && pending(campaignExecutionKey(cancelTarget)));
   const spinner = <span className="button-spinner" aria-hidden="true" />;
+  const campaignStatusLabel = (campaign: TeamCampaign) => {
+    if (cancelling && cancelTarget?.id === campaign.id) return t("Cancelling…", "Đang hủy…");
+    return campaign.status === "Cancelled" ? t("Cancelled", "Đã hủy") : campaign.status;
+  };
 
   useEffect(() => { setNotice(""); }, [page]);
   useEffect(() => {
@@ -258,10 +271,13 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
 
   const openBuilder = (campaign?: TeamCampaign) => {
     setError(""); setNotice(""); setReadyPageNumber(1); setReadyQuery(""); setReadyMap(""); setReadyCategory(""); setReadyScenarioId("");
+    setRunSettingsWarning("");
     setForm(campaign ? {
       id: campaign.id, name: campaign.name, description: campaign.description ?? "", strategy: campaign.strategy,
       sutType: campaign.sut.type, sutBehavior: campaign.sut.behavior, sutCarlaVersion: campaign.sut.carlaVersion,
-      repetitions: String(campaign.repetitions ?? 1), randomSeed: String(campaign.randomSeed ?? ""),
+      oracleConfigId: campaign.oracleConfigId ?? "",
+      iterations: String(campaign.iterations ?? 1), baseSeed: String(campaign.baseSeed ?? ""),
+      originalIterations: campaign.iterations ?? 1, originalBaseSeed: campaign.baseSeed ?? null,
       scenarioVersionIds: [...campaign.scenarioVersionIds], suiteLocked: campaign.runCount > 0,
     } : newForm());
     setBuilderOpen(true);
@@ -279,29 +295,68 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       const payload = {
         name: form.name.trim(), description: form.description, strategy: form.strategy,
         sutType: form.sutType, sutBehavior: form.sutBehavior, sutCarlaVersion: form.sutCarlaVersion.trim(),
-        repetitions, randomSeed,
+        oracleConfigId: !form.suiteLocked && form.oracleConfigId ? form.oracleConfigId : undefined,
+      };
+      const iterationChanges = form.suiteLocked ? {} : {
+        ...(!form.id || iterations !== form.originalIterations ? { iterations } : {}),
+        ...(!form.id || baseSeed !== form.originalBaseSeed ? { baseSeed } : {}),
       };
       const saved = form.id
-        ? await api.updateCampaign(form.id, { ...payload, scenarioVersionIds: form.suiteLocked ? undefined : form.scenarioVersionIds })
-        : await api.createCampaign({ ...payload, scenarioVersionIds: form.scenarioVersionIds });
+        ? await api.updateCampaign(form.id, { ...payload, ...iterationChanges, scenarioVersionIds: form.suiteLocked ? undefined : form.scenarioVersionIds })
+        : await api.createCampaign({ ...payload, ...iterationChanges, scenarioVersionIds: form.scenarioVersionIds });
       setCampaigns(current => current.some(item => item.id === saved.id)
         ? current.map(item => item.id === saved.id ? saved : item)
         : [saved, ...current]);
       setCampaignId(saved.id);
       setBuilderOpen(false);
       changed();
-      const settingsConfirmed = (saved.repetitions ?? 1) === repetitions && (saved.randomSeed ?? null) === randomSeed;
-      announce(settingsConfirmed
-        ? t("Campaign saved to the backend.", "Đã lưu campaign vào backend.")
-        : t("Campaign saved. The backend returned different run settings.", "Đã lưu campaign. Backend trả về cấu hình lượt chạy khác với yêu cầu."));
+      // Older servers may omit default values on creation. An edit that
+      // explicitly changes a value still needs confirmation in the response.
+      const iterationsConfirmed = iterationChanges.iterations === undefined
+        || (form.id ? saved.iterations : saved.iterations ?? 1) === iterations;
+      const seedConfirmed = iterationChanges.baseSeed === undefined
+        || (form.id ? saved.baseSeed : saved.baseSeed ?? null) === baseSeed;
+      if (iterationsConfirmed && seedConfirmed) {
+        announce(t("Campaign saved to the backend.", "Đã lưu campaign vào backend."));
+      } else {
+        setRunSettingsWarning(t(
+          "Campaign details were saved, but the backend did not confirm the requested repetitions or seed. Check the saved settings before starting.",
+          "Đã lưu thông tin campaign, nhưng backend chưa xác nhận số lần lặp hoặc seed đã yêu cầu. Kiểm tra cấu hình đã lưu trước khi chạy.",
+        ));
+      }
     });
   };
-  const startCampaign = (campaign: TeamCampaign, rerun = false) => void perform(`start-${campaign.id}`, async () => {
-    await (rerun ? api.rerunCampaign(campaign.id) : api.startCampaign(campaign.id));
-    setCampaignId(campaign.id); setRerunTarget(null); setRerunAccepted(false); changed();
-    announce(t("Runs queued in the database. Start the existing Python worker manually to execute them in CARLA (Low quality); see Worker setup for instructions.", "Đã xếp run vào database. Chạy worker Python hiện có thủ công để thực thi trong CARLA (chất lượng Low); xem hướng dẫn ở Cấu hình worker."));
-    onNavigate?.("execution");
-  });
+  const startCampaign = (campaign: TeamCampaign, rerun = false) => {
+    if (!canManage || campaign.status === "Cancelled") return;
+    void perform(campaignExecutionKey(campaign), async () => {
+      await (rerun ? api.rerunCampaign(campaign.id) : api.startCampaign(campaign.id));
+      setCampaignId(campaign.id); setRerunTarget(null); setRerunAccepted(false); changed();
+      announce(t("Runs queued in the database. Start the existing Python worker manually to execute them in CARLA (Low quality); see Worker setup for instructions.", "Đã xếp run vào database. Chạy worker Python hiện có thủ công để thực thi trong CARLA (chất lượng Low); xem hướng dẫn ở Cấu hình worker."));
+      onNavigate?.("execution");
+    });
+  };
+  const confirmCancellation = async () => {
+    if (!canManage || !cancelTarget) return;
+    await action.run(campaignExecutionKey(cancelTarget), async () => {
+      setCancelError("");
+      setNotice("");
+      setError("");
+      try {
+        const saved = await api.cancelCampaign(cancelTarget.id);
+        if (saved?.id !== cancelTarget.id || saved.status !== "Cancelled") {
+          setCancelError(t("The server did not confirm cancellation. Refresh before trying again.", "Máy chủ chưa xác nhận hủy. Hãy làm mới rồi thử lại."));
+          return;
+        }
+        setCampaigns(current => current.map(campaign => campaign.id === saved.id ? saved : campaign));
+        setCampaignId(saved.id);
+        setCancelTarget(null);
+        changed();
+        announce(t("Campaign cancelled. Runs already claimed or running continue.", "Đã hủy campaign. Các lượt đã được nhận hoặc đang chạy sẽ tiếp tục."));
+      } catch (reason) {
+        setCancelError(errorText(reason));
+      }
+    });
+  };
   const chooseCampaign = (id: string) => { setCampaignId(id); setRank(null); };
   const rankCampaign = () => void perform("rank", async () => {
     if (!rankInputsValid) return;
@@ -365,6 +420,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     </section>
     {error && !builderOpen && <div className="ops-message ops-error" role="alert"><Icon name="warning" /><span>{error}</span><button aria-label={t("Dismiss error", "Đóng lỗi")} onClick={() => setError("")}>×</button></div>}
     {notice && <div className="ops-message ops-success" role="status"><Icon name="circle-check" /><span>{notice}</span><button aria-label={t("Dismiss notification", "Đóng thông báo")} onClick={() => setNotice("")}>×</button></div>}
+    {runSettingsWarning && <div className="ops-message ops-error" role="alert"><Icon name="warning" /><span>{runSettingsWarning}</span><button aria-label={t("Dismiss run settings warning", "Đóng cảnh báo cấu hình")} onClick={() => setRunSettingsWarning("")}>×</button></div>}
     {!canManage && <p className="ops-note">{t("Your role can inspect campaign data and results. Test Engineers and Administrators can configure and execute campaigns.", "Role của bạn có thể xem campaign và kết quả. Test Engineer và Administrator được cấu hình và chạy campaign.")}</p>}
     {loading && <div className="ops-loading" role="status">{spinner}{t("Loading backend data…", "Đang tải dữ liệu backend…")}</div>}
 
@@ -418,51 +474,67 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         </div>}
       </section> : <>
         <section className="card ops-panel"><div className="ops-panel-heading"><div><h3>{t("Campaign library", "Danh sách campaign")}</h3><p>{t("Select a campaign to inspect its versioned scenarios and runs.", "Chọn campaign để xem phiên bản scenario và các run.")}</p></div><label className="ops-search"><Icon name="search" /><input placeholder={t("Search name, code or status…", "Tìm tên, mã hoặc trạng thái…")} value={campaignFilter} onChange={event => setCampaignFilter(event.target.value)} /></label></div>
-          <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Campaign", "Campaign")}</th><th>{t("Status", "Trạng thái")}</th><th>{t("Scenarios / SUT", "Scenario / SUT")}</th><th>{t("Progress", "Tiến độ")}</th><th>{t("Estimate", "Ước lượng")}</th><th>{t("Actions", "Thao tác")}</th></tr></thead><tbody>{visibleCampaigns.map(campaign => <tr key={campaign.id} className={campaign.id === campaignId ? "selected" : ""}><td><button className="ops-text-button" onClick={() => chooseCampaign(campaign.id)}>{campaign.name}</button><small>{campaign.code} · {campaign.owner}</small></td><td><span className={`ops-status ${campaign.status === "Completed" ? "good" : ""}`}>{campaign.status}</span></td><td>{campaign.scenarioVersionIds.length} {t("versions", "phiên bản")}<small>{campaign.sut.type} · {campaign.sut.behavior}</small></td><td><div className="ops-progress"><span style={{ width: `${Math.min(100, Math.max(0, campaign.progress))}%` }} /></div><small>{campaign.progress}% · PASS {campaign.passRate}% · {campaign.failedRuns} {t("failed", "lỗi")}</small></td><td>{campaign.estimatedDuration}<small>{t("Content-based estimate", "Ước lượng theo nội dung")}</small></td><td><div className="ops-actions"><button className="btn btn-secondary" onClick={() => { chooseCampaign(campaign.id); onNavigate?.("execution"); }}><Icon name="eye" />{t("Runs", "Run")}</button>{canManage && editable(campaign) && <button className="btn btn-secondary" onClick={() => openBuilder(campaign)}>{t("Edit", "Sửa")}</button>}{canManage && campaign.runCount === 0 && !["Running", "Completed", "NeedsReview"].includes(campaign.status) && <button className="btn btn-primary" disabled={pending(`start-${campaign.id}`)} onClick={() => startCampaign(campaign)}>{pending(`start-${campaign.id}`) ? spinner : <Icon name="play" />}{t("Start", "Chạy")}</button>}{canManage && campaign.runCount > 0 && campaign.status !== "Running" && <button className="btn btn-secondary" onClick={() => { setRerunTarget(campaign); setRerunAccepted(false); }}>{t("Rerun…", "Chạy lại…")}</button>}</div></td></tr>)}</tbody></table></div>{!loading && !visibleCampaigns.length && <div className="ops-empty">{campaignFilter ? t("No campaign matches your search.", "Không có campaign khớp tìm kiếm.") : t("No campaigns yet. Build a campaign from published READY scenario versions.", "Chưa có campaign. Hãy tạo từ các phiên bản scenario READY đã xuất bản.")}</div>}
+          <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Campaign", "Campaign")}</th><th>{t("Status", "Trạng thái")}</th><th>{t("Scenarios / SUT", "Scenario / SUT")}</th><th>{t("Progress", "Tiến độ")}</th><th>{t("Estimate", "Ước lượng")}</th><th>{t("Actions", "Thao tác")}</th></tr></thead><tbody>{visibleCampaigns.map(campaign => <tr key={campaign.id} className={campaign.id === campaignId ? "selected" : ""}><td><button className="ops-text-button" onClick={() => chooseCampaign(campaign.id)}>{campaign.name}</button><small>{campaign.code} · {campaign.owner}</small></td><td><span className={`ops-status ${campaign.status === "Completed" ? "good" : ""}`}>{campaignStatusLabel(campaign)}</span></td><td>{campaign.scenarioVersionIds.length} {t("versions", "phiên bản")}<small>{campaign.sut.type} · {campaign.sut.behavior}</small></td><td><div className="ops-progress"><span style={{ width: `${Math.min(100, Math.max(0, campaign.progress))}%` }} /></div><small>{campaign.progress}% · PASS {campaign.passRate}% · {campaign.failedRuns} {t("failed", "lỗi")}</small></td><td>{campaign.estimatedDuration}<small>{t("Content-based estimate", "Ước lượng theo nội dung")}</small></td><td><div className="ops-actions"><button className="btn btn-secondary" onClick={() => { chooseCampaign(campaign.id); onNavigate?.("execution"); }}><Icon name="eye" />{t("Runs", "Run")}</button>{canManage && editable(campaign) && <button className="btn btn-secondary" onClick={() => openBuilder(campaign)}>{t("Edit", "Sửa")}</button>}{canManage && campaign.runCount === 0 && ["Draft", "Queued"].includes(campaign.status) && <button className="btn btn-primary" disabled={pending(campaignExecutionKey(campaign))} onClick={() => startCampaign(campaign)}>{pending(campaignExecutionKey(campaign)) ? spinner : <Icon name="play" />}{t("Start", "Chạy")}</button>}
+          {canManage && campaign.runCount > 0 && !["Cancelled", "Running"].includes(campaign.status) && <button className="btn btn-secondary" disabled={pending(campaignExecutionKey(campaign))} onClick={() => { setRerunTarget(campaign); setRerunAccepted(false); }}>{t("Rerun…", "Chạy lại…")}</button>}
+          {canManage && cancellable(campaign) && <button className="btn btn-danger" disabled={pending(campaignExecutionKey(campaign))} onClick={() => { setCancelError(""); setCancelTarget(campaign); }}>{t("Cancel campaign", "Hủy campaign")}</button>}</div></td></tr>)}</tbody></table></div>{!loading && !visibleCampaigns.length && <div className="ops-empty">{campaignFilter ? t("No campaign matches your search.", "Không có campaign khớp tìm kiếm.") : t("No campaigns yet. Build a campaign from published READY scenario versions.", "Chưa có campaign. Hãy tạo từ các phiên bản scenario READY đã xuất bản.")}</div>}
         </section>
-        {selected && <section className="card ops-panel"><div className="ops-panel-heading"><div><span className="ops-eyebrow">{selected.code}</span><h3>{selected.name}</h3><p>{selected.description || t("No description provided.", "Chưa có mô tả.")}</p></div><span className="ops-status">{selected.status}</span></div><dl className="ops-facts"><div><dt>SUT</dt><dd>{selected.sut.type} / {selected.sut.behavior}</dd></div><div><dt>CARLA</dt><dd>{selected.sut.carlaVersion}</dd></div><div><dt>{t("Strategy", "Chiến lược")}</dt><dd>{selected.strategy}</dd></div><div><dt>{t("Created", "Ngày tạo")}</dt><dd>{safeDate(selected.createdAt, locale)}</dd></div><div><dt>{t("Started", "Bắt đầu")}</dt><dd>{safeDate(selected.startedAt, locale)}</dd></div><div><dt>{t("Runs", "Run")}</dt><dd>{selected.runCount}</dd></div></dl><div className="ops-version-chips">{selected.scenarios.slice().sort((a, b) => a.sortOrder - b.sortOrder).map((scenario, index) => <span key={scenario.scenarioVersionId}><b>{index + 1}</b>{scenario.scenarioName} · v{scenario.versionNumber}<small>{scenario.scenarioCode} · {scenario.category}</small><small>{scenario.mapName ?? "—"} · {scenario.weatherPreset ?? "—"}</small><small>{scenario.scenarioVersionId}</small></span>)}</div>
+        {selected && <section className="card ops-panel"><div className="ops-panel-heading"><div><span className="ops-eyebrow">{selected.code}</span><h3>{selected.name}</h3><p>{selected.description || t("No description provided.", "Chưa có mô tả.")}</p></div><span className="ops-status">{campaignStatusLabel(selected)}</span></div><dl className="ops-facts"><div><dt>SUT</dt><dd>{selected.sut.type} / {selected.sut.behavior}</dd></div><div><dt>CARLA</dt><dd>{selected.sut.carlaVersion}</dd></div><div><dt>{t("Strategy", "Chiến lược")}</dt><dd>{selected.strategy}</dd></div><div><dt>{t("Created", "Ngày tạo")}</dt><dd>{safeDate(selected.createdAt, locale)}</dd></div><div><dt>{t("Started", "Bắt đầu")}</dt><dd>{safeDate(selected.startedAt, locale)}</dd></div><div><dt>{t("Runs", "Run")}</dt><dd>{selected.runCount}</dd></div></dl><div className="ops-version-chips">{selected.scenarios.slice().sort((a, b) => a.sortOrder - b.sortOrder).map((scenario, index) => <span key={scenario.scenarioVersionId}><b>{index + 1}</b>{scenario.scenarioName} · v{scenario.versionNumber}<small>{scenario.scenarioCode} · {scenario.category}</small><small>{scenario.mapName ?? "—"} · {scenario.weatherPreset ?? "—"}</small><small>{scenario.scenarioVersionId}</small></span>)}</div>
           {!isExecutionPage && <div className="ops-actions ops-section-space"><button className="btn btn-secondary" onClick={() => onNavigate?.("priority")}><Icon name="priority" />{t("Prioritize this suite", "Ưu tiên bộ test")}</button><button className="btn btn-primary" onClick={() => onNavigate?.("execution")}><Icon name="play" />{t("Execution & results", "Thực thi & kết quả")}</button></div>}
           <details className="ops-section-space"><summary>{t("Full campaign details", "Chi tiết campaign đầy đủ")}</summary><pre className="ops-json">{pretty(selected)}</pre></details>
         </section>}
-        {isExecutionPage && selected && <section className="card ops-panel"><div className="ops-panel-heading"><div><h3>{t("Scenario runs", "Các run scenario")}</h3><p>{t("Active runs are checked about every 15 seconds while this tab is visible. Use Refresh to load the latest evidence.", "Các run đang chạy được kiểm tra khoảng 15 giây một lần khi tab đang mở. Bấm Làm mới để tải bằng chứng mới nhất.")}</p></div>{onNavigate && <button className="btn btn-secondary" onClick={() => onNavigate("nodes")}><Icon name="nodes" />{t("Worker status", "Trạng thái worker")}</button>}</div>{runsLoading && <div className="ops-loading">{spinner}{t("Loading runs…", "Đang tải run…")}</div>}<div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>Scenario</th><th>{t("State", "Trạng thái")}</th><th>{t("Verdict", "Kết luận")}</th><th>Seed</th><th>{t("Started / finished", "Bắt đầu / kết thúc")}</th><th>{t("Evidence", "Bằng chứng")}</th></tr></thead><tbody>{runs.map(run => <tr key={run.id} className={runId === run.id ? "selected" : ""}><td><b>{run.scenarioName}</b><small>#{run.sortOrder + 1} · {run.scenarioCode} · v{run.versionNumber} · {run.category}</small><small>{run.mapName ?? "—"} · {run.weatherPreset ?? "—"}</small>{run.errorMessage && <p className="ops-run-error">{run.errorMessage}</p>}</td><td><span className={`ops-status ${activeRun(run) ? "active" : ""}`}>{run.status}</span></td><td><span className={`ops-verdict ${run.verdict?.toLowerCase() ?? "pending"}`}>{run.verdict ?? t("Pending", "Chưa có")}</span></td><td>{run.seed ?? "—"}</td><td>{safeDate(run.startedAt, locale)}<small>{safeDate(run.finishedAt, locale)}</small></td><td><button className="btn btn-secondary" onClick={() => setRunId(run.id)}><Icon name="eye" />{t("Inspect", "Xem chi tiết")}</button></td></tr>)}</tbody></table></div>{!runsLoading && !runs.length && <div className="ops-empty">{t("No runs exist for this campaign. Start the campaign, then activate the worker to execute queued runs.", "Campaign chưa có run. Hãy chạy campaign, rồi kích hoạt worker để thực thi run trong hàng đợi.")}</div>}</section>}
-        {isExecutionPage && runId && <section className="card ops-panel">{resultLoading ? <div className="ops-loading">{spinner}{t("Loading oracle result…", "Đang tải kết quả Oracle…")}</div> : result && <><div className="ops-panel-heading"><div><span className="ops-eyebrow">{t("ACTUAL BACKEND RESULT", "KẾT QUẢ THỰC TẾ BACKEND")}</span><h3>{result.scenarioName} · v{result.versionNumber}</h3><p>{result.campaignCode ?? result.campaignName} · {result.scenarioCode} · {result.status}</p></div><span className={`ops-verdict large ${result.verdict?.toLowerCase() ?? "pending"}`}>{result.verdict ?? t("Awaiting oracle", "Đợi Oracle")}</span></div><dl className="ops-facts"><div><dt>Run ID</dt><dd className="ops-id">{result.runId}</dd></div><div><dt>{t("Duration", "Thời gian")}</dt><dd>{result.durationS === null ? "—" : `${result.durationS.toFixed(2)} s`}</dd></div><div><dt>{t("Outcome", "Kết quả thực thi")}</dt><dd>{result.outcome ?? "—"}</dd></div><div><dt>{t("Infrastructure retries", "Lần thử lại hạ tầng")}</dt><dd>{result.infraRetryCount}</dd></div><div><dt>{t("Telemetry received", "Đã nhận telemetry")}</dt><dd>{safeDate(result.telemetryReceivedAt, locale)}</dd></div><div><dt>{t("Started / finished", "Bắt đầu / kết thúc")}</dt><dd>{safeDate(result.startedAt, locale)}<br />{safeDate(result.finishedAt, locale)}</dd></div><div><dt>Seed</dt><dd>{result.seed ?? "—"}</dd></div><div><dt>{t("Content hash", "Mã băm nội dung")}</dt><dd className="ops-id">{selectedRun?.contentHash ?? "—"}</dd></div></dl><div className="ops-actions"><button className="btn btn-secondary" disabled={pending("download-result")} onClick={() => void perform("download-result", async () => { await api.downloadRunResult(result.runId); })}>{pending("download-result") ? spinner : <Icon name="download" />}{t("Download result JSON", "Tải kết quả JSON")}</button><button className="btn btn-secondary" disabled={!result.hasVideo || !api.supportsVideoMedia || pending("preview-video")} onClick={previewVideo}>{pending("preview-video") ? spinner : <Icon name="play" />}{t("Watch camera video", "Xem video camera")}</button><button className="btn btn-secondary" disabled={!result.hasVideo || pending("download-video")} onClick={() => void perform("download-video", async () => { await api.downloadVideo(result.runId); })}>{pending("download-video") ? spinner : <Icon name="download" />}{t("Download camera video", "Tải video camera")}</button>{!result.hasVideo && <span className="ops-note">{t("No video has been uploaded for this run.", "Run này chưa có video được tải lên.")}</span>}</div>
-          {!result.evaluations.length && <div className="ops-callout">{t("No oracle evaluation is available yet. Queued/running runs have no verdict; inspect worker logs if progress stops.", "Chưa có đánh giá Oracle. Run đang đợi/đang chạy chưa có kết luận; hãy xem nhật ký worker nếu tiến độ dừng.")}</div>}
+        {isExecutionPage && selected && <section className="card ops-panel"><div className="ops-panel-heading"><div><h3>{t("Scenario runs", "Các run scenario")}</h3><p>{t("Active runs are checked about every 15 seconds while this tab is visible. Use Refresh to load the latest evidence.", "Các run đang chạy được kiểm tra khoảng 15 giây một lần khi tab đang mở. Bấm Làm mới để tải bằng chứng mới nhất.")}</p></div>{onNavigate && <button className="btn btn-secondary" onClick={() => onNavigate("nodes")}><Icon name="nodes" />{t("Worker status", "Trạng thái worker")}</button>}</div>{runsLoading && <div className="ops-loading">{spinner}{t("Loading runs…", "Đang tải run…")}</div>}<div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>Scenario</th><th>{t("State", "Trạng thái")}</th><th>{t("Verdict", "Kết luận")}</th><th>Seed</th><th>{t("Started / finished", "Bắt đầu / kết thúc")}</th><th>{t("Evidence", "Bằng chứng")}</th></tr></thead><tbody>{runs.map(run => <tr key={run.id} className={runId === run.id ? "selected" : ""}><td><b>{run.scenarioName}</b><small>#{run.sortOrder + 1} · {run.scenarioCode} · v{run.versionNumber} · {run.category}</small><small>{run.mapName ?? "—"} · {run.weatherPreset ?? "—"}</small>{run.errorMessage && <p className="ops-run-error">{run.errorMessage}</p>}</td><td><span className={`ops-status ${activeRun(run) ? "active" : ""}`}>{run.status === "Cancelled" ? t("Cancelled", "Đã hủy") : run.status}</span></td><td><span className={`ops-verdict ${run.verdict?.toLowerCase() ?? "pending"}`}>{run.verdict ?? (run.status === "Cancelled" ? "—" : t("Pending", "Chưa có"))}</span></td><td>{run.seed ?? "—"}</td><td>{safeDate(run.startedAt, locale)}<small>{safeDate(run.finishedAt, locale)}</small></td><td><button className="btn btn-secondary" onClick={() => setRunId(run.id)}><Icon name="eye" />{t("Inspect", "Xem chi tiết")}</button></td></tr>)}</tbody></table></div>{!runsLoading && !runs.length && <div className="ops-empty">{selected.status === "Cancelled" ? t("This campaign was cancelled before any runs were created.", "Campaign đã bị hủy trước khi tạo lượt chạy.") : t("No runs exist for this campaign. Start the campaign, then activate the worker to execute queued runs.", "Campaign chưa có run. Hãy chạy campaign, rồi kích hoạt worker để thực thi run trong hàng đợi.")}</div>}</section>}
+        {isExecutionPage && runId && <section className="card ops-panel">{resultLoading ? <div className="ops-loading">{spinner}{t("Loading oracle result…", "Đang tải kết quả Oracle…")}</div> : result && <><div className="ops-panel-heading"><div><span className="ops-eyebrow">{t("ACTUAL BACKEND RESULT", "KẾT QUẢ THỰC TẾ BACKEND")}</span><h3>{result.scenarioName} · v{result.versionNumber}</h3><p>{result.campaignCode ?? result.campaignName} · {result.scenarioCode} · {result.status}</p></div><span className={`ops-verdict large ${result.verdict?.toLowerCase() ?? "pending"}`}>{result.verdict ?? (result.status === "Cancelled" ? t("Cancelled", "Đã hủy") : t("Awaiting oracle", "Đợi Oracle"))}</span></div><dl className="ops-facts"><div><dt>Run ID</dt><dd className="ops-id">{result.runId}</dd></div><div><dt>{t("Duration", "Thời gian")}</dt><dd>{result.durationS === null ? "—" : `${result.durationS.toFixed(2)} s`}</dd></div><div><dt>{t("Outcome", "Kết quả thực thi")}</dt><dd>{result.outcome ?? "—"}</dd></div><div><dt>{t("Infrastructure retries", "Lần thử lại hạ tầng")}</dt><dd>{result.infraRetryCount}</dd></div><div><dt>{t("Telemetry received", "Đã nhận telemetry")}</dt><dd>{safeDate(result.telemetryReceivedAt, locale)}</dd></div><div><dt>{t("Started / finished", "Bắt đầu / kết thúc")}</dt><dd>{safeDate(result.startedAt, locale)}<br />{safeDate(result.finishedAt, locale)}</dd></div><div><dt>Seed</dt><dd>{result.seed ?? "—"}</dd></div><div><dt>{t("Content hash", "Mã băm nội dung")}</dt><dd className="ops-id">{selectedRun?.contentHash ?? "—"}</dd></div></dl><div className="ops-actions"><button className="btn btn-secondary" disabled={pending("download-result")} onClick={() => void perform("download-result", async () => { await api.downloadRunResult(result.runId); })}>{pending("download-result") ? spinner : <Icon name="download" />}{t("Download result JSON", "Tải kết quả JSON")}</button><button className="btn btn-secondary" disabled={!result.hasVideo || !api.supportsVideoMedia || pending("preview-video")} onClick={previewVideo}>{pending("preview-video") ? spinner : <Icon name="play" />}{t("Watch camera video", "Xem video camera")}</button><button className="btn btn-secondary" disabled={!result.hasVideo || pending("download-video")} onClick={() => void perform("download-video", async () => { await api.downloadVideo(result.runId); })}>{pending("download-video") ? spinner : <Icon name="download" />}{t("Download camera video", "Tải video camera")}</button>{!result.hasVideo && <span className="ops-note">{t("No video has been uploaded for this run.", "Run này chưa có video được tải lên.")}</span>}</div>
+          {!result.evaluations.length && <div className="ops-callout">{result.status === "Cancelled" ? t("This run was cancelled before execution.", "Lượt này đã bị hủy trước khi thực thi.") : t("No oracle evaluation is available yet. Queued/running runs have no verdict; inspect worker logs if progress stops.", "Chưa có đánh giá Oracle. Run đang đợi/đang chạy chưa có kết luận; hãy xem nhật ký worker nếu tiến độ dừng.")}</div>}
           <div className="ops-evidence-summary"><span>{result.evaluations.length} {t("oracle evaluations", "lần đánh giá Oracle")}</span><span>{result.evaluations.reduce((sum, evaluation) => sum + evaluation.violations.length, 0)} {t("violations across evaluations", "vi phạm qua các lần đánh giá")}</span></div>{result.evaluations.map(evaluation => <article className="ops-evaluation" key={evaluation.id}><div className="ops-panel-heading"><h4>Oracle v{evaluation.oracleVersion}</h4><span className={`ops-verdict ${evaluation.verdict.toLowerCase()}`}>{evaluation.verdict}</span></div><p className="ops-note">{safeDate(evaluation.evaluatedAt, locale)} · {t("Config", "Cấu hình")} {evaluation.oracleConfigId} · {t("Evaluation", "Lần đánh giá")} {evaluation.id} · {evaluation.violations.length} {t("violations", "vi phạm")}</p>{evaluation.errorReason && <p className="ops-run-error">{evaluation.errorReason}</p>}{evaluation.violations.length ? <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Check", "Điều kiện")}</th><th>{t("Severity", "Mức độ")}</th><th>{t("Time", "Thời điểm")}</th><th>{t("Duration", "Thời lượng")}</th><th>{t("Measured evidence", "Bằng chứng đo được")}</th></tr></thead><tbody>{evaluation.violations.map(violation => <tr key={violation.id}><td><b>{violation.check}</b></td><td>{violation.severity}</td><td>{violation.t.toFixed(2)} s</td><td>{violation.durationS === null ? "—" : `${violation.durationS.toFixed(2)} s`}</td><td><pre className="ops-evidence-json">{pretty(violation.details)}</pre></td></tr>)}</tbody></table></div> : <p className="ops-note">{t("No violations were reported by this oracle evaluation.", "Lần đánh giá Oracle này không báo vi phạm.")}</p>}</article>)}<details className="ops-section-space"><summary>{t("Raw result JSON", "JSON kết quả đầy đủ")}</summary><pre className="ops-json">{pretty(result)}</pre></details></>}</section>}
       </>}
     </>}
     <footer className="ops-footer"><span>AutoScenarioX · {t("Team backend", "Backend của nhóm")}</span><span>{updatedAt && `${t("Updated", "Cập nhật")} ${safeDate(updatedAt, locale)}`}</span></footer>
 
     {builderOpen && <dialog ref={builderDialogRef} className="modal-backdrop ops-modal-backdrop create-dialog-backdrop" aria-labelledby="campaign-builder-title" onCancel={event => { event.preventDefault(); if (!pending("save-campaign")) setBuilderOpen(false); }}><form className="modal ops-builder" onSubmit={saveCampaign} aria-busy={pending("save-campaign")} aria-label={t("Campaign builder", "Tạo campaign")}><div className="modal-head"><div><h2 id="campaign-builder-title">{form.id ? t("Edit campaign", "Chỉnh sửa campaign") : t("Build a campaign", "Tạo campaign")}</h2><p>{form.suiteLocked ? t("Runs already exist. Update campaign metadata and SUT settings; the scenario list is locked by the backend.", "Campaign đã có run. Cập nhật thông tin và SUT; backend đã khóa danh sách scenario.") : t("Choose published READY versions and save the SUT configuration to the backend.", "Chọn phiên bản READY đã xuất bản và lưu cấu hình SUT vào backend.")}</p></div><button type="button" className="icon-button" aria-label={t("Close", "Đóng")} disabled={pending("save-campaign")} onClick={() => setBuilderOpen(false)}><Icon name="close" /></button></div>
-      <div className="ops-form-grid"><label>{t("Campaign name", "Tên campaign")}<input name="campaignName" disabled={pending("save-campaign")} required minLength={3} maxLength={120} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} /></label><label>{t("Strategy", "Chiến lược")}<select disabled={pending("save-campaign")} value={form.strategy} onChange={event => setForm(current => ({ ...current, strategy: event.target.value }))}>{strategies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><label className="ops-span-2">{t("Description", "Mô tả")}<textarea disabled={pending("save-campaign")} rows={2} value={form.description} onChange={event => setForm(current => ({ ...current, description: event.target.value }))} /></label><label>{t("SUT agent", "Tác nhân SUT")}<select disabled={pending("save-campaign")} value={form.sutType} onChange={event => setForm(current => ({ ...current, sutType: event.target.value }))}><option value="behavior_agent">Behavior Agent</option><option value="autopilot">Traffic Manager Autopilot</option></select></label><label>{t("Driving behavior", "Hành vi lái xe")}<select value={form.sutBehavior} onChange={event => setForm(current => ({ ...current, sutBehavior: event.target.value }))} disabled={pending("save-campaign") || form.sutType === "autopilot"}><option value="cautious">{t("Cautious", "Thận trọng")}</option><option value="normal">{t("Normal", "Bình thường")}</option><option value="aggressive">{t("Aggressive", "Quyết liệt")}</option></select></label><label className="ops-span-2">{t("SUT CARLA version", "Phiên bản CARLA của SUT")}<input disabled={pending("save-campaign")} required maxLength={32} value={form.sutCarlaVersion} onChange={event => setForm(current => ({ ...current, sutCarlaVersion: event.target.value }))} /><small>{t("Stored on the campaign. The existing recorder requires a matching CARLA installation and currently targets 0.9.16.", "Được lưu vào campaign. Recorder cần bản cài CARLA tương ứng và hiện hướng tới 0.9.16.")}</small></label></div><p className="ops-note"> {t("The API stores both SUT types. The current backend recorder executes Behavior Agent only; Autopilot requires backend worker support.", "API lưu được cả hai loại SUT. Recorder backend hiện chỉ chạy Behavior Agent; Autopilot cần được hỗ trợ trong worker backend.")}</p>
+      <div className="ops-form-grid"><label>{t("Campaign name", "Tên campaign")}<input name="campaignName" disabled={pending("save-campaign")} required minLength={3} maxLength={120} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} /></label><label>{t("Strategy", "Chiến lược")}<select disabled={pending("save-campaign")} value={form.strategy} onChange={event => setForm(current => ({ ...current, strategy: event.target.value }))}>{strategies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><label className="ops-span-2">{t("Description", "Mô tả")}<textarea disabled={pending("save-campaign")} rows={2} value={form.description} onChange={event => setForm(current => ({ ...current, description: event.target.value }))} /></label><label>{t("SUT agent", "Tác nhân SUT")}<select disabled={pending("save-campaign")} value={form.sutType} onChange={event => setForm(current => ({ ...current, sutType: event.target.value }))}><option value="behavior_agent">Behavior Agent</option><option value="autopilot">Traffic Manager Autopilot</option></select></label><label>{t("Driving behavior", "Hành vi lái xe")}<select value={form.sutBehavior} onChange={event => setForm(current => ({ ...current, sutBehavior: event.target.value }))} disabled={pending("save-campaign") || form.sutType === "autopilot"}><option value="cautious">{t("Cautious", "Thận trọng")}</option><option value="normal">{t("Normal", "Bình thường")}</option><option value="aggressive">{t("Aggressive", "Quyết liệt")}</option></select></label><label className="ops-span-2">{t("SUT CARLA version", "Phiên bản CARLA của SUT")}<input disabled={pending("save-campaign")} required maxLength={32} value={form.sutCarlaVersion} onChange={event => setForm(current => ({ ...current, sutCarlaVersion: event.target.value }))} /><small>{t("Stored on the campaign. The existing recorder requires a matching CARLA installation and currently targets 0.9.16.", "Được lưu vào campaign. Recorder cần bản cài CARLA tương ứng và hiện hướng tới 0.9.16.")}</small></label></div><p className="ops-note"> {t("The worker executes the selected Ego controller with Low graphics quality.", "Worker thực thi bộ điều khiển Ego đã chọn với chất lượng đồ họa Low.")}</p>
       <div className="ops-form-grid">
         <div>
           <label>{t("Repetitions", "Số lần lặp")}
-            <input name="repetitions" type="number" required min={1} max={MAX_REPETITIONS} step={1}
-              value={form.repetitions} disabled={pending("save-campaign")} aria-invalid={!repetitionsValid}
+            <input name="iterations" type="number" required min={1} max={MAX_ITERATIONS} step={1}
+              value={form.iterations} disabled={form.suiteLocked || pending("save-campaign")} aria-invalid={!iterationsValid}
               aria-describedby="campaign-repetitions-hint"
-              onChange={event => setForm(current => ({ ...current, repetitions: event.target.value }))} />
+              onChange={event => setForm(current => ({ ...current, iterations: event.target.value }))} />
           </label>
-          <small id="campaign-repetitions-hint" className={repetitionsValid ? "ops-note" : "ops-run-error"}>
-            {t("Enter a whole number from 1 to 20 per scenario version.", "Nhập số nguyên từ 1 đến 20 cho mỗi phiên bản scenario.")}
+          <small id="campaign-repetitions-hint" className={iterationsValid ? "ops-note" : "ops-run-error"}>
+            {form.suiteLocked
+              ? t("Repetitions and seed are locked once runs exist.", "Số lần lặp và seed được khóa khi campaign đã có lượt chạy.")
+              : t("Enter a whole number from 1 to 20 per scenario version.", "Nhập số nguyên từ 1 đến 20 cho mỗi phiên bản scenario.")}
           </small>
         </div>
         <div>
           <label>{t("Seed (optional)", "Seed (tùy chọn)")}
-            <input name="randomSeed" type="number" min={MIN_SEED} max={MAX_SEED} step={1}
-              value={form.randomSeed} disabled={pending("save-campaign")} aria-invalid={!randomSeedValid}
+            <input name="baseSeed" type="number" min={0} max={maxBaseSeed} step={1}
+              value={form.baseSeed} disabled={form.suiteLocked || pending("save-campaign")} aria-invalid={!baseSeedValid}
               aria-describedby="campaign-seed-hint"
-              onChange={event => setForm(current => ({ ...current, randomSeed: event.target.value }))} />
+              onChange={event => setForm(current => ({ ...current, baseSeed: event.target.value }))} />
           </label>
-          <small id="campaign-seed-hint" className={randomSeedValid ? "ops-note" : "ops-run-error"}>
-            {randomSeedValid ? t("Leave blank to use the backend default.", "Để trống để dùng mặc định của backend.")
-              : t("Enter a whole number from −2,147,483,648 to 2,147,483,647.", "Nhập số nguyên từ −2.147.483.648 đến 2.147.483.647.")}
+          <small id="campaign-seed-hint" className={baseSeedValid ? "ops-note" : "ops-run-error"}>
+            {baseSeedValid
+              ? t("Leave blank to use each scenario's seed. A custom seed increases by 1 on each repetition.", "Để trống để dùng seed của từng scenario. Seed tùy chỉnh tăng thêm 1 ở mỗi lần lặp.")
+              : t(`Enter a whole number from 0 to ${maxBaseSeed.toLocaleString(locale)} for this repetition count.`,
+                `Nhập số nguyên từ 0 đến ${maxBaseSeed.toLocaleString(locale)} với số lần lặp hiện tại.`)}
           </small>
         </div>
       </div>
+      <label className="ops-oracle-select">{t("Oracle configuration", "Cấu hình Oracle")}
+        <select disabled={form.suiteLocked || pending("save-campaign") || pending("oracle-options")} value={form.oracleConfigId}
+          onChange={event => setForm(current => ({ ...current, oracleConfigId: event.target.value }))}>
+          {!form.id && <option value="">{t("Use active default", "Dùng mặc định đang hoạt động")}</option>}
+          {form.id && !form.oracleConfigId && <option value="">{t("Keep assigned configuration", "Giữ cấu hình đã gán")}</option>}
+          {form.oracleConfigId && !oracles.some(config => config.id === form.oracleConfigId) && <option value={form.oracleConfigId}>{form.oracleConfigId}</option>}
+          {oracles.map(config => <option key={config.id} value={config.id}>{config.name} · v{config.version}</option>)}
+        </select>
+        <small>{t("The first run pins this version to the campaign.", "Lượt chạy đầu tiên sẽ cố định phiên bản Oracle của campaign.")}</small>
+      </label>
       <p className="ops-note">
         <strong>{t("Estimated runs", "Tổng lượt dự kiến")}</strong>{" "}
         <output aria-label={t("Estimated runs", "Tổng lượt dự kiến")}>
-          {repetitionsValid ? (form.scenarioVersionIds.length * repetitions).toLocaleString(locale) : "—"}
+          {iterationsValid ? (form.scenarioVersionIds.length * iterations).toLocaleString(locale) : "—"}
         </output>
       </p>
       {!form.suiteLocked && <fieldset className="ops-ready-picker" disabled={pending("save-campaign")} aria-busy={readyLoading}><legend>{t("Ready for testing", "Sẵn sàng kiểm thử")}</legend><div className="ops-ready-filters"><label>{t("Search", "Tìm kiếm")}<input value={readyQuery} onChange={event => { setReadyQuery(event.target.value); setReadyPageNumber(1); }} placeholder={t("Scenario name / code", "Tên / mã scenario")} /></label><label>{t("Map", "Bản đồ")}<select value={readyMap} onChange={event => { setReadyMap(event.target.value); setReadyPageNumber(1); }}><option value="">{t("All maps", "Tất cả bản đồ")}</option>{maps.map(map => <option key={map.mapName}>{map.mapName}</option>)}</select></label><label>{t("Category", "Loại scenario")}<select value={readyCategory} onChange={event => { setReadyCategory(event.target.value); setReadyPageNumber(1); }}><option value="">{t("All categories", "Tất cả loại")}</option>{categories.map(category => <option key={category}>{category}</option>)}</select></label><label>{t("Versions per page", "Số phiên bản mỗi trang")}<select value={readyPageSize} onChange={event => { setReadyPageSize(Number(event.target.value)); setReadyPageNumber(1); }}>{[12, 24, 48, 100].map(size => <option key={size} value={size}>{size}</option>)}</select></label><label className="ops-span-2">{t("Scenario ID (optional UUID)", "ID scenario (UUID, tùy chọn)")}<input value={readyScenarioId} pattern="[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}" onChange={event => { setReadyScenarioId(event.target.value); setReadyPageNumber(1); }} placeholder={t("Restrict results to one scenario", "Chỉ lấy phiên bản của một scenario")} /></label></div>
@@ -475,6 +547,22 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       {error && <div className="ops-message ops-error" role="alert">{error}</div>}<div className="modal-actions"><button type="button" className="btn btn-secondary" disabled={pending("save-campaign")} onClick={() => setBuilderOpen(false)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" type="submit" disabled={!canSaveCampaign || pending("save-campaign")}>{pending("save-campaign") ? spinner : <Icon name="check" />}{t("Save campaign", "Lưu campaign")}</button></div>
     </form></dialog>}
     {videoTarget && <div className="modal-backdrop"><section className="modal ops-video-dialog" role="dialog" aria-modal="true" aria-labelledby="video-title"><div className="modal-head"><div><h2 id="video-title">{t("CARLA camera evidence", "Bằng chứng camera CARLA")}</h2><p className="ops-note">Run {videoTarget}</p></div><button type="button" className="icon-button" aria-label={t("Close video", "Đóng video")} onClick={closeVideo}><Icon name="close" /></button></div>{pending("preview-video") && !videoUrl && <div className="ops-loading">{spinner}{t("Loading authenticated video…", "Đang tải video đã xác thực…")}</div>}{videoError && <div className="ops-message ops-error" role="alert">{videoError}</div>}{videoUrl && <video className="ops-video" controls preload="metadata" src={videoUrl} onError={() => setVideoError(t("The browser cannot play this camera recording. Download the MP4 to inspect it with a compatible player.", "Trình duyệt không phát được bản ghi này. Tải MP4 để xem bằng trình phát tương thích."))} />}</section></div>}
-    {rerunTarget && <div className="modal-backdrop"><section className="modal ops-confirm" role="dialog" aria-modal="true" aria-labelledby="rerun-title"><div className="modal-head"><div><span className="ops-eyebrow">{t("PRESERVES RUN HISTORY", "GIỮ NGUYÊN LỊCH SỬ RUN")}</span><h2 id="rerun-title">{t("Rerun campaign?", "Chạy lại campaign?")}</h2></div></div><p>{t(`A new attempt will be queued for “${rerunTarget.name}”. Its ${rerunTarget.runCount} existing runs, Oracle evaluations, video and telemetry remain available. The new runs link to the previous attempt.`, `Lần chạy mới sẽ được tạo cho “${rerunTarget.name}”. ${rerunTarget.runCount} run hiện tại, đánh giá Oracle, video và telemetry được giữ lại. Run mới có liên kết tới lần trước.`)}</p><p className="ops-callout">{t("A CARLA worker must execute the new queued runs.", "Worker CARLA cần thực thi các run mới trong hàng đợi.")}</p><label className="ops-check"><input type="checkbox" checked={rerunAccepted} onChange={event => setRerunAccepted(event.target.checked)} />{t("I want to create another attempt and keep the existing evidence.", "Tôi muốn tạo lần chạy mới và giữ lại bằng chứng hiện tại.")}</label>{error && <div className="ops-message ops-error">{error}</div>}<div className="modal-actions"><button className="btn btn-secondary" disabled={pending(`start-${rerunTarget.id}`)} onClick={() => setRerunTarget(null)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={!rerunAccepted || pending(`start-${rerunTarget.id}`)} onClick={() => startCampaign(rerunTarget, true)}>{pending(`start-${rerunTarget.id}`) ? spinner : <Icon name="refresh" />}{t("Queue a new attempt", "Tạo lần chạy mới")}</button></div></section></div>}
+    {cancelTarget && <dialog ref={cancelDialogRef} className="modal-backdrop ops-modal-backdrop create-dialog-backdrop" aria-labelledby="cancel-campaign-title" aria-describedby="cancel-campaign-description" onCancel={event => {
+      event.preventDefault();
+      if (!cancelling) setCancelTarget(null);
+    }}>
+      <section className="modal ops-confirm" aria-busy={cancelling}>
+        <div className="modal-head"><h2 id="cancel-campaign-title">{t("Cancel campaign?", "Hủy campaign?")}</h2></div>
+        <p id="cancel-campaign-description">{t(`Cancel “${cancelTarget.name}”? Queued runs will be cancelled. Claimed or running runs continue, and completed results are kept.`, `Hủy “${cancelTarget.name}”? Các lượt trong hàng chờ sẽ bị hủy. Các lượt đã được nhận hoặc đang chạy sẽ tiếp tục, và kết quả đã hoàn tất được giữ lại.`)}</p>
+        {cancelError && <div className="ops-message ops-error" role="alert">{cancelError}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn btn-secondary" data-keep-campaign disabled={cancelling} onClick={() => setCancelTarget(null)}>{t("Keep campaign", "Giữ campaign")}</button>
+          <button type="button" className="btn btn-danger" disabled={!canManage || cancelling} onClick={() => void confirmCancellation()}>
+            {cancelling && spinner}{cancelling ? t("Cancelling…", "Đang hủy…") : t("Confirm cancellation", "Xác nhận hủy")}
+          </button>
+        </div>
+      </section>
+    </dialog>}
+    {rerunTarget && <div className="modal-backdrop"><section className="modal ops-confirm" role="dialog" aria-modal="true" aria-labelledby="rerun-title"><div className="modal-head"><div><span className="ops-eyebrow">{t("PRESERVES RUN HISTORY", "GIỮ NGUYÊN LỊCH SỬ RUN")}</span><h2 id="rerun-title">{t("Rerun campaign?", "Chạy lại campaign?")}</h2></div></div><p>{t(`A new attempt will be queued for “${rerunTarget.name}”. Its ${rerunTarget.runCount} existing runs, Oracle evaluations, video and telemetry remain available. The new runs link to the previous attempt.`, `Lần chạy mới sẽ được tạo cho “${rerunTarget.name}”. ${rerunTarget.runCount} run hiện tại, đánh giá Oracle, video và telemetry được giữ lại. Run mới có liên kết tới lần trước.`)}</p><p className="ops-callout">{t("A CARLA worker must execute the new queued runs.", "Worker CARLA cần thực thi các run mới trong hàng đợi.")}</p><label className="ops-check"><input type="checkbox" checked={rerunAccepted} onChange={event => setRerunAccepted(event.target.checked)} />{t("I want to create another attempt and keep the existing evidence.", "Tôi muốn tạo lần chạy mới và giữ lại bằng chứng hiện tại.")}</label>{error && <div className="ops-message ops-error">{error}</div>}<div className="modal-actions"><button className="btn btn-secondary" disabled={pending(campaignExecutionKey(rerunTarget))} onClick={() => setRerunTarget(null)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={!rerunAccepted || pending(campaignExecutionKey(rerunTarget))} onClick={() => startCampaign(rerunTarget, true)}>{pending(campaignExecutionKey(rerunTarget)) ? spinner : <Icon name="refresh" />}{t("Queue a new attempt", "Tạo lần chạy mới")}</button></div></section></div>}
   </div>;
 }
