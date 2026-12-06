@@ -10,8 +10,10 @@ export interface ManagedWorker {
 export type WorkerConfiguration = Pick<ManagedWorker, "host" | "rpcPort" | "carlaVersion" | "maps" | "capacity">;
 export type WorkerRegistration = WorkerConfiguration & Pick<ManagedWorker, "name">;
 type WorkerUpdate = Pick<ManagedWorker, "enabled" | "capacity"> & Partial<WorkerConfiguration>;
-export interface AdminOracle extends OracleConfig { isActive: boolean }
-export type OracleInput = Pick<OracleConfig, "name" | "description" | "speedingToleranceKmh" | "speedingMinDurationS" | "freezingMaxStillS" | "ttcThresholdS" | "routeGoalToleranceM">;
+export interface AdminOracle extends OracleConfig { isActive: boolean; enabledChecks?: readonly string[] | null }
+export type OracleInput = Pick<OracleConfig, "name" | "description" | "speedingToleranceKmh" | "speedingMinDurationS" | "freezingMaxStillS" | "ttcThresholdS" | "routeGoalToleranceM"> & {
+  enabledChecks?: readonly string[];
+};
 export interface SystemSettings {
   similarityWarningPercent: number; similarityBlockPercent: number; retentionDays: number; retentionEnabled: boolean;
   activeOracleConfigId: string | null; updatedAt: string; retentionNotice?: string;

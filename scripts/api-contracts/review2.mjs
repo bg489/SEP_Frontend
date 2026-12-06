@@ -9,17 +9,30 @@ const calls = []; const coverage = new Set();
 const user = { id: "00000000-0000-4000-8000-000000000001", displayName: "Review 2", email: "review2@example.invalid", role: "TEST_REVIEWER", isActive: true };
 const workerId = "00000000-0000-4000-8000-000000000002";
 const runId = "00000000-0000-4000-8000-000000000003";
+const oracleId = "00000000-0000-4000-8000-000000000004";
+const oracleInput = { name: "Fixture", description: null, speedingToleranceKmh: 5, speedingMinDurationS: 2,
+  freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5, enabledChecks: ["collision", "route_incomplete"] };
+let savedOracle;
 let failNext = false;
 globalThis.fetch = async (path, init = {}) => {
   const method = init.method ?? "GET"; coverage.add(`${method} ${path}`); calls.push({ path, method, body: init.body ? JSON.parse(init.body) : null });
   assert.equal(new Headers(init.headers).has("X-Asx-Dev-Role"), false);
   if (failNext) { failNext = false; return new Response(JSON.stringify({ title: "Fixture Admin protection" }), { status: 409 }); }
+  if (path === "/api/v1/admin/oracle-configs" && method === "POST") {
+    savedOracle = { ...JSON.parse(init.body), id: oracleId, version: 2, isActive: false, createdAt: "2026-12-06T00:00:00Z" };
+    return Response.json(savedOracle);
+  }
+  if (path === `/api/v1/admin/oracle-configs/${oracleId}/activate` && method === "POST") {
+    savedOracle = { ...savedOracle, isActive: true };
+    return Response.json({ activeOracleConfigId: oracleId });
+  }
   const result = path.includes("/auth/register") ? { user, session: null, requiresEmailConfirmation: true, message: "Confirm email" }
     : path.endsWith("/auth/profile") || /\/admin\/users\/[^/?]+$/.test(path) ? user
     : path.includes("/admin/users?") ? { items: [user], page: 1, pageSize: 25, totalPages: 1, totalCount: 1 }
     : path.includes("/auth/") ? { message: "Request accepted" }
     : path.includes("/workers") ? { id: workerId, quality: "Low", capacity: 1, activeRuns: 0, availableCapacity: 0 }
     : path.includes("/compare") ? { id: workerId, method: "gower", clusters: [], pairs: [], featureNames: [], note: "Fixture" }
+    : path === "/api/v1/admin/oracle-configs" && savedOracle ? [savedOracle]
     : path.endsWith("/progress") ? { runId, status: "Running", updatedAt: null, progress: null } : [];
   return new Response(JSON.stringify(result), { status: 200, headers: { "Content-Type": "application/json" } });
 };
@@ -52,8 +65,14 @@ try {
   assert.deepEqual(calls.at(-1).body, workerConfig);
   await admin.recoverLost();
   await teamClient.request(`/api/v1/workers/${workerId}/heartbeat`, { method: "POST", body: JSON.stringify({ maps: ["Town01"], error: null }) });
-  await admin.oracles(); await admin.createOracle({ name: "Fixture", speedingToleranceKmh: 5, speedingMinDurationS: 2, freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5 });
-  await admin.activateOracle(workerId); await admin.settings(); await admin.saveSettings({ similarityWarningPercent: 85, similarityBlockPercent: 98, retentionDays: 30, retentionEnabled: false }); await admin.audit();
+  assert.deepEqual(await admin.oracles(), []);
+  const oracle = await admin.createOracle(oracleInput);
+  assert.deepEqual(calls.at(-1), { path: "/api/v1/admin/oracle-configs", method: "POST", body: oracleInput });
+  assert.deepEqual(oracle.enabledChecks, oracleInput.enabledChecks);
+  assert.equal(oracle.isActive, false);
+  assert.equal((await admin.activateOracle(oracleId)).activeOracleConfigId, oracleId);
+  assert.deepEqual(await admin.oracles(), [{ ...oracle, isActive: true }]);
+  await admin.settings(); await admin.saveSettings({ similarityWarningPercent: 85, similarityBlockPercent: 98, retentionDays: 30, retentionEnabled: false }); await admin.audit();
   const similarity = similarityApi(teamClient); await similarity.compare([workerId, runId], "gower", 0.2); await similarity.get(workerId);
   await operationsApi(teamClient).getRunProgress(runId);
   await teamClient.request(`/api/v1/runs/${runId}/progress`, { method: "PUT", body: JSON.stringify({ frame: 1, simulationTimeS: 0.05, egoX: 1, egoY: 2, egoZ: 0.3, speedKmh: 10 }) });

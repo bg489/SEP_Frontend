@@ -6,11 +6,11 @@ import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
 import { Icon } from "./Icon";
 import { TeamWorkerConfigurationForm } from "./TeamWorkerConfigurationForm";
+import { TeamOracleConfigurations } from "./TeamOracleConfigurations";
 import "./TeamAdministrationWorkspace.css";
 
 const roles = ["SCENARIO_ENGINEER", "TEST_ENGINEER", "TEST_REVIEWER", "ADMIN"];
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
-const defaultOracle: OracleInput = { name: "", description: "", speedingToleranceKmh: 5, speedingMinDurationS: 2, freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5 };
 
 export function TeamAdministrationWorkspace({ client, page, role }: { client: TeamApiClient; page: AppPage; role: UserRole }) {
   const api = useMemo(() => administrationApi(client), [client]);
@@ -29,7 +29,6 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [query, setQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [oracle, setOracle] = useState<OracleInput>(defaultOracle);
   const admin = role === "Administrator";
   const editingWorker = workers.find(worker => worker.id === editingWorkerId);
 
@@ -53,6 +52,23 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       setError(""); setMessage("");
       try { await action(); setMessage(notice); setRevision(value => value + 1); }
       catch (cause) { setError(cause instanceof Error ? cause.message : "The operation failed."); }
+    });
+  };
+  const createOracle = async (input: OracleInput) => {
+    if (!admin) return;
+    return actions.run("oracle", async () => {
+      setError(""); setMessage("");
+      const saved = await api.createOracle(input);
+      if (!saved?.id) throw new Error(t("The backend did not confirm creation of an Oracle version.",
+        "Backend chưa xác nhận tạo phiên bản Oracle."));
+
+      setRevision(value => value + 1);
+      const desired = input.enabledChecks;
+      const actual = saved.enabledChecks;
+      const confirmed = desired === undefined
+        || (actual != null && actual.length === desired.length && desired.every(check => actual.includes(check)));
+      if (confirmed) setMessage(t("A new Oracle version was created.", "Đã tạo phiên bản Oracle mới."));
+      return confirmed;
     });
   };
   const saveWorker = async (input: WorkerRegistration) => {
@@ -137,12 +153,9 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       <section className="card admin-live-panel"><h3>{t("Run the external CARLA worker", "Chạy worker CARLA bên ngoài")}</h3><p>{t("Start the API, queue a campaign, then run this command from the backend repository. The worker switches between all twelve maps using the execution package. Every simulation uses Low quality.", "Chạy API, đưa campaign vào hàng đợi, rồi chạy lệnh sau trong repo backend. Worker chọn một trong 12 map theo execution package. Mọi mô phỏng đều dùng Low.")}</p><pre className="admin-live-code">{'.\\Start-ASX-Worker.bat --carla-root "C:\\Users\\admin\\Downloads\\CARLA_0.9.16"'}</pre><p>{t("The web page cannot launch processes on another computer. Worker health comes from its actual heartbeat.", "Trang web không tự mở tiến trình trên máy khác. Sức khỏe worker được xác định từ heartbeat thực tế.")}</p></section>
     </>}
 
-    {page === "oracles" && <>
-      <section className="card admin-live-panel"><h3>{t("Immutable Oracle versions", "Phiên bản Oracle bất biến")}</h3><div className="admin-live-scroll"><table><thead><tr><th>{t("Configuration", "Cấu hình")}</th><th>{t("Thresholds", "Ngưỡng")}</th><th>{t("Action", "Thao tác")}</th></tr></thead><tbody>{oracles.map(config => <tr key={config.id}><td><b>{config.name} · v{config.version}</b><small>{config.description}</small><small>{date(config.createdAt)}</small></td><td>{t("Speed tolerance", "Dung sai tốc độ")}: {config.speedingToleranceKmh} km/h<small>Freeze: {config.freezingMaxStillS}s · TTC: {config.ttcThresholdS}s</small></td><td><button className="btn btn-light" disabled={busy || config.isActive} onClick={() => void mutate(config.id, () => api.activateOracle(config.id), t("Default configuration activated.", "Đã chọn cấu hình mặc định."))}>{config.isActive ? t("Active", "Đang dùng") : t("Activate", "Chọn mặc định")}</button></td></tr>)}</tbody></table></div></section>
-      <form className="card admin-live-panel" onSubmit={event => { event.preventDefault(); void mutate("oracle", async () => { await api.createOracle(oracle); setOracle(defaultOracle); }, t("A new Oracle version was created.", "Đã tạo phiên bản Oracle mới.")); }}><h3>{t("Create a new version", "Tạo phiên bản mới")}</h3><p>{t("Existing evaluations keep their original configuration. New defaults affect future runs only.", "Kết quả cũ giữ nguyên cấu hình đã dùng. Mặc định mới chỉ áp dụng cho run về sau.")}</p><div className="admin-live-grid"><label>{t("Configuration name", "Tên cấu hình")}<input required maxLength={120} value={oracle.name} disabled={busy} onChange={event => setOracle(value => ({ ...value, name: event.target.value }))} /></label><label>{t("Description", "Mô tả")}<input maxLength={1000} value={oracle.description ?? ""} disabled={busy} onChange={event => setOracle(value => ({ ...value, description: event.target.value }))} /></label>{([
-        ["speedingToleranceKmh", t("Speed tolerance (km/h)", "Dung sai tốc độ (km/h)"), 0, 100], ["speedingMinDurationS", t("Speeding duration (s)", "Thời gian vượt tốc độ (s)"), 0.1, 3600], ["freezingMaxStillS", t("Maximum stationary time (s)", "Thời gian đứng yên tối đa (s)"), 0.1, 3600], ["ttcThresholdS", "TTC (s)", 0.1, 60], ["routeGoalToleranceM", t("Goal tolerance (m)", "Dung sai đích đến (m)"), 0.1, 100],
-      ] as const).map(([key, label, min, max]) => <label key={key}>{label}<input type="number" step="0.1" min={min} max={max} required value={oracle[key]} disabled={busy} onChange={event => setOracle(value => ({ ...value, [key]: Number(event.target.value) }))} /></label>)}</div><button className="btn btn-primary" disabled={busy}>{actions.isPending("oracle") && <i className="button-spinner" />}{t("Create version", "Tạo phiên bản")}</button></form>
-    </>}
+    {page === "oracles" && <TeamOracleConfigurations configurations={oracles} busy={busy}
+      creating={actions.isPending("oracle")} onCreate={createOracle} onActivate={id => void mutate(id,
+        () => api.activateOracle(id), t("Default configuration activated.", "Đã chọn cấu hình mặc định."))} />}
 
     {page === "analytics" && settings && <form className="card admin-live-panel" onSubmit={event => { event.preventDefault(); void mutate("settings", () => api.saveSettings(settings), t("System settings saved.", "Đã lưu cài đặt hệ thống.")); }}><h3>{t("Similarity and evidence retention", "Độ tương đồng và thời hạn lưu bằng chứng")}</h3><div className="admin-live-grid"><label>{t("Similarity warning (%)", "Cảnh báo tương đồng (%)")}<input type="number" min={0} max={100} required value={settings.similarityWarningPercent} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, similarityWarningPercent: Number(event.target.value) }))} /></label><label>{t("Similarity upper threshold (%)", "Ngưỡng tương đồng trên (%)")}<input type="number" min={settings.similarityWarningPercent} max={100} required value={settings.similarityBlockPercent} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, similarityBlockPercent: Number(event.target.value) }))} /></label><label>{t("Retention days", "Số ngày lưu bằng chứng")}<input type="number" min={1} max={3650} required value={settings.retentionDays} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, retentionDays: Number(event.target.value) }))} /></label><label className="ops-check"><input type="checkbox" checked={settings.retentionEnabled} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, retentionEnabled: event.target.checked }))} />{t("Enable retention policy", "Bật chính sách lưu trữ")}</label></div><p>{t("The policy is saved. Referenced evidence is protected; saving a policy does not delete run artifacts.", "Chính sách được lưu lại. Bằng chứng đang được tham chiếu được bảo vệ; lưu chính sách không xóa artifact của run.")}</p><button className="btn btn-primary" disabled={busy}>{actions.isPending("settings") && <i className="button-spinner" />}{t("Save settings", "Lưu cài đặt")}</button></form>}
 
