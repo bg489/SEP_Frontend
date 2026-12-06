@@ -112,6 +112,22 @@ test('edit a legacy draft, reload its saved execution settings and clear the see
   expect(backend.campaigns.get(ids.campaign)).toMatchObject({ iterations: 5, baseSeed: null });
 });
 
+test('TU03: manually reorder a draft and save the new order', async ({ workspace: page, backend }) => {
+  const campaign = backend.campaigns.get(ids.campaign)!;
+  const reversed = [...campaign.scenarioVersionIds].reverse();
+  const campaignRow = page.getByRole('row').filter({ hasText: campaign.name });
+  await expect(campaignRow).toContainText('Draft');
+  await campaignRow.getByRole('button', { name: 'Edit', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Campaign builder' });
+  await form.locator('.ops-selection-row').filter({ hasText: 'Highway braking' })
+    .getByRole('button', { name: 'Move up', exact: true }).click();
+
+  await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator('.ops-version-chips > span').first()).toContainText('Highway braking');
+  expect(backend.campaigns.get(campaign.id)!.scenarioVersionIds).toEqual(reversed);
+});
+
 test('block invalid repetitions or seed values before submitting the campaign', async ({ workspace: page, backend }) => {
   await page.getByRole('button', { name: 'Build campaign', exact: true }).click();
   const form = page.getByRole('form', { name: 'Campaign builder' });
