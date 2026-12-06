@@ -18,12 +18,19 @@ const { failureAnalysisApi, failureActionAllowed } = await import(pathToFileURL(
 const calls = [];
 const campaignId = '3e17d79a-51dc-4f90-b3c1-06b8bde4ea73';
 const runId = '3e77d79a-51dc-4f90-b3c1-06b8bde4ea73';
+const faultId = '680eef7e-5487-4dd7-a3d7-87eeb6304955';
+const priorRunId = '73722b4a-96ff-4a76-b4e6-74c542ab4a50';
+const historical = {
+  faultId, check: 'collision', limit: 10,
+  runs: [{ runId: priorRunId, score: 0, finishedAt: '2026-12-05T07:00:00Z', eventTimes: [2.5],
+    evidenceUrl: `/api/v1/runs/${priorRunId}/result`, videoUrl: null }],
+};
 const response = {
   analysisId: 'persisted-analysis', campaignId, campaignCode: 'CMP-CONTRACT', campaignName: 'Offline contract',
   step: 'evaluated', runsJudged: 3, passCount: 1, failCount: 2, errorExcluded: 1, pendingCount: 0,
   summary: 'Original backend summary', reviewNote: 'Original reviewer note',
   features: [{ runId, sortOrder: 0, scenarioCode: 'SCN-CONTRACT', scenarioName: 'Original name', verdict: 'FAIL', outcome: 'STOPPED_ON_VIOLATION', durationS: 12.05, hasVideo: false, failingChecks: ['collision'], warningChecks: ['ttc'] }],
-  faults: [{ rootScenarioId: 'original-root', rootScenarioCode: 'SCN-ROOT', rootScenarioName: 'Original root', check: 'collision', runIds: [runId], firstDetectedRunId: runId, firstT: 10.2, explanation: null, report: null, needsAdditionalVerification: true, status: 'unexplained', similarRunIds: [] }],
+  faults: [{ rootScenarioId: 'original-root', rootScenarioCode: 'SCN-ROOT', rootScenarioName: 'Original root', check: 'collision', runIds: [runId], firstDetectedRunId: runId, firstT: 10.2, explanation: null, report: null, needsAdditionalVerification: true, status: 'unexplained', similarRunIds: [], faultId, classification: 'speeding', classificationNote: 'Reviewed the original evidence.' }],
   effectiveness: {
     proposed: { label: 'proposed', apfd: null, apfdc: 0, curve: [] },
     reverseBaseline: { label: 'reverse', apfd: 0.25, apfdc: null, curve: [{ testsRun: 1, faultsFound: 0, fraction: 0 }] },
@@ -33,7 +40,10 @@ const response = {
 };
 const video = new Blob(['offline-original-video-fixture'], { type: 'video/mp4' });
 const client = {
-  request: async (path, init) => { calls.push({ path, method: init?.method ?? 'GET', body: init?.body }); return response; },
+  request: async (path, init) => {
+    calls.push({ path, method: init?.method ?? 'GET', body: init?.body });
+    return path.includes('/prior-runs?') ? historical : response;
+  },
   download: async (path, name) => { calls.push({ path, method: 'GET', download: name }); },
   media: async path => { calls.push({ path, method: 'GET', media: true }); return video; },
 };
@@ -63,7 +73,13 @@ await contract('review needs more', () => api.review(campaignId, 'needs_more', '
 await contract('complete review', () => api.review(campaignId, 'complete', null), 'POST', `${base}/review`, { decision: 'complete', note: null });
 await contract('omitted optional note', () => api.review(campaignId, 'complete'), 'POST', `${base}/review`, { decision: 'complete', note: null });
 await contract('server effectiveness', () => api.evaluation(campaignId), 'GET', `${base}/evaluation`);
-equal(owned.size, 9, 'all nine new method/route contracts are exercised');
+const faultPath = `${base}/faults/${faultId}`;
+await contract('correct a single persisted fault', () => api.classify(campaignId, faultId, 'speeding', 'Reviewed the original evidence.'),
+  'PATCH', faultPath, { classification: 'speeding', note: 'Reviewed the original evidence.' });
+equal(await api.priorRuns(campaignId, faultId), historical, 'historical lookup keeps the score and exact server run ID');
+equal(calls.at(-1), { path: `${faultPath}/prior-runs?limit=10`, method: 'GET', body: undefined }, 'historical lookup uses the requested fault');
+owned.add(`GET ${faultPath}/prior-runs`);
+equal(owned.size, 11, 'all failure-analysis method/route contracts are exercised');
 equal(response.effectiveness.proposed.apfd, null, 'null APFD never becomes zero or a fabricated score');
 equal(response.effectiveness.proposed.apfdc, 0, 'a real zero APFDc is retained');
 equal(response.faults[0].explanation, null, 'missing evidence is not replaced with a generated client explanation');
@@ -109,5 +125,5 @@ equal(failureActionAllowed('group', null), true, 'a missing analysis may be crea
 equal(failureActionAllowed('review', null), false, 'a missing analysis cannot be reviewed');
 equal(failureActionAllowed('return-to-flow3', 'evaluated'), false, 'a completed report cannot accidentally requeue runs');
 equal(failureActionAllowed('evaluation', 'report_draft'), false, 'evaluation is unavailable before report completion');
-console.log(`Failure analysis contracts: 9/9 HTTP operations, ${assertions} assertions passed; zero backend writes/network/CARLA calls.`);
+console.log(`Failure analysis contracts: 11/11 HTTP operations, ${assertions} assertions passed; zero backend writes/network/CARLA calls.`);
 console.log('ASX_COVERAGE:' + JSON.stringify(calls.map(call => `${call.method} ${call.path}`)));

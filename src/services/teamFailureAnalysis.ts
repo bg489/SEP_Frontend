@@ -43,6 +43,25 @@ export interface FaultGroup {
   needsAdditionalVerification: boolean;
   status: string;
   similarRunIds: string[];
+  faultId?: string | null;
+  classification?: string | null;
+  classificationNote?: string | null;
+  classifiedBy?: string | null;
+  classifiedAt?: string | null;
+}
+export interface PriorRunMatch {
+  runId: string;
+  score: number;
+  finishedAt: string | null;
+  eventTimes: number[];
+  evidenceUrl: string;
+  videoUrl: string | null;
+}
+export interface PriorRunsResponse {
+  faultId: string;
+  check: string;
+  limit: number;
+  runs: PriorRunMatch[];
 }
 export interface FailureAnalysis {
   analysisId: string;
@@ -80,6 +99,7 @@ export function failureActionAllowed(action: FailureAnalysisAction, step: string
 export function failureAnalysisApi(client: TeamApiClient) {
   const segment = encodeURIComponent;
   const base = (campaignId: string) => `/api/v1/campaigns/${segment(campaignId)}/failure-analysis`;
+  const faultPath = (campaignId: string, faultId: string) => `${base(campaignId)}/faults/${segment(faultId)}`;
   const post = (campaignId: string, suffix = "") => client.request<FailureAnalysis>(`${base(campaignId)}${suffix}`, { method: "POST" });
   return {
     campaigns: () => client.request<TeamCampaign[]>("/api/v1/campaigns"),
@@ -90,6 +110,12 @@ export function failureAnalysisApi(client: TeamApiClient) {
     explainability: (campaignId: string) => post(campaignId, "/explainability"),
     returnToFlow3: (campaignId: string) => post(campaignId, "/return-to-flow3"),
     generate: (campaignId: string) => post(campaignId, "/generate"),
+    classify: (campaignId: string, faultId: string, classification: string, note: string | null) =>
+      client.request<FailureAnalysis>(faultPath(campaignId, faultId), {
+        method: "PATCH", body: JSON.stringify({ classification, note }),
+      }),
+    priorRuns: (campaignId: string, faultId: string, limit = 10) =>
+      client.request<PriorRunsResponse>(`${faultPath(campaignId, faultId)}/prior-runs?limit=${limit}`),
     review: (campaignId: string, decision: FailureReviewDecision, note?: string | null) => client.request<FailureAnalysis>(`${base(campaignId)}/review`, {
       method: "POST", body: JSON.stringify({ decision, note: note ?? null }),
     }),
