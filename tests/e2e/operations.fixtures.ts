@@ -9,6 +9,7 @@ export const runIds = { rain: uuid(501), highway: uuid(502), completed: uuid(503
 export const rankPath = '/api/v1/prioritization/rank';
 export const resultPath = (id: string) => `/api/v1/runs/${id}/result`;
 export const videoPath = (id: string) => `/api/v1/runs/${id}/video`;
+export const telemetryPath = (id: string) => `/api/v1/runs/${id}/telemetry`;
 export const queuedNotice = /Runs queued in the database/;
 
 // Deliberately header-only: exercises raw MP4 transport and the player's codec error,
@@ -32,6 +33,7 @@ class OperationsApi {
   requests: Request[] = [];
   runLists = new Map<string, TeamRun[]>();
   results = new Map<string, Partial<RunResult>>();
+  recordings = new Map<string, string>();
   private holds: Hold[] = [];
   private failures: { method: string; path: string; status: number; detail: string }[] = [];
   private aborts: { method: string; path: string }[] = [];
@@ -132,6 +134,13 @@ class OperationsApi {
     if (method === 'GET' && runs) return route.fulfill({ json: this.runs(runs[1]) });
     const result = path.match(/^\/api\/v1\/runs\/([^/]+)\/result$/);
     if (method === 'GET' && result) return route.fulfill({ json: this.result(result[1]) });
+    const telemetry = path.match(/^\/api\/v1\/runs\/([^/]+)\/telemetry$/);
+    if (method === 'GET' && telemetry) {
+      const recording = this.recordings.get(telemetry[1]);
+      return recording === undefined
+        ? route.fulfill({ status: 404, json: { title: 'Telemetry not found' } })
+        : route.fulfill({ contentType: 'application/x-ndjson', body: recording });
+    }
     const video = path.match(/^\/api\/v1\/runs\/([^/]+)\/video$/);
     if (video && method === 'GET') return route.fulfill({ contentType: 'video/mp4', body: mp4 });
     if (video && method === 'PUT') {

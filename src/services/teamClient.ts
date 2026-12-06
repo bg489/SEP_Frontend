@@ -120,14 +120,17 @@ export async function downloadTeamArtifact(path: string, fileName: string): Prom
   const finish = beginApiActivity();
   try {
     const response = await requestTeamResponse(path);
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = fileName;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveTeamArtifact(await response.blob(), fileName);
   } finally { finish(); }
+}
+
+export function saveTeamArtifact(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = fileName;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function readTeamMedia(path: string): Promise<Blob> {

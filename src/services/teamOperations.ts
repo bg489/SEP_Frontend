@@ -92,6 +92,9 @@ export function operationsApi(client: TeamApiClient) {
     getRunResult: (runId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/result`),
     getRunProgress: (runId: string) => client.request<RunProgress>(`/api/v1/runs/${id(runId)}/progress`),
     downloadRunResult: (runId: string, fileName = `oracle-${runId}.json`) => client.download(`/api/v1/runs/${id(runId)}/result`, fileName),
+    runTelemetry: client.media
+      ? (runId: string) => client.media!(`/api/v1/runs/${id(runId)}/telemetry`)
+      : undefined,
     downloadVideo: (runId: string, fileName = `carla-${runId}.mp4`) => client.download(`/api/v1/runs/${id(runId)}/video`, fileName),
     videoMedia: (runId: string) => client.media ? client.media(`/api/v1/runs/${id(runId)}/video`) : Promise.reject(new Error("Authenticated video preview is unavailable.")),
     supportsVideoMedia: Boolean(client.media),
