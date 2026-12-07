@@ -74,11 +74,14 @@ export const teamBackendApi: AutoScenarioApi = {
     return (await Promise.all(all.filter(item => item.runCount > 0).map(item => operations.listRuns(item.id)))).flat().map(runToUi);
   },
   async queueCampaignRuns(id, _scenarioIds, retryOf) {
-    if (retryOf) throw new Error("Open the execution workspace and explicitly rerun the campaign. Rerun replaces previous runs.");
+    if (retryOf) throw new Error("Open the execution workspace to rerun a selected attempt or the entire campaign.");
     await operations.startCampaign(id);
     return (await operations.listRuns(id)).map(runToUi);
   },
-  async cancelCampaignRuns() { throw new Error("The team backend does not expose campaign cancellation. Stop the local worker from its control panel if needed."); },
+  async cancelCampaignRuns(id) {
+    await operations.cancelCampaign(id);
+    return (await operations.listRuns(id)).filter(run => run.status === "Cancelled" && run.isCurrent !== false).map(runToUi);
+  },
   async downloadRunArtifact(runId, fileName) {
     const path = `/api/v1/runs/${encodeURIComponent(runId)}`;
     if (/\.mp4$/i.test(fileName)) return downloadTeamArtifact(`${path}/video`, fileName);

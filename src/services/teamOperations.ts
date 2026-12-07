@@ -74,6 +74,7 @@ export function operationsApi(client: TeamApiClient) {
     updateCampaign: (campaignId: string, body: CampaignUpdateInput) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`, write("PATCH", body)),
     startCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/start`, { method: "POST" }),
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
+    cancelCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/cancel`, { method: "POST" }),
     // Proposed contract for a single attempt. The current backend only exposes campaign rerun and infrastructure retry.
     rerunRun: (runId: string) => client.request<TeamRun>(`/api/v1/runs/${id(runId)}/rerun`, { method: "POST" }),
     listRuns: (campaignId: string) => client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`),
@@ -91,7 +92,9 @@ export function operationsApi(client: TeamApiClient) {
     downloadRunResult: (runId: string, fileName = `oracle-${runId}.json`) => client.download(`/api/v1/runs/${id(runId)}/result`, fileName),
     downloadVideo: (runId: string, fileName = `carla-${runId}.mp4`) => client.download(`/api/v1/runs/${id(runId)}/video`, fileName),
     videoMedia: (runId: string) => client.media ? client.media(`/api/v1/runs/${id(runId)}/video`) : Promise.reject(new Error("Authenticated video preview is unavailable.")),
+    telemetryMedia: (runId: string) => client.media ? client.media(`/api/v1/runs/${id(runId)}/telemetry`) : Promise.reject(new Error("Authenticated telemetry access is unavailable.")),
     supportsVideoMedia: Boolean(client.media),
+    supportsTelemetryMedia: Boolean(client.media),
   };
 }
 export interface WorkerIntegration {
@@ -119,9 +122,9 @@ export function campaignToUi(c: TeamCampaign): Campaign {
 export function runToUi(r: TeamRun): ScenarioRun {
   const state: ScenarioRun["state"] = r.status === "Queued" ? "Queued"
     : r.status === "Claimed" ? "Assigned" : r.status === "Running" ? "Running"
-    : r.status === "TimedOut" ? "Timed Out" : r.verdict === "PASS" ? "Passed" : "Failed";
+    : r.status === "Cancelled" ? "Cancelled" : r.status === "TimedOut" ? "Timed Out" : r.verdict === "PASS" ? "Passed" : "Failed";
   return { id: r.id, campaignId: r.campaignId, scenarioId: r.scenarioId, scenarioName: r.scenarioName,
-    scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
+    scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" || state === "Cancelled" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
     verdict: r.verdict === "PASS" || r.verdict === "FAIL" || r.verdict === "ERROR" ? r.verdict : undefined,
     repetition: r.iteration, randomSeed: r.seed ?? undefined, workerId: r.workerId ?? undefined,
     retryOf: r.previousRunId ?? undefined, startedAt: r.startedAt ?? undefined, artifacts: ["oracle-result.json"],
