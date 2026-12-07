@@ -10,6 +10,11 @@ export interface ManagedWorker {
 export type WorkerConfiguration = Pick<ManagedWorker, "host" | "rpcPort" | "carlaVersion" | "maps" | "capacity">;
 export type WorkerRegistration = WorkerConfiguration & Pick<ManagedWorker, "name">;
 type WorkerUpdate = Pick<ManagedWorker, "enabled" | "capacity"> & Partial<WorkerConfiguration>;
+export interface WorkerConnectionTest {
+  id: string; workerId: string; requestedAt: string; timeoutSeconds: number;
+  status: "pending" | "ok" | "failed" | "timed_out"; finishedAt: string | null;
+  reason: string | null; version: string | null; map: string | null; currentRunId: string | null;
+}
 export interface AdminOracle extends OracleConfig { isActive: boolean; enabledChecks?: readonly string[] | null }
 export type OracleInput = Pick<OracleConfig, "name" | "description" | "speedingToleranceKmh" | "speedingMinDurationS" | "freezingMaxStillS" | "ttcThresholdS" | "routeGoalToleranceM"> & {
   enabledChecks?: readonly string[];
@@ -29,6 +34,10 @@ export function administrationApi(client: TeamApiClient) {
     workers: () => client.request<ManagedWorker[]>("/api/v1/workers"),
     registerWorker: (body: WorkerRegistration) => client.request<ManagedWorker>("/api/v1/workers", write("POST", body)),
     updateWorker: (workerId: string, body: WorkerUpdate) => client.request<ManagedWorker>(`/api/v1/workers/${id(workerId)}`, write("PATCH", body)),
+    requestWorkerConnectionTest: (workerId: string) =>
+      client.request<WorkerConnectionTest>(`/api/v1/workers/${id(workerId)}/connection-tests`, write("POST", {})),
+    latestWorkerConnectionTest: (workerId: string) =>
+      client.request<WorkerConnectionTest>(`/api/v1/workers/${id(workerId)}/connection-tests/latest`),
     recoverLost: () => client.request<unknown>("/api/v1/workers/recover-lost", { method: "POST" }),
     oracles: () => client.request<AdminOracle[]>("/api/v1/admin/oracle-configs"),
     createOracle: (body: OracleInput) => client.request<AdminOracle>("/api/v1/admin/oracle-configs", write("POST", body)),

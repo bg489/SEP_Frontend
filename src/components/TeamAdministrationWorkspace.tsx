@@ -5,6 +5,7 @@ import { administrationApi, type ManagedUser, type ManagedWorker, type WorkerReg
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
 import { Icon } from "./Icon";
+import { TeamWorkerConnectionPanel } from "./TeamWorkerConnectionPanel";
 import { TeamWorkerConfigurationForm } from "./TeamWorkerConfigurationForm";
 import { TeamOracleConfigurations } from "./TeamOracleConfigurations";
 import "./TeamAdministrationWorkspace.css";
@@ -148,6 +149,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
         {!loading && !workers.length && <p>{t("No worker is registered yet.", "Chưa có worker được đăng ký.")}</p>}
         {admin && <button className="btn btn-light" disabled={busy} onClick={() => void mutate("recover", api.recoverLost, t("Lost worker runs have been checked.", "Đã kiểm tra run của worker mất kết nối."))}>{t("Recover lost worker runs", "Thu hồi run từ worker mất kết nối")}</button>}
       </section>
+      {admin && <TeamWorkerConnectionPanel workers={workers} api={api} busy={busy} />}
       {admin && <TeamWorkerConfigurationForm key={editingWorker?.id ?? "register-worker"} worker={editingWorker}
         busy={busy} saving={actions.isPending("worker-config")} onSave={saveWorker} onCancel={() => setEditingWorkerId(null)} />}
       <section className="card admin-live-panel"><h3>{t("Run the external CARLA worker", "Chạy worker CARLA bên ngoài")}</h3><p>{t("Start the API, queue a campaign, then run this command from the backend repository. The worker switches between all twelve maps using the execution package. Every simulation uses Low quality.", "Chạy API, đưa campaign vào hàng đợi, rồi chạy lệnh sau trong repo backend. Worker chọn một trong 12 map theo execution package. Mọi mô phỏng đều dùng Low.")}</p><pre className="admin-live-code">{'.\\Start-ASX-Worker.bat --carla-root "C:\\Users\\admin\\Downloads\\CARLA_0.9.16"'}</pre><p>{t("The web page cannot launch processes on another computer. Worker health comes from its actual heartbeat.", "Trang web không tự mở tiến trình trên máy khác. Sức khỏe worker được xác định từ heartbeat thực tế.")}</p></section>
