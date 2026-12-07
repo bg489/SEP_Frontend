@@ -30,6 +30,8 @@ test('build a campaign with READY versions, preserve selection across filters, r
   await form.getByRole('combobox', { name: 'Strategy', exact: true }).selectOption('random');
   await form.getByRole('combobox', { name: 'Driving behavior', exact: true }).selectOption('cautious');
   await form.getByLabel('SUT CARLA version', { exact: false }).fill('0.9.16');
+  await form.getByLabel('Iterations per scenario', { exact: false }).fill('2');
+  await form.getByLabel('Base seed', { exact: false }).fill('0');
   await form.getByRole('checkbox', { name: /Rain crossing/ }).check();
   await form.getByLabel('Search', { exact: true }).fill('Highway');
   await form.getByRole('checkbox', { name: /Highway braking/ }).check();
@@ -46,6 +48,7 @@ test('build a campaign with READY versions, preserve selection across filters, r
     name: 'Browser campaign', description: 'Selected and ordered through the browser', strategy: 'random',
     scenarioVersionIds: ['00000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-000000000102'],
     sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16',
+    iterations: 2, baseSeed: 0,
   });
   await expect(form).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Browser campaign', exact: true })).toBeVisible();

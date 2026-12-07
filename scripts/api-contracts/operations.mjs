@@ -10,7 +10,7 @@ const source = await readFile(resolve('src/services/teamOperations.ts'), 'utf8')
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
 const compiledPath = resolve('node_modules/.tmp/operations-contract-under-test.mjs');
 await writeFile(compiledPath, compiled);
-const { operationsApi } = await import(pathToFileURL(compiledPath).href);
+const { operationsApi, campaignToUi, runToUi } = await import(pathToFileURL(compiledPath).href);
 const calls = [];
 const response = { marker: 'unmodified transport response' };
 const videoBlob = new Blob(['contract-fixture-only'], { type: 'video/mp4' });
@@ -38,9 +38,9 @@ async function request(name, invoke, method, path, body) {
 }
 await request('list campaigns', () => api.listCampaigns(), 'GET', '/api/v1/campaigns');
 await request('campaign detail', () => api.getCampaign(campaignId), 'GET', `/api/v1/campaigns/${campaignId}`);
-const create = { name: 'Contract-only campaign', description: 'No backend writes', strategy: 'diversity', scenarioVersionIds: [versionId], sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16' };
+const create = { name: 'Contract-only campaign', description: 'No backend writes', strategy: 'diversity', scenarioVersionIds: [versionId], sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16', iterations: 3, baseSeed: null };
 await request('create campaign', () => api.createCampaign(create), 'POST', '/api/v1/campaigns', create);
-const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenarioVersionIds: [versionId], sutType: 'autopilot', sutBehavior: 'normal', sutCarlaVersion: '0.9.16' };
+const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenarioVersionIds: [versionId], sutType: 'autopilot', sutBehavior: 'normal', sutCarlaVersion: '0.9.16', iterations: 3, baseSeed: 0 };
 await request('patch all campaign fields', () => api.updateCampaign(campaignId, patch), 'PATCH', `/api/v1/campaigns/${campaignId}`, patch);
 await request('start campaign', () => api.startCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/start`);
 await request('rerun campaign', () => api.rerunCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/rerun`);
@@ -85,6 +85,18 @@ const metadataOnly = { description: null, sutType: 'autopilot', sutBehavior: 'ag
 await api.updateCampaign(campaignId, metadataOnly);
 equal(JSON.parse(calls.at(-1).init.body), metadataOnly, 'metadata-only PATCH preserves nullable description and all SUT fields');
 equal(Object.hasOwn(JSON.parse(calls.at(-1).init.body), 'scenarioVersionIds'), false, 'metadata-only PATCH leaves locked scenario order untouched');
+const orderOnly = { strategy: 'risk_first', scenarioVersionIds: [versionId, '952fa922-a414-4544-8c33-47de1a9d9f25'] };
+await request('save ranked order', () => api.updateCampaign(campaignId, orderOnly), 'PATCH', `/api/v1/campaigns/${campaignId}`, orderOnly);
+const campaign = { id: campaignId, scenarios: [{ scenarioId: versionId }], sut: { type: 'behavior_agent' }, status: 'Queued' };
+const configured = campaignToUi({ ...campaign, iterations: 3, baseSeed: 0 });
+equal([configured.repetitions, configured.randomSeed], [3, 0], 'campaign adapter preserves iterations and zero base seed');
+const legacyCampaign = campaignToUi(campaign);
+equal([legacyCampaign.repetitions, legacyCampaign.randomSeed], [undefined, undefined], 'campaign adapter leaves absent legacy settings unspecified');
+const run = { id: runId, status: 'Queued', versionNumber: 1 };
+const configuredRun = runToUi({ ...run, iteration: 3, seed: 2 });
+equal([configuredRun.repetition, configuredRun.randomSeed], [3, 2], 'run adapter preserves the reported iteration and seed');
+const legacyRun = runToUi(run);
+equal([legacyRun.repetition, legacyRun.randomSeed], [undefined, undefined], 'run adapter leaves absent legacy metadata unspecified');
 await api.getCampaign('unsafe /?#');
 equal(calls.at(-1).path, '/api/v1/campaigns/unsafe%20%2F%3F%23', 'path identifiers are URI encoded');
 const unavailable = operationsApi({ request: client.request, download: client.download });

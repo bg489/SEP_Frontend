@@ -36,7 +36,12 @@ class OperationsApi {
   private failures: { method: string; path: string; status: number; detail: string }[] = [];
   private aborts: { method: string; path: string }[] = [];
 
-  constructor(private page: Page, private campaigns: Map<string, TeamCampaign>, private ready: TeamReadyVersion[]) {}
+  constructor(
+    private page: Page,
+    private campaigns: Map<string, TeamCampaign>,
+    private ready: TeamReadyVersion[],
+    private campaignRuns: (campaign: TeamCampaign) => TeamRun[],
+  ) {}
 
   holdNext(method: string, path: string) {
     const hold: Hold = { method, path, received: deferred<Request>(), proceed: deferred<void>() };
@@ -68,14 +73,13 @@ class OperationsApi {
   runs(campaignId: string): TeamRun[] {
     const campaign = this.campaigns.get(campaignId)!;
     if (this.runLists.has(campaignId)) return this.runLists.get(campaignId)!;
-    if (!campaign.runCount) return [];
-    return campaign.scenarios.map((scenario, index) => ({
-      ...scenario, id: campaignId === ids.completed ? runIds.completed : index === 0 ? runIds.rain : runIds.highway,
-      campaignId, status: campaign.status === 'Completed' ? 'Completed' : 'Queued',
-      verdict: campaign.status === 'Completed' ? 'PASS' : null,
-      contentHash: `run-hash-${scenario.scenarioVersionId}`, seed: 42,
-      startedAt: campaign.startedAt, finishedAt: campaign.status === 'Completed' ? timestamp : null, errorMessage: null,
-    }));
+    return this.campaignRuns(campaign).map(run => {
+      if (campaignId === ids.completed && (run.iteration ?? 1) === 1) return { ...run, id: runIds.completed };
+      if (campaignId !== ids.campaign || (run.iteration ?? 1) !== 1) return run;
+      if (run.scenarioId === ids.rain) return { ...run, id: runIds.rain };
+      if (run.scenarioId === ids.highway) return { ...run, id: runIds.highway };
+      return run;
+    });
   }
 
   queue() {
@@ -144,7 +148,7 @@ class OperationsApi {
 
 export const test = base.extend<{ operations: OperationsApi }>({
   operations: [async ({ page, backend }, provide) => {
-    const operations = new OperationsApi(page, backend.campaigns, backend.ready());
+    const operations = new OperationsApi(page, backend.campaigns, backend.ready(), campaign => backend.runs(campaign));
     const handler = (route: Route) => operations.handle(route);
     await page.route('**/api/**', handler);
     try { await provide(operations); }

@@ -6,6 +6,7 @@ export interface TeamCampaign {
   id: string; code: string; name: string; description: string | null; strategy: string;
   status: string; progress: number; passRate: number; failedRuns: number; estimatedDuration: string;
   owner: string; createdAt: string; startedAt: string | null; runCount: number;
+  iterations?: number; baseSeed?: number | null;
   sut: { type: string; behavior: string; carlaVersion: string };
   scenarioVersionIds: string[];
   scenarios: { scenarioVersionId: string; scenarioId: string; scenarioCode: string; scenarioName: string;
@@ -17,6 +18,8 @@ export interface TeamRun {
   category: string; mapName: string | null; weatherPreset: string | null; sortOrder: number;
   verdict: string | null; contentHash: string | null; seed: number | null;
   startedAt: string | null; finishedAt: string | null; errorMessage: string | null;
+  iteration?: number; attempt?: number; previousRunId?: string | null;
+  isCurrent?: boolean; workerId?: string | null;
 }
 export interface OracleConfig {
   id: string; version: number; name: string; description: string | null;
@@ -26,6 +29,7 @@ export interface OracleConfig {
 export interface RunResult {
   runId: string; campaignId: string; campaignCode: string | null; campaignName: string; scenarioId: string; scenarioVersionId: string;
   scenarioCode: string; scenarioName: string; versionNumber: number; status: string; seed: number | null;
+  iteration?: number; attempt?: number;
   startedAt: string | null; finishedAt: string | null; outcome: string | null;
   telemetryReceivedAt: string | null;
   durationS: number | null; verdict: string | null; hasVideo: boolean; infraRetryCount: number;
@@ -45,6 +49,7 @@ export interface RankResult {
 export interface CampaignCreateInput {
   name: string; description?: string | null; strategy?: string; scenarioVersionIds: string[];
   sutType?: string; sutBehavior?: string; sutCarlaVersion?: string;
+  iterations?: number; baseSeed?: number | null;
 }
 export type CampaignUpdateInput = Partial<CampaignCreateInput>;
 export interface ReadyVersionQuery {
@@ -105,7 +110,8 @@ export function campaignToUi(c: TeamCampaign): Campaign {
     scenarioIds: c.scenarios.map(s => s.scenarioId), status: statuses[c.status] ?? c.status as Campaign["status"],
     progress: c.progress, passRate: c.passRate, failedRuns: c.failedRuns, owner: c.owner,
     createdAt: c.createdAt, estimatedDuration: c.estimatedDuration, sutName: c.sut.type,
-    sutVersion: c.sut.carlaVersion, agent: c.sut.type === "autopilot" ? "Autopilot" : "Behavior Agent" };
+    sutVersion: c.sut.carlaVersion, agent: c.sut.type === "autopilot" ? "Autopilot" : "Behavior Agent",
+    repetitions: c.iterations, randomSeed: c.baseSeed ?? undefined };
 }
 export function runToUi(r: TeamRun): ScenarioRun {
   const state: ScenarioRun["state"] = r.status === "Queued" ? "Queued"
@@ -114,7 +120,8 @@ export function runToUi(r: TeamRun): ScenarioRun {
   return { id: r.id, campaignId: r.campaignId, scenarioId: r.scenarioId, scenarioName: r.scenarioName,
     scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
     verdict: r.verdict === "PASS" || r.verdict === "FAIL" || r.verdict === "ERROR" ? r.verdict : undefined,
-    randomSeed: r.seed ?? undefined, startedAt: r.startedAt ?? undefined, artifacts: ["oracle-result.json"],
+    repetition: r.iteration, randomSeed: r.seed ?? undefined, workerId: r.workerId ?? undefined,
+    retryOf: r.previousRunId ?? undefined, startedAt: r.startedAt ?? undefined, artifacts: ["oracle-result.json"],
     evidence: r.errorMessage ? [{ timestamp: r.finishedAt ?? "", rule: "Execution", measured: r.status,
       threshold: "Completed", note: r.errorMessage }] : [] };
 }

@@ -1,15 +1,12 @@
-import type { AutoScenarioApi, CarlaIntegrationConfig, Campaign, OverviewData } from "../types";
+import type { AutoScenarioApi, CarlaIntegrationConfig, OverviewData } from "../types";
 import { mockApi } from "./mockApi";
 import { TeamApiError, downloadTeamArtifact, readTeamMedia, refreshTeamSession, requestTeamApi, teamClient } from "./teamClient";
 import { isTeamDevAuth } from "./authConfig";
 import { TeamScenarioService, teamScenarioFromReady } from "./teamScenarios";
-import { campaignToUi, runToUi, type TeamCampaign, type TeamRun } from "./teamOperations";
+import { campaignToUi, operationsApi, runToUi } from "./teamOperations";
 
 const scenarios = new TeamScenarioService(teamClient);
-const endpoint = "/api/v1/campaigns";
-const json = (method: string, value?: unknown): RequestInit => ({ method, body: value === undefined ? undefined : JSON.stringify(value) });
-const campaigns = () => requestTeamApi<TeamCampaign[]>(endpoint);
-const runsFor = (id: string) => requestTeamApi<TeamRun[]>(`${endpoint}/${encodeURIComponent(id)}/runs`);
+const operations = operationsApi(teamClient);
 
 async function allUiScenarios(filters: Parameters<AutoScenarioApi["listScenarios"]>[0] = {}) {
   try { return await scenarios.listScenarios(filters); }
@@ -43,7 +40,7 @@ export const teamBackendApi: AutoScenarioApi = {
   updateScenarioStatus: (id, status, note) => scenarios.updateScenarioStatus(id, status, note),
   listScenarioVersions: id => scenarios.listScenarioVersions(id),
   async updateScenarioMetrics() { throw new Error("Scenario metrics are computed by the team backend from run results."); },
-  async listCampaigns() { return (await campaigns()).map(campaignToUi); },
+  async listCampaigns() { return (await operations.listCampaigns()).map(campaignToUi); },
   async createCampaign(input) {
     const ready = await scenarios.allReady();
     const scenarioVersionIds = input.scenarioIds.map(id => {
@@ -51,17 +48,18 @@ export const teamBackendApi: AutoScenarioApi = {
       if (!version) throw new Error(`Scenario ${id} has no READY version. Publish a valid version first.`);
       return version.scenarioVersionId;
     });
-    return campaignToUi(await requestTeamApi<TeamCampaign>(endpoint, json("POST", {
+    return campaignToUi(await operations.createCampaign({
       name: input.name, description: input.description, strategy: input.strategy,
       scenarioVersionIds, sutType: input.agent === "Autopilot" ? "autopilot" : "behavior_agent",
       sutBehavior: "normal", sutCarlaVersion: "0.9.16",
-    })));
+      iterations: input.repetitions, baseSeed: input.randomSeed,
+    }));
   },
   async updateCampaign(id, changes) {
-    const allowed: Partial<Campaign> = {};
-    for (const key of ["name", "description", "strategy"] as const) if (changes[key] !== undefined) allowed[key] = changes[key];
-    if (!Object.keys(allowed).length) throw new Error("Campaign status and metrics are owned by the backend. Use Start run to execute a campaign.");
-    return campaignToUi(await requestTeamApi<TeamCampaign>(`${endpoint}/${encodeURIComponent(id)}`, json("PATCH", allowed)));
+    const { name, description, strategy, repetitions: iterations, randomSeed: baseSeed } = changes;
+    const allowed = { name, description, strategy, iterations, baseSeed };
+    if (Object.values(allowed).every(value => value === undefined)) throw new Error("Campaign status and metrics are owned by the backend. Use Start run to execute a campaign.");
+    return campaignToUi(await operations.updateCampaign(id, allowed));
   },
   async getCampaignRanking() { return null; },
   async saveCampaignRanking() { throw new Error("Use the live prioritization workspace to rank and save campaign version order."); },
@@ -72,13 +70,13 @@ export const teamBackendApi: AutoScenarioApi = {
   async addFailureCluster() { throw new Error("Failure groups are produced by the backend. Open Failure insights and group the campaign results."); },
   async confirmFailureCluster() { throw new Error("Use the backend report review workflow in Review queue to record a review decision."); },
   async listRuns() {
-    const all = await campaigns();
-    return (await Promise.all(all.filter(item => item.runCount > 0).map(item => runsFor(item.id)))).flat().map(runToUi);
+    const all = await operations.listCampaigns();
+    return (await Promise.all(all.filter(item => item.runCount > 0).map(item => operations.listRuns(item.id)))).flat().map(runToUi);
   },
   async queueCampaignRuns(id, _scenarioIds, retryOf) {
     if (retryOf) throw new Error("Open the execution workspace and explicitly rerun the campaign. Rerun replaces previous runs.");
-    await requestTeamApi(`${endpoint}/${encodeURIComponent(id)}/start`, json("POST"));
-    return (await runsFor(id)).map(runToUi);
+    await operations.startCampaign(id);
+    return (await operations.listRuns(id)).map(runToUi);
   },
   async cancelCampaignRuns() { throw new Error("The team backend does not expose campaign cancellation. Stop the local worker from its control panel if needed."); },
   async downloadRunArtifact(runId, fileName) {
@@ -98,8 +96,8 @@ export const teamBackendApi: AutoScenarioApi = {
   async listWorkers() { return []; },
   saveWorkers: workers => mockApi.saveWorkers(workers),
   async getOverview(): Promise<OverviewData> {
-    const all = await campaigns();
-    const runs = (await Promise.all(all.filter(item => item.runCount > 0).map(item => runsFor(item.id)))).flat();
+    const all = await operations.listCampaigns();
+    const runs = (await Promise.all(all.filter(item => item.runCount > 0).map(item => operations.listRuns(item.id)))).flat();
     let totalScenarios: number;
     try { totalScenarios = (await scenarios.search({ pageSize: 1 })).totalCount; }
     catch (error) { if (!(error instanceof TeamApiError) || error.status !== 403) throw error; totalScenarios = (await scenarios.ready({ pageSize: 1 })).totalCount; }
