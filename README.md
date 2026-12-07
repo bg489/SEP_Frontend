@@ -21,7 +21,7 @@ Không chạy backend cũ ở `Project\Backend`. Các thay đổi trong nhánh n
 | Version/diff/import/export/variant | API thật; JSON/YAML; diff giữa các version; chiến lược sinh biến thể và seed theo backend |
 | Scenario coverage | API thật `/api/v1/coverage`; phiên bản READY mới nhất hoặc mọi phiên bản READY, ma trận bản đồ/thời tiết/phân loại/event và truy xuất từng version |
 | Campaign | API thật; chọn **scenarioVersionId READY** với search/filter; SUT Behavior Agent hoặc Autopilot |
-| Prioritization | API thật; lưu thứ tự vào campaign. APFD/APFDc là **ước lượng từ đặc trưng**, không phải kết quả đo của campaign đã chạy |
+| Prioritization | API thật, lưu thứ tự các phiên bản vào campaign. APFD/APFDc ước lượng và chỉ số từ lịch sử Oracle có nhãn riêng. Kết quả đo của campaign nằm trong Campaign reports sau khi duyệt báo cáo |
 | Execution | API thật: start/rerun, poll runs, xem đầy đủ Oracle evaluation/violation, tải JSON; phát MP4 có xác thực và tải video nếu worker đã upload |
 | Backend data | API thật: READY mới nhất/lịch sử, execution package, map chi tiết/spawn, template/catalog/schema, coverage, tài khoản và danh sách bảng database còn thiếu |
 | Failure insights / Review queue / Campaign reports | API thật theo campaign: group → verify → similar → explainability → generate → review; trả các run chưa giải thích được về Flow 3; đọc APFD/APFDc và các đường cong từ kết quả backend |

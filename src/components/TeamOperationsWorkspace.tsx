@@ -70,7 +70,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const videoGeneration = useRef(0);
   const [strategies, setStrategies] = useState<Strategy[]>([]);
   const [strategy, setStrategy] = useState("proposed_failure_history");
-  const [seed, setSeed] = useState(42);
+  const [rankSeed, setRankSeed] = useState("42");
   const [riskWeight, setRiskWeight] = useState(0.55);
   const [diversityWeight, setDiversityWeight] = useState(0.45);
   const [rankSource, setRankSource] = useState<"campaign" | "ready" | "versions">("campaign");
@@ -121,7 +121,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       baseSeedError = t("Base seed + iterations − 1 must not exceed 2147483647.", "Seed gốc + số lần lặp − 1 không được lớn hơn 2147483647.");
     }
   }
-  const rankScope = json([campaignId, selected?.scenarioVersionIds, strategy, seed, riskWeight, diversityWeight, rankSource, rankLimit, rankVersionIds]);
+  const rankScope = json([campaignId, selected?.scenarioVersionIds, strategy, rankSeed, riskWeight, diversityWeight, rankSource, rankLimit, rankVersionIds]);
   const rank = storedRank?.requestScope === rankScope ? storedRank : null;
   const visibleCampaigns = useMemo(() => campaigns.filter(item => `${item.code} ${item.name} ${item.status}`.toLowerCase().includes(campaignFilter.toLowerCase())), [campaigns, campaignFilter]);
   const isWorkerPage = page === "nodes";
@@ -133,11 +133,13 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const currentRunId = selectedRun?.id;
   const result = loadedResult?.runId === currentRunId ? loadedResult : null;
   const newerRun = selectedRun && campaignRuns.find(item => item.previousRunId === selectedRun.id);
-  const rankInputsValid = Number.isInteger(seed) && seed >= -2147483648 && seed <= 2147483647
+  const seed = Number(rankSeed);
+  const rankSeedValid = rankSeed !== "" && Number.isInteger(seed) && seed >= -2147483648 && seed <= 2147483647;
+  const rankInputsValid = rankSeedValid
     && Number.isFinite(riskWeight) && riskWeight >= 0 && riskWeight <= 1
     && Number.isFinite(diversityWeight) && diversityWeight >= 0 && diversityWeight <= 1
     && (rankSource !== "ready" || (Number.isInteger(rankLimit) && rankLimit >= 1 && rankLimit <= 100))
-    && (rankSource !== "campaign" || Boolean(selected))
+    && (rankSource !== "campaign" || Boolean(selected?.scenarioVersionIds.length))
     && (rankSource !== "versions" || Boolean(rankVersionIds.trim()));
   const manualWorkerCommand = [
     `$env:CARLA_ROOT = ${psQuote(workerForm.carlaRoot)}`,
@@ -358,12 +360,23 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     if (!rankInputsValid) return;
     const ids = rankSource === "campaign" ? selected!.scenarioVersionIds : rankSource === "versions" ? [...new Set(rankVersionIds.trim().split(/[\s,;]+/))] : [];
     if (ids.length > 100 || ids.some(id => !uuidPattern.test(id))) throw new Error(t("Enter up to 100 valid scenario version UUIDs, separated by commas or new lines.", "Nhập tối đa 100 UUID phiên bản scenario hợp lệ, ngăn cách bằng dấu phẩy hoặc dòng mới."));
-    const data = await api.rank({ scenarioVersionIds: ids, strategy, params: { seed, riskWeight, diversityWeight, limit: rankLimit } });
+    const data = await api.rank({
+      scenarioVersionIds: ids, strategy,
+      params: { seed, riskWeight, diversityWeight, ...(rankSource === "ready" ? { limit: rankLimit } : {}) },
+    });
     setRank({ ...data, requestScope: rankScope });
   });
   const applyRank = () => void perform("apply-rank", async () => {
     if (!selected || !rank || rankSource !== "campaign" || !suiteEditable(selected)) return;
-    await api.updateCampaign(selected.id, { strategy: rank.strategy, scenarioVersionIds: rank.ordered.map(item => item.scenarioVersionId) });
+    const rankedIds = rank.ordered.map(item => item.scenarioVersionId);
+    const campaignVersions = new Set(selected.scenarioVersionIds);
+    if (new Set(rankedIds).size !== campaignVersions.size || rankedIds.length !== campaignVersions.size || rankedIds.some(id => !campaignVersions.has(id))) {
+      throw new Error(t("The ranking must contain every campaign version exactly once to save the order.", "Kết quả xếp hạng phải có đúng một mục cho mỗi phiên bản trong campaign để lưu thứ tự."));
+    }
+    const saved = await api.updateCampaign(selected.id, { strategy: rank.strategy, scenarioVersionIds: rankedIds });
+    if (saved.scenarioVersionIds.length !== rankedIds.length || rankedIds.some((id, index) => saved.scenarioVersionIds[index] !== id)) {
+      throw new Error(t("The backend did not confirm the requested execution order.", "Backend chưa xác nhận thứ tự thực thi đã yêu cầu."));
+    }
     changed(); announce(t("Ranked execution order saved to the campaign.", "Đã lưu thứ tự thực thi vào campaign."));
   });
   const closeVideo = () => { videoGeneration.current += 1; setVideoTarget(null); setVideoUrl(""); setVideoError(""); };
@@ -453,14 +466,20 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     </> : isOraclePage ? <section className="card ops-panel"><h3>{t("Versioned test oracles", "Test Oracle có phiên bản")}</h3><p className="ops-note">{t("These are the actual backend thresholds. Editing oracle configurations is not exposed by the current backend API.", "Đây là ngưỡng thực tế từ backend. API backend hiện chưa hỗ trợ chỉnh sửa cấu hình Oracle.")}</p><div className="ops-oracle-grid">{oracles.map(config => <article className="ops-oracle" key={config.id}><span className="ops-status">v{config.version}</span><h4>{config.name}</h4><p>{config.description}</p><dl><div><dt>{t("Speed tolerance", "Dung sai tốc độ")}</dt><dd>{config.speedingToleranceKmh} km/h</dd></div><div><dt>{t("Minimum speeding duration", "Thời gian vượt tốc tối thiểu")}</dt><dd>{config.speedingMinDurationS} s</dd></div><div><dt>{t("Maximum standstill", "Dừng xe tối đa")}</dt><dd>{config.freezingMaxStillS} s</dd></div><div><dt>TTC</dt><dd>{config.ttcThresholdS} s</dd></div><div><dt>{t("Goal tolerance", "Dung sai đích đến")}</dt><dd>{config.routeGoalToleranceM} m</dd></div></dl><small>{safeDate(config.createdAt, locale)}<br />{config.id}</small></article>)}</div>{!loading && !oracles.length && <div className="ops-empty">{t("No oracle configuration returned by the backend. Apply the backend database migrations.", "Backend chưa có cấu hình Oracle. Cần áp dụng migration database của backend.")}</div>}</section> : <>
       <section className="ops-stats"><article className="card"><Icon name="campaigns" /><span>{t("Campaigns", "Campaign")}</span><strong>{campaigns.length}</strong></article><article className="card"><Icon name="play" /><span>{t("Running", "Đang chạy")}</span><strong>{campaigns.filter(item => item.status === "Running").length}</strong></article><article className="card"><Icon name="clock" /><span>{t("Queued", "Trong hàng đợi")}</span><strong>{campaigns.filter(item => ["Draft", "Queued"].includes(item.status)).length}</strong></article><article className="card"><Icon name="check" /><span>{t("Completed", "Hoàn tất")}</span><strong>{campaigns.filter(item => ["Completed", "NeedsReview"].includes(item.status)).length}</strong></article></section>
       {isPriorityPage ? <section className="card ops-panel">
-        <div className="ops-panel-heading"><div><h3>{t("Rank the execution suite", "Xếp thứ tự bộ kiểm thử")}</h3><p>{t("The backend ranks scenario content using heuristic features. APFD/APFDc values below are estimates, not measured failure-history results.", "Backend xếp hạng theo đặc trưng nội dung scenario. APFD/APFDc phía dưới là ước lượng, chưa phải kết quả đo từ lịch sử lỗi thực tế.")}</p></div><span className="ops-status estimate">{t("HEURISTIC ESTIMATES", "ƯỚC LƯỢNG HEURISTIC")}</span></div>
+        <div className="ops-panel-heading"><div><h3>{t("Rank the execution suite", "Xếp thứ tự bộ kiểm thử")}</h3><p>{t("The ranking can use scenario features and earlier Oracle results. Each metric is labeled with its source.", "Xếp hạng có thể dùng đặc trưng kịch bản và kết quả Oracle trước đó. Mỗi chỉ số có nhãn ghi rõ nguồn dữ liệu.")}</p></div></div>
         <div className="ops-form-grid">
           <label>{t("Scenario source", "Nguồn scenario")}<select value={rankSource} onChange={event => setRankSource(event.target.value as typeof rankSource)}><option value="campaign">{t("Selected campaign", "Campaign đã chọn")}</option><option value="ready">{t("Latest READY versions in the library", "Phiên bản READY mới nhất trong kho")}</option><option value="versions">{t("Explicit scenario version IDs", "Chỉ định ID phiên bản scenario")}</option></select></label>
           <label>{t("Strategy", "Chiến lược")}<select value={strategy} onChange={event => setStrategy(event.target.value)}>{strategies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
           {rankSource === "campaign" && <label className="ops-span-2">{t("Campaign", "Campaign")}<select value={campaignId} onChange={event => chooseCampaign(event.target.value)}><option value="">{t("Select campaign", "Chọn campaign")}</option>{campaigns.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>}
           {rankSource === "ready" && <label className="ops-span-2">{t("Maximum latest READY versions (1–100)", "Số phiên bản READY mới nhất tối đa (1–100)")}<input type="number" min={1} max={100} step={1} value={rankLimit} onChange={event => setRankLimit(Number(event.target.value))} /><small>{t("The backend selects the latest READY version of each active scenario. Limit applies only to automatic selection.", "Backend chọn phiên bản READY mới nhất của từng scenario đang hoạt động. Giới hạn chỉ áp dụng khi tự chọn.")}</small></label>}
           {rankSource === "versions" && <label className="ops-span-2">{t("Scenario version UUIDs (up to 100)", "UUID phiên bản scenario (tối đa 100)")}<textarea rows={3} value={rankVersionIds} onChange={event => setRankVersionIds(event.target.value)} placeholder={t("One UUID per line, or separated by commas", "Mỗi dòng một UUID, hoặc ngăn cách bằng dấu phẩy")} /><small>{t("Explicit IDs also allow historical versions to be analyzed. Ranking does not publish versions or create a campaign.", "ID chỉ định cho phép phân tích cả phiên bản lịch sử. Xếp hạng không xuất bản phiên bản hoặc tạo campaign.")}</small></label>}
-          <label>{t("Random seed (32-bit integer)", "Seed ngẫu nhiên (số nguyên 32 bit)")}<input type="number" step={1} min={-2147483648} max={2147483647} value={seed} onChange={event => setSeed(Number(event.target.value))} /></label>
+          <div>
+            <label>{t("Random seed (32-bit integer)", "Seed ngẫu nhiên (số nguyên 32 bit)")}
+              <input type="number" step={1} min={-2147483648} max={2147483647} value={rankSeed} aria-invalid={!rankSeedValid}
+                aria-describedby="ranking-seed-help" onChange={event => setRankSeed(event.target.value)} />
+            </label>
+            <p id="ranking-seed-help" className="ops-note">{t("This seed controls random ranking. Set the simulation seed in the campaign builder.", "Seed này dùng để xếp hạng ngẫu nhiên. Seed mô phỏng được đặt trong form campaign.")}</p>
+          </div>
           <label>{t("Risk weight", "Trọng số rủi ro")}<input type="number" min={0} max={1} step={0.05} value={riskWeight} onChange={event => setRiskWeight(Number(event.target.value))} /></label>
           <label>{t("Diversity weight", "Trọng số đa dạng")}<input type="number" min={0} max={1} step={0.05} value={diversityWeight} onChange={event => setDiversityWeight(Number(event.target.value))} /><small>{t("Risk and diversity weights are independent inputs (0–1); the backend normalizes their sum. Both zero uses 0.55 / 0.45.", "Hai trọng số độc lập (0–1); backend chuẩn hóa theo tổng. Cả hai bằng 0 sẽ dùng 0.55 / 0.45.")}</small></label>
         </div>
@@ -474,7 +493,12 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         </div>}
         {rank && <div className="ops-ranking">
           <p className="ops-note">{t("Ranking", "Lần xếp hạng")} {rank.runId} · {safeDate(rank.createdAt, locale)} · {rank.ordered.length} {t("versions", "phiên bản")}</p>
-          <div className="ops-metrics"><div><span>APFD ({t("estimate", "ước lượng")})</span><strong>{rank.metrics.apfdEstimate.toFixed(3)}</strong></div><div><span>APFDc ({t("estimate", "ước lượng")})</span><strong>{rank.metrics.apfdcEstimate.toFixed(3)}</strong></div><div><span>{t("Early faults (estimate)", "Lỗi sớm (ước lượng)")}</span><strong>{rank.metrics.faultsFoundEarlyEstimate} / {rank.metrics.faultsTotalEstimate}</strong></div><div><span>{t("Suite duration (estimate)", "Thời gian bộ test (ước lượng)")}</span><strong>{rank.metrics.estimatedSuiteMinutes.toFixed(1)} min</strong></div></div><p className="ops-callout">{rank.metrics.note}</p>
+          <div className="ops-metrics"><div><span>APFD ({t("estimate", "ước lượng")})</span><strong>{rank.metrics.apfdEstimate.toFixed(3)}</strong></div><div><span>APFDc ({t("estimate", "ước lượng")})</span><strong>{rank.metrics.apfdcEstimate.toFixed(3)}</strong></div><div><span>{t("Early faults (estimate)", "Lỗi sớm (ước lượng)")}</span><strong>{rank.metrics.faultsFoundEarlyEstimate} / {rank.metrics.faultsTotalEstimate}</strong></div><div><span>{t("Suite duration (estimate)", "Thời gian bộ test (ước lượng)")}</span><strong>{rank.metrics.estimatedSuiteMinutes.toFixed(1)} min</strong></div></div>
+          {(rank.metrics.observedApfd !== undefined || rank.metrics.observedApfdc !== undefined) && <div className="ops-metrics">
+            <div><span>{t("APFD (observed history)", "APFD (lịch sử Oracle)")}</span><strong>{rank.metrics.observedApfd?.toFixed(4) ?? "—"}</strong></div>
+            <div><span>{t("APFDc (observed history)", "APFDc (lịch sử Oracle)")}</span><strong>{rank.metrics.observedApfdc?.toFixed(4) ?? "—"}</strong></div>
+          </div>}
+          <p className="ops-callout">{rank.metrics.note}</p>
           <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>#</th><th>Scenario</th><th>{t("Severity / failure signal", "Mức độ / tín hiệu lỗi")}</th><th>{t("Score", "Điểm")}</th><th>{t("Estimated cost", "Chi phí ước lượng")}</th><th>{t("Rationale", "Lý do")}</th></tr></thead><tbody>{rank.ordered.map(item => <tr key={item.scenarioVersionId}><td>{item.rank}</td><td><b>{item.scenarioName}</b><small>{item.scenarioCode} · {item.category}</small><small>{item.mapName ?? "—"} · {item.weatherPreset ?? "—"}</small><small>{item.scenarioVersionId}</small></td><td>{item.severity}<small>{item.failureSignalEstimate} {t("estimated signals", "tín hiệu ước lượng")}</small></td><td>{item.score.toFixed(3)}</td><td>{item.estimatedCostMinutes.toFixed(1)} min</td><td>{item.rationale}</td></tr>)}</tbody></table></div>
           <details><summary>{t("Feature names and distance matrix", "Đặc trưng và ma trận khoảng cách")}</summary>{rank.distanceMatrix === null && <p className="ops-note">{t("The backend omits the distance matrix for suites with more than 40 versions.", "Backend không trả ma trận khoảng cách cho bộ test có hơn 40 phiên bản.")}</p>}<pre className="ops-json">{pretty({ featureNames: rank.featureNames, distanceMatrix: rank.distanceMatrix })}</pre></details>
           <details className="ops-section-space"><summary>{t("Full ranking response", "Phản hồi xếp hạng đầy đủ")}</summary><pre className="ops-json">{pretty({ ...rank, requestScope: undefined })}</pre></details>

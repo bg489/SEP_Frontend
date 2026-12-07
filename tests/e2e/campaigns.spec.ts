@@ -27,7 +27,7 @@ test('build a campaign with READY versions, preserve selection across filters, r
   await expect(form.getByRole('checkbox', { name: /Draft crossing/ })).toHaveCount(0);
   await form.getByLabel('Campaign name', { exact: true }).fill('  Browser campaign  ');
   await form.getByLabel('Description', { exact: true }).fill('Selected and ordered through the browser');
-  await form.getByRole('combobox', { name: 'Strategy', exact: true }).selectOption('random');
+  await form.getByRole('combobox', { name: 'Strategy', exact: true }).selectOption('random_baseline');
   await form.getByRole('combobox', { name: 'Driving behavior', exact: true }).selectOption('cautious');
   await form.getByLabel('SUT CARLA version', { exact: false }).fill('0.9.16');
   await form.getByLabel('Iterations per scenario', { exact: false }).fill('2');
@@ -45,7 +45,7 @@ test('build a campaign with READY versions, preserve selection across filters, r
   const creation = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/campaigns');
   await save.click();
   expect((await creation).postDataJSON()).toEqual({
-    name: 'Browser campaign', description: 'Selected and ordered through the browser', strategy: 'random',
+    name: 'Browser campaign', description: 'Selected and ordered through the browser', strategy: 'random_baseline',
     scenarioVersionIds: ['00000000-0000-4000-8000-000000000103', '00000000-0000-4000-8000-000000000102'],
     sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16',
     iterations: 2, baseSeed: 0,

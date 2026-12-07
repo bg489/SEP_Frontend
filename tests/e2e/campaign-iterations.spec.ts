@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, ids, openSection, campaignRow, resultPanel } from './operations.fixtures';
+import { test, expect, ids, openSection, campaignRow, rankPath, resultPanel } from './operations.fixtures';
 
 test.use({ devRole: 'TEST_ENGINEER' });
 
@@ -26,52 +26,80 @@ async function expectRankedRunRows(page: Page) {
   return runRows;
 }
 
-test('two ranked scenarios queue three distinct iterations each with persisted seeds and order', async ({ workspace: page, backend }) => {
+test('create and rank two READY scenarios, then keep all six queued iterations across reloads', async ({ workspace: page, backend }) => {
+  const name = 'Ranked queue regression';
+  const createdPath = `/api/v1/campaigns/${ids.created}`;
   await openSection(page, 'Campaigns');
-  await campaignRow(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByRole('button', { name: 'Build campaign', exact: true }).click();
   const form = page.getByRole('form', { name: 'Campaign builder' });
+  const saveCampaign = form.getByRole('button', { name: 'Save campaign', exact: true });
+  const search = form.getByLabel('Search', { exact: true });
+  await form.getByLabel('Campaign name', { exact: true }).fill(name);
+  await expect(form.getByRole('checkbox', { name: /Rain crossing/ })).toBeVisible();
+  await search.fill('Draft crossing');
+  await expect(form.getByText(/^No READY version matches\./)).toBeVisible();
+  await expect(form.getByRole('checkbox', { name: /Draft crossing/ })).toHaveCount(0);
+  await expect(saveCampaign).toBeDisabled();
+  await search.clear();
+  await form.getByRole('checkbox', { name: /Rain crossing/ }).check();
+  await form.getByRole('checkbox', { name: /Highway braking/ }).check();
+  await expect(form.locator('.ops-selection-row')).toHaveText([/Rain crossing/, /Highway braking/]);
   const iterations = form.getByLabel('Iterations per scenario', { exact: false });
   const baseSeed = form.getByLabel('Base seed', { exact: false });
   await expect(iterations).toHaveValue('1');
   await expect(baseSeed).toHaveValue('');
   await iterations.fill('3');
   await baseSeed.fill('100');
-  const update = page.waitForRequest(request => request.method() === 'PATCH' && new URL(request.url()).pathname === campaignPath);
-  await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
-  expect((await update).postDataJSON()).toMatchObject({ iterations: 3, baseSeed: 100, scenarioVersionIds: [rain, highway] });
+  const create = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/campaigns');
+  await saveCampaign.click();
+  expect((await create).postDataJSON()).toMatchObject({ name, iterations: 3, baseSeed: 100, scenarioVersionIds: [rain, highway] });
   await expect(form).toHaveCount(0);
 
-  await openSection(page, 'Prioritization');
-  await page.getByRole('combobox', { name: 'Strategy', exact: true }).selectOption('random');
+  await page.getByRole('button', { name: 'Prioritize this suite', exact: true }).click();
+  const rankingCampaign = page.getByRole('combobox', { name: 'Campaign', exact: true });
+  await expect(rankingCampaign).toHaveValue(ids.created);
+  await page.getByRole('combobox', { name: 'Strategy', exact: true }).selectOption('random_baseline');
+  await page.getByLabel('Random seed (32-bit integer)', { exact: true }).fill('731');
+  const rank = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === rankPath);
   await page.getByRole('button', { name: 'Calculate ranking', exact: true }).click();
-  const saveOrder = page.waitForRequest(request => request.method() === 'PATCH' && new URL(request.url()).pathname === campaignPath);
+  expect((await rank).postDataJSON()).toMatchObject({ strategy: 'random_baseline', scenarioVersionIds: [rain, highway], params: { seed: 731 } });
+  await expect(page.locator('.ops-ranking tbody tr')).toHaveText([/Highway braking/, /Rain crossing/]);
+  const saveOrder = page.waitForRequest(request => request.method() === 'PATCH' && new URL(request.url()).pathname === createdPath);
   await page.getByRole('button', { name: 'Save order to campaign', exact: true }).click();
-  expect((await saveOrder).postDataJSON()).toEqual({ strategy: 'random', scenarioVersionIds: [highway, rain] });
+  expect((await saveOrder).postDataJSON()).toEqual({ strategy: 'random_baseline', scenarioVersionIds: [highway, rain] });
   await expect(page.getByRole('status').filter({ hasText: 'Ranked execution order saved to the campaign.' })).toBeVisible();
+  expect(backend.campaigns.get(ids.created)).toMatchObject({ name, iterations: 3, baseSeed: 100, scenarioVersionIds: [highway, rain] });
 
   await page.reload();
   await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
-  await openSection(page, 'Prioritization');
+  await openSection(page, 'Campaigns');
+  const openCampaign = campaignRow(page, name).getByRole('button', { name, exact: true });
+  await openCampaign.click();
+  await page.getByRole('button', { name: 'Prioritize this suite', exact: true }).click();
+  await expect(rankingCampaign).toHaveValue(ids.created);
   await expect(page.getByRole('heading', { name: 'Saved execution order', exact: true })).toBeVisible();
   await expect(page.locator('.ops-version-chips > span')).toHaveText([/Highway braking/, /Rain crossing/]);
 
   await openSection(page, 'Campaigns');
-  await campaignRow(page).getByRole('button', { name: 'Edit', exact: true }).click();
+  await campaignRow(page, name).getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(iterations).toHaveValue('3');
   await expect(baseSeed).toHaveValue('100');
-  await expect(form.getByRole('combobox', { name: 'Strategy', exact: true })).toHaveValue('random');
+  await expect(form.getByRole('combobox', { name: 'Strategy', exact: true })).toHaveValue('random_baseline');
   await expect(form.locator('.ops-selection-row')).toHaveText([/Highway braking/, /Rain crossing/]);
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-  await campaignRow(page).getByRole('button', { name: 'Start', exact: true }).click();
+  const start = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === `${createdPath}/start`);
+  await campaignRow(page, name).getByRole('button', { name: 'Start', exact: true }).click();
+  expect((await start).postData()).toBeNull();
   await expectRankedRunRows(page);
-  expect(backend.campaigns.get(ids.campaign)).toMatchObject({ runCount: 6, iterations: 3, baseSeed: 100, scenarioVersionIds: [highway, rain] });
+  expect(backend.campaigns.get(ids.created)).toMatchObject({ runCount: 6, iterations: 3, baseSeed: 100, scenarioVersionIds: [highway, rain] });
 
   await page.reload();
   await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
   await openSection(page, 'Execution queue');
+  await openCampaign.click();
   const runRows = await expectRankedRunRows(page);
-  const thirdHighwayRun = backend.runs(backend.campaigns.get(ids.campaign)!).find(run => run.scenarioVersionId === highway && run.iteration === 3)!;
+  const thirdHighwayRun = backend.runs(backend.campaigns.get(ids.created)!).find(run => run.scenarioVersionId === highway && run.iteration === 3)!;
   await runRows.nth(2).getByRole('button', { name: 'Inspect', exact: true }).click();
   await expect(resultPanel(page)).toContainText(thirdHighwayRun.id);
 });

@@ -1,12 +1,14 @@
 import type { Page, Request, Route } from '@playwright/test';
 import type { RankResult, RunResult, TeamCampaign, TeamRun } from '../../src/services/teamOperations';
 import type { TeamReadyVersion } from '../../src/services/teamContracts';
+import type { FailureAnalysis } from '../../src/services/teamFailureAnalysis';
 import { test as base, expect, ids } from './fixtures';
 
 export const timestamp = '2026-10-28T08:00:00Z';
 const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 export const runIds = { rain: uuid(501), highway: uuid(502), completed: uuid(503) };
 export const rankPath = '/api/v1/prioritization/rank';
+export const failureAnalysisPath = (campaignId: string) => `/api/v1/campaigns/${campaignId}/failure-analysis`;
 export const resultPath = (id: string) => `/api/v1/runs/${id}/result`;
 export const rerunPath = (id: string) => `/api/v1/runs/${id}/rerun`;
 export const videoPath = (id: string) => `/api/v1/runs/${id}/video`;
@@ -34,6 +36,8 @@ class OperationsApi {
   requests: Request[] = [];
   runLists = new Map<string, TeamRun[]>();
   results = new Map<string, Partial<RunResult>>();
+  failureReports = new Map<string, FailureAnalysis>();
+  rankingHistory: Pick<RankResult['metrics'], 'observedApfd' | 'observedApfdc'> = {};
   private holds: Hold[] = [];
   private failures: { method: string; path: string; status: number; detail: string }[] = [];
   private aborts: { method: string; path: string }[] = [];
@@ -130,7 +134,7 @@ class OperationsApi {
     return {
       runId: uuid(601), strategy: input.strategy, createdAt: timestamp,
       metrics: { apfdEstimate: 0.825, apfdcEstimate: 0.75, faultsFoundEarlyEstimate: 3,
-        faultsTotalEstimate: 4, estimatedSuiteMinutes: 2.5, note: 'Content-based heuristic estimates only.' },
+        faultsTotalEstimate: 4, estimatedSuiteMinutes: 2.5, note: 'Content-based heuristic estimates only.', ...this.rankingHistory },
       ordered: [...versions].reverse().map((version, index) => ({
         ...version, rank: index + 1, severity: 'High', failureSignalEstimate: 2,
         score: 0.9 - index * 0.1, rationale: `Risk evidence for ${version.scenarioCode}`, estimatedCostMinutes: 1.25,
@@ -157,6 +161,12 @@ class OperationsApi {
     const abortIndex = this.aborts.findIndex(item => item.method === method && item.path === path);
     if (abortIndex >= 0) { this.aborts.splice(abortIndex, 1); return route.abort('failed'); }
     if (method === 'POST' && path === rankPath) return route.fulfill({ json: this.ranking(request.postDataJSON()) });
+    const report = path.match(/^\/api\/v1\/campaigns\/([^/]+)\/failure-analysis(\/evaluation)?$/);
+    if (method === 'GET' && report) {
+      const analysis = this.failureReports.get(report[1]);
+      const response = report[2] ? analysis?.effectiveness : analysis;
+      return response ? route.fulfill({ json: response }) : route.fulfill({ status: 404, json: { title: 'Analysis not found' } });
+    }
     const runs = path.match(/^\/api\/v1\/campaigns\/([^/]+)\/runs$/);
     if (method === 'GET' && runs) return route.fulfill({ json: this.runs(runs[1]) });
     const rerun = path.match(/^\/api\/v1\/runs\/([^/]+)\/rerun$/);

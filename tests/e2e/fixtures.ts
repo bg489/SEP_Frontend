@@ -145,7 +145,7 @@ class BrowserApi {
       if (/^\/api\/v1\/reference\/maps\/Town0[12]$/.test(path)) return reply({ mapName: path.split('/').at(-1), carlaVersion: '0.9.16', spawnPointCount: 2, spawnPoints: [{ index: 0, x: 0, y: 0, z: 0, yaw: 0 }, { index: 1, x: 50, y: 0, z: 0, yaw: 0 }] });
       if (path === '/api/v1/reference/scenario-templates') return reply([{ key: 'lead_vehicle_brake', title: 'Lead vehicle braking', summary: 'A lead vehicle brakes ahead.', category: 'following', mapName: 'Town01', eventTypes: ['lead_vehicle_brake'], reference: null }]);
       if (path === '/api/v1/tags') return reply([{ name: 'rain', scenarioCount: 1, activeScenarioCount: 1 }]);
-      if (path === '/api/v1/prioritization/strategies') return reply([{ id: 'proposed_failure_history', label: 'Failure history', description: 'Failure history strategy' }, { id: 'random', label: 'Random', description: 'Seeded random order' }]);
+      if (path === '/api/v1/prioritization/strategies') return reply([{ id: 'proposed_failure_history', label: 'Failure history', description: 'Failure history strategy' }, { id: 'random_baseline', label: 'Random baseline', description: 'Seeded random order' }]);
       if (path === '/api/v1/oracle-configs') return reply([]);
       if (path === '/api/v1/scenarios') {
         const items = [...this.scenarios.values()].filter(item =>

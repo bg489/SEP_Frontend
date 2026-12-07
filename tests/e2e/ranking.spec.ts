@@ -13,7 +13,7 @@ test('FE-UT-047: calculate backend ranking, show estimates and save the returned
   await expect(ranking).toBeVisible();
   expect(operations.matching('POST', rankPath)[0].postDataJSON()).toEqual({
     scenarioVersionIds: ['00000000-0000-4000-8000-000000000102', '00000000-0000-4000-8000-000000000103'],
-    strategy: 'proposed_failure_history', params: { seed: 42, riskWeight: 0.55, diversityWeight: 0.45, limit: 40 },
+    strategy: 'proposed_failure_history', params: { seed: 42, riskWeight: 0.55, diversityWeight: 0.45 },
   });
   await expect(ranking.locator('tbody tr').first()).toContainText('Highway braking');
   await expect(ranking.locator('tbody tr').last()).toContainText('Rain crossing');
@@ -34,7 +34,7 @@ test('FE-UT-047: calculate backend ranking, show estimates and save the returned
 });
 
 for (const change of [
-  { name: 'strategy', label: 'Strategy', value: 'random', select: true },
+  { name: 'strategy', label: 'Strategy', value: 'random_baseline', select: true },
   { name: 'seed', label: 'Random seed (32-bit integer)', value: '17' },
   { name: 'risk weight', label: 'Risk weight', value: '0.8' },
   { name: 'diversity weight', label: 'Diversity weight', value: '0.2' },
@@ -54,16 +54,39 @@ for (const change of [
   });
 }
 
-test('FE-UT-048: changing the READY limit invalidates the previous automatic ranking', async ({ workspace: page, operations }) => {
-  await page.getByRole('combobox', { name: 'Scenario source', exact: true }).selectOption('ready');
+test('FE-UT-048: the READY limit invalidates automatic ranking and stays scoped to READY', async ({ workspace: page, operations }) => {
+  const source = page.getByRole('combobox', { name: 'Scenario source', exact: true });
+  const calculate = page.getByRole('button', { name: 'Calculate ranking', exact: true });
+  await source.selectOption('ready');
   const limit = page.getByLabel('Maximum latest READY versions (1–100)', { exact: false });
   await limit.fill('2');
-  await page.getByRole('button', { name: 'Calculate ranking', exact: true }).click();
+  await calculate.click();
   await expect(page.locator('.ops-ranking tbody tr')).toHaveCount(2);
   expect(operations.matching('POST', rankPath)[0].postDataJSON()).toMatchObject({ scenarioVersionIds: [], params: { limit: 2 } });
   await expect(page.getByRole('button', { name: 'Save order to campaign', exact: true })).toHaveCount(0);
-  await limit.fill('3');
+  await limit.fill('101');
   await expect(page.locator('.ops-ranking')).toHaveCount(0);
+  await expect(calculate).toBeDisabled();
+  await source.selectOption('campaign');
+  const request = page.waitForRequest(value => value.method() === 'POST' && new URL(value.url()).pathname === rankPath);
+  await calculate.click();
+  expect((await request).postDataJSON().params).not.toHaveProperty('limit');
+});
+
+test('saving a partial ranking cannot remove a configured scenario from the campaign', async ({ workspace: page, backend, operations }) => {
+  const campaign = backend.campaigns.get(ids.campaign)!;
+  const version = backend.ready().find(item => item.scenarioVersionId === campaign.scenarioVersionIds[0])!;
+  await page.route(`**${rankPath}`, route => route.fulfill({ json: {
+    runId: 'partial-ranking', strategy: campaign.strategy, createdAt: campaign.createdAt,
+    metrics: { apfdEstimate: 0.5, apfdcEstimate: 0.5, faultsFoundEarlyEstimate: 1, faultsTotalEstimate: 1, estimatedSuiteMinutes: 4, note: '' },
+    ordered: [{ ...version, rank: 1, severity: 'High', failureSignalEstimate: 1, score: 1, rationale: 'Fixture', estimatedCostMinutes: 4 }],
+    featureNames: [], distanceMatrix: null,
+  } }));
+  await page.getByRole('button', { name: 'Calculate ranking', exact: true }).click();
+  await page.getByRole('button', { name: 'Save order to campaign', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('The ranking must contain every campaign version exactly once');
+  expect(operations.matching('PATCH', `/api/v1/campaigns/${ids.campaign}`)).toHaveLength(0);
+  await expect(page.locator('.ops-version-chips > span')).toHaveCount(2);
 });
 
 test('FE-UT-048: refreshing changed campaign versions discards its old ranking', async ({ workspace: page, backend }) => {
@@ -136,9 +159,12 @@ test('FE-UT-047: invalid rank parameters and version UUIDs cannot reach the API'
   await page.getByLabel('Risk weight', { exact: true }).fill('1.5');
   await expect(calculate).toBeDisabled();
   await page.getByLabel('Risk weight', { exact: true }).fill('0.55');
-  await page.getByLabel('Random seed (32-bit integer)', { exact: true }).fill('1.5');
+  const seed = page.getByLabel('Random seed (32-bit integer)', { exact: true });
+  await seed.fill('');
   await expect(calculate).toBeDisabled();
-  await page.getByLabel('Random seed (32-bit integer)', { exact: true }).fill('42');
+  await seed.fill('1.5');
+  await expect(calculate).toBeDisabled();
+  await seed.fill('42');
   await page.getByRole('combobox', { name: 'Scenario source', exact: true }).selectOption('versions');
   await expect(calculate).toBeDisabled();
   await page.getByLabel('Scenario version UUIDs (up to 100)', { exact: false }).fill('invalid-version-id');
