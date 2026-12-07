@@ -8,8 +8,10 @@ const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padSt
 export const runIds = { rain: uuid(501), highway: uuid(502), completed: uuid(503) };
 export const rankPath = '/api/v1/prioritization/rank';
 export const resultPath = (id: string) => `/api/v1/runs/${id}/result`;
+export const rerunPath = (id: string) => `/api/v1/runs/${id}/rerun`;
 export const videoPath = (id: string) => `/api/v1/runs/${id}/video`;
 export const queuedNotice = /Runs queued in the database/;
+export const unfinishedRerun = 'A run must finish before it can be rerun.';
 
 // Deliberately header-only: exercises raw MP4 transport and the player's codec error,
 // without presenting a synthetic file as a real CARLA recording.
@@ -35,6 +37,7 @@ class OperationsApi {
   private holds: Hold[] = [];
   private failures: { method: string; path: string; status: number; detail: string }[] = [];
   private aborts: { method: string; path: string }[] = [];
+  private nextRunNumber = 504;
 
   constructor(
     private page: Page,
@@ -98,6 +101,28 @@ class OperationsApi {
     };
   }
 
+  private rerun(route: Route, runId: string) {
+    const reply = (status: number, detail: string, code?: string) => route.fulfill({ status, json: { title: 'Cannot rerun run', detail, status, code } });
+    if (!['ADMIN', 'TEST_ENGINEER'].includes(route.request().headers()['x-asx-dev-role'])) return reply(403, 'Permission denied.');
+    const previous = [...this.campaigns.keys()].flatMap(campaignId => this.runs(campaignId)).find(run => run.id === runId);
+    if (!previous) return reply(404, 'Run not found.', 'RUN_NOT_FOUND');
+    const campaign = this.campaigns.get(previous.campaignId)!;
+    if (campaign.status === 'Cancelled') return reply(409, 'A cancelled campaign cannot create new attempts.');
+    if (previous.isCurrent === false) return reply(409, 'Only the current attempt can be rerun.');
+    if (!['Completed', 'Failed', 'TimedOut', 'Error', 'Cancelled'].includes(previous.status)) return reply(409, unfinishedRerun);
+
+    const retry: TeamRun = {
+      ...previous, id: uuid(this.nextRunNumber++), status: 'Queued', verdict: null, startedAt: null, finishedAt: null,
+      errorMessage: null, workerId: null, attempt: (previous.attempt ?? 1) + 1, previousRunId: previous.id, isCurrent: true,
+    };
+    this.runLists.set(previous.campaignId, [
+      ...this.runs(previous.campaignId).map(run => run.id === previous.id ? { ...run, isCurrent: false } : run),
+      retry,
+    ]);
+    campaign.status = 'Running';
+    return route.fulfill({ json: retry });
+  }
+
   private ranking(input: { scenarioVersionIds: string[]; strategy: string; params: { limit: number } }): RankResult {
     const versions = input.scenarioVersionIds.length
       ? input.scenarioVersionIds.map(id => this.ready.find(version => version.scenarioVersionId === id)!)
@@ -134,6 +159,8 @@ class OperationsApi {
     if (method === 'POST' && path === rankPath) return route.fulfill({ json: this.ranking(request.postDataJSON()) });
     const runs = path.match(/^\/api\/v1\/campaigns\/([^/]+)\/runs$/);
     if (method === 'GET' && runs) return route.fulfill({ json: this.runs(runs[1]) });
+    const rerun = path.match(/^\/api\/v1\/runs\/([^/]+)\/rerun$/);
+    if (method === 'POST' && rerun) return this.rerun(route, rerun[1]);
     const result = path.match(/^\/api\/v1\/runs\/([^/]+)\/result$/);
     if (method === 'GET' && result) return route.fulfill({ json: this.result(result[1]) });
     const video = path.match(/^\/api\/v1\/runs\/([^/]+)\/video$/);

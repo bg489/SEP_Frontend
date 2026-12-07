@@ -73,6 +73,8 @@ export function operationsApi(client: TeamApiClient) {
     updateCampaign: (campaignId: string, body: CampaignUpdateInput) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`, write("PATCH", body)),
     startCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/start`, { method: "POST" }),
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
+    // Proposed contract for a single attempt. The current backend only exposes campaign rerun and infrastructure retry.
+    rerunRun: (runId: string) => client.request<TeamRun>(`/api/v1/runs/${id(runId)}/rerun`, { method: "POST" }),
     listRuns: (campaignId: string) => client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`),
     availableReady: (query: ReadyVersionQuery = {}) => {
       const params = new URLSearchParams();
