@@ -1,0 +1,88 @@
+.fa-campaign-report .fa-heading {
+  flex-wrap: wrap;
+}
+
+.fa-report-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0 0 16px;
+  font-size: 12px;
+}
+
+.fa-report-facts > div {
+  min-width: 0;
+}
+
+.fa-report-facts dt {
+  margin-bottom: 4px;
+  color: #607b98;
+}
+
+.fa-report-facts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.fa-report-summary {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.fa-campaign-fault:first-of-type {
+  margin-top: 18px;
+}
+
+.fa-campaign-report .fa-report-print-runs {
+  display: none;
+}
+
+@media print {
+  body:has(.fa-campaign-report) :not(:has(.fa-campaign-report), .fa-campaign-report, .fa-campaign-report *) {
+    display: none !important;
+  }
+
+  html:has(.fa-campaign-report),
+  body:has(.fa-campaign-report),
+  body:has(.fa-campaign-report) :has(.fa-campaign-report) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .fa-campaign-report,
+  .fa-campaign-report :is(p, dt, dd, h3, h4) {
+    color: #000;
+  }
+
+  .fa-campaign-report :is(.fa-report-controls, button) {
+    display: none !important;
+  }
+
+  .fa-campaign-report .fa-report-print-runs {
+    display: block;
+  }
+
+  .fa-campaign-report .fa-stored-note {
+    color: #000;
+    background: none;
+    border-color: #aaa;
+  }
+
+  .fa-campaign-report :is(h3, h4, dt) {
+    break-after: avoid;
+  }
+}

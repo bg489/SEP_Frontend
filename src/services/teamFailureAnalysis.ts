@@ -1,5 +1,23 @@
 import type { TeamApiClient } from "./teamContracts";
-import type { RunResult, TeamCampaign } from "./teamOperations";
+import type { OracleConfig, RunResult, TeamCampaign } from "./teamOperations";
+
+export interface FailureArtifactEvent {
+  t: number;
+  type: string;
+  other_actor?: { id?: string | number | null; type?: string | null } | null;
+  actor_ref?: string | null;
+  actor_id?: number | string | null;
+  event_id?: string | null;
+  action?: string | null;
+}
+
+export interface FailureEvidenceWindow {
+  runId: string;
+  header: { fixed_delta_seconds?: number } | null;
+  events: FailureArtifactEvent[];
+  eventsTruncated: boolean;
+  missing: string[];
+}
 
 export interface DetectionPoint {
   testsRun: number;
@@ -122,6 +140,11 @@ export function failureAnalysisApi(client: TeamApiClient) {
     evaluation: (campaignId: string) => client.request<FailureEffectiveness>(`${base(campaignId)}/evaluation`),
     download: (campaignId: string, fileName = `failure-analysis-${campaignId}.json`) => client.download(base(campaignId), fileName),
     runResult: (runId: string) => client.request<RunResult>(`/api/v1/runs/${segment(runId)}/result`),
+    oracleConfigs: () => client.request<OracleConfig[]>("/api/v1/oracle-configs"),
+    evidenceWindow: (runId: string, timeS: number) => {
+      const query = new URLSearchParams({ from: String(Math.max(0, timeS - 2)), to: String(timeS + 2), maxSamples: "1" });
+      return client.request<FailureEvidenceWindow>(`/api/v1/runs/${segment(runId)}/artifacts?${query}`);
+    },
     downloadRun: (runId: string) => client.download(`/api/v1/runs/${segment(runId)}/result`, `oracle-${runId}.json`),
     downloadVideo: (runId: string) => client.download(`/api/v1/runs/${segment(runId)}/video`, `carla-${runId}.mp4`),
     video: (runId: string) => client.media ? client.media(`/api/v1/runs/${segment(runId)}/video`) : Promise.reject(new Error("Authenticated video preview is unavailable.")),
