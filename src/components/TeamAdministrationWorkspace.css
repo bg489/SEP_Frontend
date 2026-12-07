@@ -20,6 +20,11 @@
   gap: 8px;
 }
 
+.admin-worker-test-actions { margin-top: 12px; }
+.admin-worker-test-details { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
+.admin-worker-test-details dt { color: #596981; font-size: 12px; }
+.admin-worker-test-details dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+
 .admin-oracle-form input:not([type=checkbox]) { width: 100%; margin-top: 6px; }
 .admin-oracle-form input[aria-invalid=true] { border-color: #a42d3a; }
 .admin-oracle-error { display: block; margin-top: 6px; color: #a42d3a; }
