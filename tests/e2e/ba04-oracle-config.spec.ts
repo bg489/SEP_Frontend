@@ -5,18 +5,18 @@ test.use({ devRole: 'ADMIN' });
 test('BA04 saves and reads back an independent Oracle rule version', async ({ workspace: page }) => {
   const originalId = '00000000-0000-4000-8000-000000000421';
   const newId = '00000000-0000-4000-8000-000000000422';
-  const enabledChecks = ['collision', 'speeding', 'freezing', 'ttc', 'lane_invasion', 'red_light', 'route_incomplete'];
   const original = {
     id: originalId, version: 1, name: 'Original Oracle', description: null, speedingToleranceKmh: 5,
     speedingMinDurationS: 2, freezingMaxStillS: 10, ttcThresholdS: 2, routeGoalToleranceM: 5,
-    createdAt: '2026-12-05T00:00:00Z', isActive: true, enabledChecks,
+    createdAt: '2026-12-05T00:00:00Z', isActive: true, disabledChecks: [],
   };
   const versions = [original];
   await page.route('**/api/v1/admin/oracle-configs', route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: versions });
     expect(route.request().method()).toBe('POST');
     const body = route.request().postDataJSON();
-    expect(body.enabledChecks).toEqual(enabledChecks.filter(check => check !== 'speeding'));
+    expect(body.disabledChecks).toEqual(['speeding']);
+    expect(body).not.toHaveProperty('enabledChecks');
     const saved = { ...original, ...body, id: newId, version: 2, isActive: false };
     versions.unshift(saved);
     return route.fulfill({ json: saved });
@@ -31,7 +31,7 @@ test('BA04 saves and reads back an independent Oracle rule version', async ({ wo
   await form.getByRole('checkbox', { name: 'Speeding', exact: true }).uncheck();
   await form.getByRole('button', { name: 'Create version', exact: true }).click();
   await expect(newRow).toBeVisible();
-  expect(original.enabledChecks).toContain('speeding');
+  expect(original.disabledChecks).toEqual([]);
   expect(versions).toHaveLength(2);
 
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();

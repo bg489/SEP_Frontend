@@ -12,6 +12,7 @@ const oracleRules = [
   { id: "red_light", label: "Red light", vi: "Vượt đèn đỏ" },
   { id: "route_incomplete", label: "Incomplete route", vi: "Chưa hoàn thành lộ trình" },
 ] as const;
+const ruleIds = oracleRules.map(rule => rule.id);
 
 const thresholds = [
   { key: "speedingToleranceKmh", label: "Speed tolerance (km/h)", vi: "Dung sai tốc độ (km/h)", defaultValue: 5, max: 100, allowZero: true },
@@ -33,7 +34,9 @@ export function TeamOracleConfigurations({ configurations, busy, creating, onCre
   const formId = useId();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState("");
-  const supportsRules = !configurations.length || configurations.some(config => config.enabledChecks !== undefined);
+  const ruleField = !configurations.length || configurations.some(config => Array.isArray(config.disabledChecks))
+    ? "disabledChecks"
+    : configurations.some(config => Array.isArray(config.enabledChecks)) ? "enabledChecks" : undefined;
   const ruleLabel = (id: string) => {
     const rule = oracleRules.find(rule => rule.id === id);
     return rule ? t(rule.label, rule.vi) : id;
@@ -45,6 +48,8 @@ export function TeamOracleConfigurations({ configurations, busy, creating, onCre
 
     const form = event.currentTarget;
     const data = new FormData(form);
+    const checked = new Set(data.getAll("oracleRules").map(String));
+    const selectedRules = ruleField === "disabledChecks" ? ruleIds.filter(id => !checked.has(id)) : [...checked];
     const value = (key: string) => String(data.get(key) ?? "").trim();
     const input: OracleInput = {
       name: value("name"), description: value("description"),
@@ -53,7 +58,7 @@ export function TeamOracleConfigurations({ configurations, busy, creating, onCre
       freezingMaxStillS: Number(value("freezingMaxStillS")),
       ttcThresholdS: Number(value("ttcThresholdS")),
       routeGoalToleranceM: Number(value("routeGoalToleranceM")),
-      ...(supportsRules ? { enabledChecks: data.getAll("enabledChecks").map(String) } : {}),
+      ...(ruleField ? { [ruleField]: selectedRules } : {}),
     };
     const validation: Record<string, string> = {};
     if (!input.name || input.name.length > 120)
@@ -69,8 +74,8 @@ export function TeamOracleConfigurations({ configurations, busy, creating, onCre
         ? t(`Enter a number from 0 to ${threshold.max}.`, `Nhập số từ 0 đến ${threshold.max}.`)
         : t(`Enter a number greater than 0 and at most ${threshold.max}.`, `Nhập số lớn hơn 0 và tối đa ${threshold.max}.`);
     }
-    if (input.enabledChecks?.length === 0)
-      validation.enabledChecks = t("Turn on at least one rule.", "Bật ít nhất một quy tắc.");
+    if (ruleField && checked.size === 0)
+      validation.oracleRules = t("Turn on at least one rule.", "Bật ít nhất một quy tắc.");
     setErrors(validation);
     setFailure("");
     const firstInvalid = Object.keys(validation)[0];
@@ -88,9 +93,10 @@ export function TeamOracleConfigurations({ configurations, busy, creating, onCre
       ));
     } catch (cause) {
       if (cause instanceof TeamApiError) {
-        const fieldErrors = Object.entries(cause.fields);
+        const fieldErrors = Object.entries(cause.fields).map(([key, messages]) =>
+          [key === ruleField ? "oracleRules" : key, messages] as const);
         setErrors(Object.fromEntries(fieldErrors.map(([key, messages]) => [key, messages.join(" ")])));
-        setFailure(fieldErrors.every(([key]) => data.has(key)) ? cause.summary : cause.message);
+        setFailure(fieldErrors.every(([key]) => key === "oracleRules" || data.has(key)) ? cause.summary : cause.message);
       } else {
         setFailure(cause instanceof Error ? cause.message : t("Could not create an Oracle version.", "Không thể tạo phiên bản Oracle."));
       }
@@ -113,7 +119,9 @@ export function TeamOracleConfigurations({ configurations, busy, creating, onCre
       <div className="admin-live-scroll"><table>
         <thead><tr><th>{t("Configuration", "Cấu hình")}</th><th>{t("Thresholds", "Ngưỡng")}</th><th>{t("Enabled rules", "Quy tắc được bật")}</th><th>{t("Action", "Thao tác")}</th></tr></thead>
         <tbody>{configurations.map(config => {
-          const checks = config.enabledChecks ?? oracleRules.map(rule => rule.id);
+          const checks = Array.isArray(config.disabledChecks)
+            ? ruleIds.filter(id => !config.disabledChecks?.includes(id))
+            : config.enabledChecks ?? ruleIds;
           return <tr key={config.id}>
             <td><b>{config.name} · v{config.version}</b><small>{config.description}</small><small>{new Date(config.createdAt).toLocaleString()}</small></td>
             <td>
@@ -156,16 +164,16 @@ export function TeamOracleConfigurations({ configurations, busy, creating, onCre
           {fieldError(threshold.key)}
         </div>)}
       </div>
-      <fieldset className="admin-oracle-rules" disabled={busy || !supportsRules} {...fieldErrorAttributes("enabledChecks")}>
+      <fieldset className="admin-oracle-rules" disabled={busy || !ruleField} {...fieldErrorAttributes("oracleRules")}>
         <legend>{t("Oracle rules for this version", "Quy tắc Oracle cho phiên bản này")}</legend>
-        {!supportsRules && <p>{t("This backend uses the default rules. Upgrade the backend to create a version with custom rules.",
+        {!ruleField && <p>{t("This backend uses the default rules. Upgrade the backend to create a version with custom rules.",
           "Backend hiện dùng bộ quy tắc mặc định. Cập nhật backend để tạo phiên bản với bộ quy tắc tùy chỉnh.")}</p>}
         <div className="admin-oracle-rule-grid">
           {oracleRules.map(rule => <label key={rule.id} className="ops-check">
-            <input type="checkbox" name="enabledChecks" value={rule.id} defaultChecked />{t(rule.label, rule.vi)}
+            <input type="checkbox" name="oracleRules" value={rule.id} defaultChecked />{t(rule.label, rule.vi)}
           </label>)}
         </div>
-        {fieldError("enabledChecks")}
+        {fieldError("oracleRules")}
       </fieldset>
       <button className="btn btn-primary" disabled={busy}>{creating && <i className="button-spinner" />}
         {t("Create version", "Tạo phiên bản")}
