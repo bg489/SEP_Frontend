@@ -5,6 +5,7 @@ import type { TeamApiClient } from "../services/teamContracts";
 import type { TeamCampaign } from "../services/teamOperations";
 import { failureActionAllowed, failureAnalysisApi, type FailureAnalysis, type FailureAnalysisAction, type FailureEffectiveness, type FailureReviewDecision, type FaultGroup, type OrderEffectiveness } from "../services/teamFailureAnalysis";
 import { Icon } from "./Icon";
+import { TeamCampaignComparison } from "./TeamCampaignComparison";
 import { TeamFaultReview } from "./TeamFaultReview";
 import { TeamFailureEvidence, type FailureEvidenceTarget } from "./TeamFailureEvidence";
 import { TeamFailureReport } from "./TeamFailureReport";
@@ -28,6 +29,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const api = useMemo(() => failureAnalysisApi(client), [client]);
   const [view, setView] = useState<View>(initialView);
+  const [comparing, setComparing] = useState(false);
   const [campaigns, setCampaigns] = useState<TeamCampaign[]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [query, setQuery] = useState("");
@@ -160,6 +162,13 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
     <section className="card fa-intro"><div><span className="fa-eyebrow">{t("FAILURE ANALYSIS · LIVE BACKEND", "PHÂN TÍCH LỖI · BACKEND THẬT")}</span><h2>{t("Evidence to reviewed results", "Từ bằng chứng đến kết quả đã xem xét")}</h2><p>{t("Follow the backend workflow to group, verify, explain and review Oracle failures, then compare measured detection effectiveness.", "Thực hiện luồng backend để gom, kiểm chứng, giải thích và xem xét lỗi Oracle, sau đó so sánh hiệu quả phát hiện từ kết quả thực tế.")}</p></div><span className="fa-role">{role}</span></section>
     {error && <div className="fa-message error" role="alert"><Icon name="warning"/><span>{error}</span><button aria-label={t("Dismiss error", "Đóng lỗi")} onClick={() => setError("")}>×</button></div>}
     {notice && <div className="fa-message success" role="status"><Icon name="circle-check"/><span>{notice}</span><button aria-label={t("Dismiss notice", "Đóng thông báo")} onClick={() => setNotice("")}>×</button></div>}
+    {canReview && <div className="fa-actions">
+      <button type="button" className="btn btn-light" aria-pressed={comparing} onClick={() => {
+        setEvidenceTarget(null);
+        setComparing(open => !open);
+      }}>{comparing ? t("Back to failure analysis", "Về phân tích lỗi") : t("Compare campaigns", "So sánh campaign")}</button>
+    </div>}
+    {canReview && comparing ? <TeamCampaignComparison client={client} campaigns={campaigns} role={role} onInspectRun={inspectRun} /> : <>
     <section className="card fa-panel"><div className="fa-campaign-picker"><label>{t("Search campaigns", "Tìm campaign")}<input value={query} onChange={event => setQuery(event.target.value)} placeholder={t("Code, name or status", "Mã, tên hoặc trạng thái")}/></label><label>{t("Campaign", "Campaign")}<select value={campaignId} disabled={busy || campaignsLoading} onChange={event => setCampaignId(event.target.value)}><option value="">{t("Select a campaign", "Chọn campaign")}</option>{selected && !visibleCampaigns.some(item => item.id === selected.id) && <option value={selected.id}>{selected.code} · {selected.name}</option>}{visibleCampaigns.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name} · {item.status}</option>)}</select></label><button className="btn btn-light" disabled={!campaignId || busy || analysisLoading} onClick={() => setRevision(value => value + 1)}><Icon name="refresh"/>{t("Refresh analysis", "Tải lại phân tích")}</button></div>
       {campaignsLoading ? <p className="fa-loading" role="status">{spinner}{t("Loading campaigns…", "Đang tải campaign…")}</p> : !campaigns.length && <p className="fa-empty">{t("Create and execute a campaign before analyzing its results.", "Tạo và thực thi campaign trước khi phân tích kết quả.")}</p>}
       {selected && <p className="fa-help">{selected.code} · {selected.status} · {selected.runCount} {t("runs", "lượt chạy")} · <code>{selected.id}</code></p>}
@@ -235,6 +244,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
       </>}
     </>}
     {confirmation && <div className="modal-backdrop"><section className="modal fa-confirm" role="dialog" aria-modal="true" aria-labelledby="fa-confirm-title"><div className="fa-heading"><h3 id="fa-confirm-title">{confirmation === "group" ? t("Replace this analysis?", "Thay phiên phân tích này?") : t("Send these runs back to execution?", "Đưa các lượt này về thực thi?")}</h3><button className="icon-button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setConfirmation(null)}><Icon name="close"/></button></div><p>{confirmation === "group" ? t("Grouping again replaces the existing analysis session, generated report, review note and effectiveness for this campaign. The execution results remain available.", "Gom lỗi lại thay phiên phân tích, báo cáo đã tạo, ghi chú xem xét và đánh giá hiệu quả của campaign này. Kết quả thực thi vẫn còn.") : t("The backend creates linked new runs in the execution queue. Existing run IDs, telemetry, evaluations and video are retained. A CARLA worker must execute the new attempts.", "Backend tạo các run mới có liên kết với lần trước và đưa vào hàng chờ. Run ID cũ, telemetry, đánh giá và video được giữ nguyên. Worker CARLA sẽ thực thi các lần chạy mới.")}</p>{confirmation === "return-to-flow3" && <div className="fa-confirm-runs">{returnRuns.map(id => <code key={id}>{id}</code>)}</div>}<label className="fa-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy}/>{t("I understand and want to continue for this campaign.", "Tôi hiểu và muốn tiếp tục với campaign này.")}</label><div className="fa-actions"><button className="btn btn-light" disabled={busy} onClick={() => setConfirmation(null)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={!accepted || busy} onClick={() => void mutate(confirmation)}>{busy && spinner}{t("Confirm", "Xác nhận")}</button></div></section></div>}
+    </>}
     {evidenceTarget && <TeamFailureEvidence key={JSON.stringify(evidenceTarget)} api={api} target={evidenceTarget} onClose={() => setEvidenceTarget(null)} />}
   </div>;
 }

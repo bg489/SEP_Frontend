@@ -1,0 +1,31 @@
+.fa-compare-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.fa-compare-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.fa-compare-form select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 8px;
+  background: white;
+  color: #203149;
+  font: inherit;
+}
+.fa-campaign-comparison .fa-table-wrap { margin-bottom: 20px; }
+.fa-campaign-comparison th > span { display: block; margin-top: 6px; font-weight: normal; }
+.fa-compare-run { display: grid; gap: 8px; justify-items: start; min-width: 110px; }
+.fa-compare-rerun code { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .fa-compare-form { grid-template-columns: minmax(0, 1fr); }
+}
