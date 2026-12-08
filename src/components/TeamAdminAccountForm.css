@@ -1,0 +1,31 @@
+.admin-user-form {
+  max-height: calc(100dvh - 48px);
+  max-width: 640px;
+  overflow-y: auto;
+}
+
+.admin-user-form input:not([type="checkbox"]),
+.admin-user-form select {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.admin-user-form [aria-invalid="true"] {
+  border-color: #a42d3a;
+}
+
+.admin-user-error {
+  display: block;
+  color: #a42d3a;
+  margin-top: 6px;
+}
+
+.admin-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.admin-user-form .admin-user-actions {
+  justify-content: flex-end;
+}

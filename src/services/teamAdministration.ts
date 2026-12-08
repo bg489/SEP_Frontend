@@ -2,6 +2,8 @@ import type { TeamApiClient, TeamPage } from "./teamContracts";
 import type { OracleConfig } from "./teamOperations";
 
 export interface ManagedUser { id: string; displayName: string; email: string; role: string; isActive: boolean }
+export const managedUserRoles = ["SCENARIO_ENGINEER", "TEST_ENGINEER", "TEST_REVIEWER", "ADMIN"];
+export type UserProfileInput = Pick<ManagedUser, "displayName" | "email" | "role" | "isActive">;
 export interface ManagedWorker {
   id: string; name: string; host: string; rpcPort: number; capacity: number; activeRuns: number;
   availableCapacity: number; enabled: boolean; health: string; quality: string; carlaVersion: string;
@@ -30,7 +32,8 @@ export function administrationApi(client: TeamApiClient) {
   const id = encodeURIComponent;
   return {
     users: (query = "", page = 1) => client.request<TeamPage<ManagedUser>>(`/api/v1/admin/users?search=${id(query)}&page=${page}&pageSize=25`),
-    updateUser: (userId: string, patch: { role?: string; isActive?: boolean }) => client.request<ManagedUser>(`/api/v1/admin/users/${id(userId)}`, write("PATCH", patch)),
+    createUser: (body: UserProfileInput & { password: string }) => client.request<ManagedUser>("/api/v1/admin/users", write("POST", body)),
+    updateUser: (userId: string, patch: Partial<UserProfileInput>) => client.request<ManagedUser>(`/api/v1/admin/users/${id(userId)}`, write("PATCH", patch)),
     workers: () => client.request<ManagedWorker[]>("/api/v1/workers"),
     registerWorker: (body: WorkerRegistration) => client.request<ManagedWorker>("/api/v1/workers", write("POST", body)),
     updateWorker: (workerId: string, body: WorkerUpdate) => client.request<ManagedWorker>(`/api/v1/workers/${id(workerId)}`, write("PATCH", body)),
