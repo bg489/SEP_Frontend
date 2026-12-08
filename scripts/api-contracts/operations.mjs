@@ -14,10 +14,11 @@ const { operationsApi, campaignToUi, runToUi } = await import(pathToFileURL(comp
 const calls = [];
 const response = { marker: 'unmodified transport response' };
 const videoBlob = new Blob(['contract-fixture-only'], { type: 'video/mp4' });
+const telemetryBlob = new Blob(['{"type":"header"}\n{"type":"end"}\n'], { type: 'application/x-ndjson' });
 const client = {
   request: async (path, init) => { calls.push({ kind: 'request', path, method: init?.method ?? 'GET', init }); return response; },
   download: async (path, fileName) => { calls.push({ kind: 'download', path, fileName, method: 'GET' }); },
-  media: async path => { calls.push({ kind: 'media', path, method: 'GET' }); return videoBlob; },
+  media: async path => { calls.push({ kind: 'media', path, method: 'GET' }); return path.endsWith('/telemetry') ? telemetryBlob : videoBlob; },
 };
 const api = operationsApi(client);
 const campaignId = '3e17d79a-51dc-4f90-b3c1-06b8bde4ea73';
@@ -38,12 +39,14 @@ async function request(name, invoke, method, path, body) {
 }
 await request('list campaigns', () => api.listCampaigns(), 'GET', '/api/v1/campaigns');
 await request('campaign detail', () => api.getCampaign(campaignId), 'GET', `/api/v1/campaigns/${campaignId}`);
-const create = { name: 'Contract-only campaign', description: 'No backend writes', strategy: 'diversity', scenarioVersionIds: [versionId], sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16', iterations: 3, baseSeed: null };
+const create = { name: 'Contract-only campaign', description: 'No backend writes', strategy: 'diversity', scenarioVersionIds: [versionId], sutType: 'behavior_agent', sutBehavior: 'cautious', sutCarlaVersion: '0.9.16', iterations: 3, baseSeed: 0 };
 await request('create campaign', () => api.createCampaign(create), 'POST', '/api/v1/campaigns', create);
-const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenarioVersionIds: [versionId], sutType: 'autopilot', sutBehavior: 'normal', sutCarlaVersion: '0.9.16', iterations: 3, baseSeed: 0 };
+const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenarioVersionIds: [versionId], sutType: 'autopilot', sutBehavior: 'normal', sutCarlaVersion: '0.9.16', iterations: 20, baseSeed: null };
 await request('patch all campaign fields', () => api.updateCampaign(campaignId, patch), 'PATCH', `/api/v1/campaigns/${campaignId}`, patch);
 await request('start campaign', () => api.startCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/start`);
 await request('rerun campaign', () => api.rerunCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/rerun`);
+await request('cancel campaign', () => api.cancelCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/cancel`);
+await request('rerun one attempt', () => api.rerunRun(runId), 'POST', `/api/v1/runs/${runId}/rerun`);
 await request('campaign runs', () => api.listRuns(campaignId), 'GET', `/api/v1/campaigns/${campaignId}/runs`);
 const readyQuery = { q: 'Rain & road', category: 'Cut in', map: 'Town10HD_Opt', scenarioId: versionId, latestOnly: false, page: 2, pageSize: 100 };
 await api.availableReady(readyQuery);
@@ -70,6 +73,7 @@ for (const strategy of ['proposed_failure_history', 'severity_first', 'risk_firs
 }
 await request('oracle configs', () => api.listOracleConfigs(), 'GET', '/api/v1/oracle-configs');
 await request('run result', () => api.getRunResult(runId), 'GET', `/api/v1/runs/${runId}/result`);
+await request('run progress', () => api.getRunProgress(runId), 'GET', `/api/v1/runs/${runId}/progress`);
 await api.downloadRunResult(runId);
 equal(calls.at(-1), { kind: 'download', method: 'GET', path: `/api/v1/runs/${runId}/result`, fileName: `oracle-${runId}.json` }, 'JSON evidence uses injected authenticated download');
 await api.downloadVideo(runId);
@@ -81,10 +85,15 @@ const media = await api.videoMedia(runId);
 equal(media, videoBlob, 'authenticated video Blob is returned unchanged');
 equal(calls.at(-1), { kind: 'media', path: `/api/v1/runs/${runId}/video`, method: 'GET' }, 'video preview uses injected authenticated media, never raw fetch');
 expectedEndpoints.add('GET /api/v1/runs/{runId}/video');
+equal(typeof api.runTelemetry, 'function', 'authenticated telemetry media capability is exposed');
+equal(await api.runTelemetry(runId), telemetryBlob, 'raw NDJSON is returned as an unchanged Blob');
+equal(calls.at(-1), { kind: 'media', path: `/api/v1/runs/${runId}/telemetry`, method: 'GET' }, 'telemetry uses the injected authenticated media transport');
+expectedEndpoints.add('GET /api/v1/runs/{runId}/telemetry');
 const metadataOnly = { description: null, sutType: 'autopilot', sutBehavior: 'aggressive', sutCarlaVersion: 'custom-version' };
 await api.updateCampaign(campaignId, metadataOnly);
 equal(JSON.parse(calls.at(-1).init.body), metadataOnly, 'metadata-only PATCH preserves nullable description and all SUT fields');
 equal(Object.hasOwn(JSON.parse(calls.at(-1).init.body), 'scenarioVersionIds'), false, 'metadata-only PATCH leaves locked scenario order untouched');
+equal(Object.hasOwn(JSON.parse(calls.at(-1).init.body), 'baseSeed'), false, 'PATCH without a seed does not clear it');
 const orderOnly = { strategy: 'risk_first', scenarioVersionIds: [versionId, '952fa922-a414-4544-8c33-47de1a9d9f25'] };
 await request('save ranked order', () => api.updateCampaign(campaignId, orderOnly), 'PATCH', `/api/v1/campaigns/${campaignId}`, orderOnly);
 const campaign = { id: campaignId, scenarios: [{ scenarioId: versionId }], sut: { type: 'behavior_agent' }, status: 'Queued' };
@@ -97,25 +106,21 @@ const configuredRun = runToUi({ ...run, iteration: 3, seed: 2 });
 equal([configuredRun.repetition, configuredRun.randomSeed], [3, 2], 'run adapter preserves the reported iteration and seed');
 const legacyRun = runToUi(run);
 equal([legacyRun.repetition, legacyRun.randomSeed], [undefined, undefined], 'run adapter leaves absent legacy metadata unspecified');
-// The single-run rerun route is proposed and is not part of the current Swagger snapshot.
-const rerunResponse = { ...run, id: 'f70d9c93-da30-48ae-8a1c-bedca01f14fd', previousRunId: runId, iteration: 3, attempt: 2, seed: 2, isCurrent: true };
-const rerunApi = operationsApi({ ...client, request: async (path, init) => {
-  equal(path, `/api/v1/runs/${runId}/rerun`, 'single-run rerun targets the selected run ID');
-  equal(init, { method: 'POST' }, 'single-run rerun submits a bodyless POST');
-  return rerunResponse;
-} });
-equal(await rerunApi.rerunRun(runId), rerunResponse, 'single-run rerun preserves the attempt returned by the API');
+equal(runToUi({ ...run, status: 'Cancelled' }).state, 'Cancelled', 'a cancelled run does not become a failed run');
 await api.getCampaign('unsafe /?#');
 equal(calls.at(-1).path, '/api/v1/campaigns/unsafe%20%2F%3F%23', 'path identifiers are URI encoded');
 const unavailable = operationsApi({ request: client.request, download: client.download });
 equal(unavailable.supportsVideoMedia, false, 'missing media capability is represented honestly');
 await assert.rejects(unavailable.videoMedia(runId), /unavailable/); assertions += 1;
+equal(unavailable.runTelemetry, undefined, 'telemetry is unavailable without the authenticated media transport');
 const failed = new Error('Contract fixture transport failure');
-const failing = operationsApi({ request: async () => { throw failed; }, download: client.download });
+const failing = operationsApi({ request: async () => { throw failed; }, download: client.download, media: async () => { throw failed; } });
 await assert.rejects(failing.getRunResult(runId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.rerunRun(runId), reason => reason === failed); assertions += 1;
-equal(expectedEndpoints.size, 13, 'all 13 owned HTTP method/route contracts are exercised');
+await assert.rejects(failing.cancelCampaign(campaignId), reason => reason === failed); assertions += 1;
+await assert.rejects(failing.runTelemetry(runId), reason => reason === failed); assertions += 1;
+equal(expectedEndpoints.size, 17, 'all 17 owned HTTP method/route contracts are exercised');
 equal(create.scenarioVersionIds, [versionId], 'factory does not mutate caller campaign data');
-console.log(`Operations contracts: ${expectedEndpoints.size}/13 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
+console.log(`Operations contracts: ${expectedEndpoints.size}/17 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
 console.log('ASX_COVERAGE:' + JSON.stringify(calls.map(call => `${call.method} ${call.path}`)));
 for (const endpoint of [...expectedEndpoints].sort()) console.log(`  ${endpoint}`);

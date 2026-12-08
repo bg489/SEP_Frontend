@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, ids, runIds, timestamp, openQueue, openSection, rerunPath, resultPanel, unfinishedRerun } from './operations.fixtures';
+import { test, expect, ids, runIds, timestamp, openQueue, openSection, rerunPath, resultPanel, unfinishedRerun, campaignActionPath } from './operations.fixtures';
 
 test.use({ devRole: 'TEST_ENGINEER' });
 
@@ -54,7 +54,8 @@ test('reruns only the selected run and links the new attempt to retained evidenc
   await expect(next.getByRole('cell', { name: '102', exact: true })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Highway braking' })).toHaveCount(1);
   expect(operations.runs(ids.campaign).find(run => run.id === highway.id)).toEqual(highway);
-  expect(operations.requests.filter(request => request.method() === 'POST' && request.url().endsWith('/rerun'))).toHaveLength(1);
+  expect(operations.matching('POST', path)).toHaveLength(1);
+  expect(operations.matching('POST', campaignActionPath(ids.campaign, 'rerun'))).toHaveLength(0);
 
   await next.getByRole('button', { name: 'Inspect', exact: true }).click();
   const result = resultPanel(page);
@@ -105,7 +106,7 @@ test('reports a backend without single-run rerun and does not rerun the campaign
   await expect(page.getByRole('status').filter({ hasText: 'New run attempt created.' })).toHaveCount(0);
   await expect(rainRows(page)).toHaveCount(1);
   expect(operations.matching('POST', path)).toHaveLength(1);
-  expect(operations.matching('POST', `/api/v1/campaigns/${ids.completed}/rerun`)).toHaveLength(0);
+  expect(operations.matching('POST', campaignActionPath(ids.completed, 'rerun'))).toHaveLength(0);
 });
 
 test('rejects a successful response for a different scenario version and iteration', async ({ workspace: page, operations }) => {

@@ -1,4 +1,4 @@
-import { test, expect, ids, rankPath, openSection } from './operations.fixtures';
+import { test, expect, ids, rankPath, openSection, timestamp } from './operations.fixtures';
 
 test.use({ devRole: 'TEST_ENGINEER' });
 test.beforeEach(async ({ workspace: page }) => {
@@ -147,12 +147,64 @@ test('FE-UT-047: ranking and save API errors remain errors and can be retried', 
   await expect(page.getByRole('status').filter({ hasText: 'Ranked execution order saved to the campaign.' })).toBeVisible();
 });
 
-test('FE-UT-047: completed campaigns can be ranked but their execution order is locked', async ({ workspace: page }) => {
+test('TU03: completed campaigns can be analyzed by saved version IDs', async ({ workspace: page, backend, operations }) => {
   await page.getByRole('combobox', { name: 'Campaign', exact: true }).selectOption(ids.completed);
+  const calculate = page.getByRole('button', { name: 'Calculate ranking', exact: true });
+  await expect(calculate).toBeDisabled();
+  await expect(page.getByText('This campaign’s execution order is locked.', { exact: true })).toBeVisible();
+  const savedIds = backend.campaigns.get(ids.completed)!.scenarioVersionIds;
+
+  await page.getByRole('button', { name: 'Analyze saved version IDs', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Scenario source', exact: true })).toHaveValue('versions');
+  await expect(page.getByLabel('Scenario version UUIDs (up to 100)', { exact: false })).toHaveValue(savedIds.join('\n'));
+  await calculate.click();
+  await expect(page.locator('.ops-ranking')).toBeVisible();
+  expect(operations.matching('POST', rankPath)[0].postDataJSON().scenarioVersionIds).toEqual(savedIds);
+  await expect(page.getByRole('button', { name: 'Save order to campaign', exact: true })).toHaveCount(0);
+  expect(operations.matching('PATCH', `/api/v1/campaigns/${ids.completed}`)).toHaveLength(0);
+});
+
+test('TU03: running campaign details only offer read-only analysis', async ({ workspace: page, backend, operations }) => {
+  const campaign = backend.campaigns.get(ids.campaign)!;
+  Object.assign(campaign, { status: 'Running', startedAt: timestamp, runCount: 0 });
+  await openSection(page, 'Campaigns');
+  const row = page.getByRole('row').filter({ hasText: campaign.name });
+  await expect(row).toContainText('Running');
+  await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Prioritize this suite', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Analyze saved version IDs', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Scenario source', exact: true })).toHaveValue('versions');
   await page.getByRole('button', { name: 'Calculate ranking', exact: true }).click();
   await expect(page.locator('.ops-ranking')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Save order to campaign', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save order to campaign', exact: true })).toHaveCount(0);
+  expect(operations.matching('PATCH', `/api/v1/campaigns/${campaign.id}`)).toHaveLength(0);
 });
+
+for (const status of [409, 422]) {
+  test(`TU03: HTTP ${status} reloads a campaign started while saving its order`, async ({ workspace: page, backend, operations }) => {
+    const path = `/api/v1/campaigns/${ids.campaign}`;
+    const calculate = page.getByRole('button', { name: 'Calculate ranking', exact: true });
+    await calculate.click();
+    await expect(page.locator('.ops-ranking')).toBeVisible();
+    const campaign = backend.campaigns.get(ids.campaign)!;
+    const originalOrder = [...campaign.scenarioVersionIds];
+    const held = operations.holdNext('PATCH', path);
+    operations.failNext('PATCH', path, status, 'Cannot change scenario list after the campaign has been started.');
+
+    await page.getByRole('button', { name: 'Save order to campaign', exact: true }).click();
+    await held.received;
+    Object.assign(campaign, { status: 'Running', startedAt: timestamp, runCount: 2 });
+    await held.release();
+
+    await expect(page.getByRole('alert')).toContainText('Cannot change scenario list after the campaign has been started.');
+    await expect(calculate).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save order to campaign', exact: true })).toHaveCount(0);
+    await expect(page.locator('.ops-ranking')).toHaveCount(0);
+    expect(operations.matching('GET', path)).toHaveLength(1);
+    expect(operations.matching('PATCH', path)).toHaveLength(1);
+    expect(campaign.scenarioVersionIds).toEqual(originalOrder);
+  });
+}
 
 test('FE-UT-047: invalid rank parameters and version UUIDs cannot reach the API', async ({ workspace: page, operations }) => {
   const calculate = page.getByRole('button', { name: 'Calculate ranking', exact: true });

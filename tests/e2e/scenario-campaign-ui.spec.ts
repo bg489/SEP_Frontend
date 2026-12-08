@@ -7,7 +7,8 @@ const languages = {
     create: 'Create draft', newCampaign: 'Build campaign', campaignTitle: 'Build a campaign',
     campaignName: 'Campaign name', save: 'Save campaign', close: 'Close', cancel: 'Cancel',
     search: 'Search', repositorySearch: 'Search name or code', map: 'Map', category: 'Category',
-    readyCategory: 'Category', loadingRepository: 'Loading repository…', loadingReady: 'Finding READY versions…',
+    readyCategory: 'Category', readyPicker: 'Ready for testing', estimatedRuns: 'Estimated runs',
+    loadingRepository: 'Loading repository…', loadingReady: 'Finding READY versions…',
     emptyRepository: 'No scenarios match these filters.',
     emptyReady: 'No READY version matches. Publish a valid scenario version or adjust the filters.',
     previous: 'Previous page', next: 'Next page',
@@ -17,7 +18,8 @@ const languages = {
     create: 'Tạo bản nháp', newCampaign: 'Tạo campaign', campaignTitle: 'Tạo campaign',
     campaignName: 'Tên campaign', save: 'Lưu campaign', close: 'Đóng', cancel: 'Hủy',
     search: 'Tìm kiếm', repositorySearch: 'Tìm tên hoặc mã', map: 'Bản đồ', category: 'Phân loại',
-    readyCategory: 'Loại scenario', loadingRepository: 'Đang tải kho kịch bản…', loadingReady: 'Đang tìm phiên bản READY…',
+    readyCategory: 'Loại scenario', readyPicker: 'Sẵn sàng kiểm thử', estimatedRuns: 'Tổng lượt dự kiến',
+    loadingRepository: 'Đang tải kho kịch bản…', loadingReady: 'Đang tìm phiên bản READY…',
     emptyRepository: 'Không có kịch bản phù hợp bộ lọc.',
     emptyReady: 'Không có phiên bản READY phù hợp. Hãy xuất bản phiên bản scenario hợp lệ hoặc đổi bộ lọc.',
     previous: 'Trang trước', next: 'Trang sau',
@@ -151,7 +153,7 @@ for (const [locale, words] of Object.entries(languages)) {
           const heldList = operations.holdNext('GET', '/api/v1/campaigns/available-scenarios');
           await form.getByLabel(words.search, { exact: true }).fill('Rain');
           await heldList.received;
-          await expect(form.getByRole('status')).toHaveText(words.loadingReady);
+          await expect(form.getByRole('group', { name: words.readyPicker }).getByRole('status')).toHaveText(words.loadingReady);
           await heldList.release();
           const rain = form.getByRole('checkbox', { name: /Rain crossing/ });
           await rain.focus();
@@ -165,6 +167,7 @@ for (const [locale, words] of Object.entries(languages)) {
           await form.getByRole('combobox', { name: words.readyCategory, exact: true }).selectOption('following');
           await expect(form.locator('.ops-ready-card')).toHaveCount(1);
           await expect(form.locator('.ops-selection-row')).toHaveCount(2);
+          await expect(form.getByRole('status', { name: words.estimatedRuns })).toHaveText('2');
           await form.getByLabel(words.search, { exact: true }).fill('no matching scenario');
           await expect(form.getByText(words.emptyReady, { exact: true })).toBeVisible();
           await expect(form.locator('.ops-selection-row')).toHaveCount(2);

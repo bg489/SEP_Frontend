@@ -49,7 +49,7 @@ class BrowserApi {
     updatedAt: timestamp, content: structuredClone(content),
   }]]);
   campaigns = new Map<string, TeamCampaign>();
-  supportsCampaignIterations = true;
+  acceptCampaignRunSettings = true;
   validation: TeamValidation = {
     id: uuid(301), scenarioId: ids.draft, contentHash: 'validated-hash', isValid: true,
     stoppedAt: null, errors: [], warnings: [], schemaVersion: '1.0', validatorVersion: '1.0', createdAt: timestamp,
@@ -61,7 +61,7 @@ class BrowserApi {
       name: 'Safety regression', scenarioVersionIds: [uuid(102), uuid(103)], strategy: 'proposed_failure_history',
     }));
     this.campaigns.set(ids.completed, {
-      ...this.makeCampaign(ids.completed, { name: 'Completed campaign', scenarioVersionIds: [uuid(102)] }),
+      ...this.makeCampaign(ids.completed, { name: 'Completed campaign', scenarioVersionIds: [uuid(102)], iterations: 1, baseSeed: null }),
       status: 'Completed', progress: 100, passRate: 100, runCount: 1, startedAt: timestamp,
     });
   }
@@ -89,8 +89,8 @@ class BrowserApi {
       name: input.name, description: input.description ?? '', strategy: input.strategy ?? 'proposed_failure_history',
       status: 'Draft', progress: 0, passRate: 0, failedRuns: 0, estimatedDuration: '2 min',
       owner: 'Browser tester', createdAt: timestamp, startedAt: null, runCount: 0,
-      iterations: this.supportsCampaignIterations ? input.iterations ?? 1 : undefined,
-      baseSeed: this.supportsCampaignIterations ? input.baseSeed ?? null : undefined,
+      ...(this.acceptCampaignRunSettings ? { iterations: input.iterations, baseSeed: input.baseSeed } : {}),
+      oracleConfigId: input.oracleConfigId,
       sut: { type: input.sutType ?? 'behavior_agent', behavior: input.sutBehavior ?? 'normal', carlaVersion: input.sutCarlaVersion ?? '0.9.16' },
       scenarioVersionIds: input.scenarioVersionIds,
       scenarios: input.scenarioVersionIds.map((versionId, sortOrder) => {
@@ -100,24 +100,19 @@ class BrowserApi {
     };
   }
 
-  private campaignResponse(campaign: TeamCampaign): TeamCampaign {
-    return this.supportsCampaignIterations ? campaign : { ...campaign, iterations: undefined, baseSeed: undefined };
-  }
-
   runs(campaign: TeamCampaign): TeamRun[] {
     if (!campaign.runCount) return [];
-    const iterations = this.supportsCampaignIterations ? campaign.iterations ?? 1 : 1;
-    const baseSeed = this.supportsCampaignIterations ? campaign.baseSeed : null;
+    const iterations = campaign.iterations ?? 1;
     const campaignNumber = Number(campaign.id.slice(-12));
     return campaign.scenarios.flatMap(item => Array.from({ length: iterations }, (_, index) => {
-      // The API sorts by scenario rank, leaving equal-ranked iterations unordered.
+      // The backend returns scenario order without guaranteeing order among the iterations.
       const iteration = iterations - index;
       return {
         ...item, id: uuid(campaignNumber * 10000 + item.sortOrder * 20 + iteration), campaignId: campaign.id,
         status: campaign.status === 'Completed' ? 'Completed' : 'Queued', verdict: campaign.status === 'Completed' ? 'PASS' : null,
-        contentHash: `run-hash-${item.scenarioVersionId}`, seed: baseSeed == null ? null : baseSeed + iteration - 1,
+        contentHash: `run-hash-${item.scenarioVersionId}`, seed: campaign.baseSeed == null ? null : campaign.baseSeed + iteration - 1,
         startedAt: campaign.startedAt, finishedAt: campaign.status === 'Completed' ? timestamp : null, errorMessage: null,
-        iteration: this.supportsCampaignIterations ? iteration : undefined, attempt: 1, isCurrent: true,
+        iteration, attempt: 1, isCurrent: true,
       };
     }));
   }
@@ -147,6 +142,8 @@ class BrowserApi {
       if (path === '/api/v1/tags') return reply([{ name: 'rain', scenarioCount: 1, activeScenarioCount: 1 }]);
       if (path === '/api/v1/prioritization/strategies') return reply([{ id: 'proposed_failure_history', label: 'Failure history', description: 'Failure history strategy' }, { id: 'random_baseline', label: 'Random baseline', description: 'Seeded random order' }]);
       if (path === '/api/v1/oracle-configs') return reply([]);
+    if (path === '/api/v1/workers' && method === 'GET') return reply([]);
+    if (/^\/api\/v1\/runs\/[^/]+\/progress$/.test(path) && method === 'GET') return reply({ runId: path.split('/')[4], status: 'Running', updatedAt: null, progress: null });
       if (path === '/api/v1/scenarios') {
         const items = [...this.scenarios.values()].filter(item =>
           (!params.get('q') || `${item.name} ${item.code}`.toLowerCase().includes(params.get('q')!.toLowerCase())) &&
@@ -165,7 +162,7 @@ class BrowserApi {
           (!params.get('category') || item.category === params.get('category')) &&
           (!params.get('scenarioId') || item.scenarioId === params.get('scenarioId'))), params));
       }
-      if (path === '/api/v1/campaigns') return reply([...this.campaigns.values()].map(item => this.campaignResponse(item)));
+      if (path === '/api/v1/campaigns') return reply([...this.campaigns.values()]);
     }
 
     if (method === 'POST' && path === '/api/v1/scenarios') {
@@ -200,32 +197,38 @@ class BrowserApi {
       }
     }
     if (path === '/api/v1/campaigns' && method === 'POST') {
-      const item = this.makeCampaign(ids.created, request.postDataJSON()); this.campaigns.set(item.id, item); return reply(this.campaignResponse(item), 201);
+      const item = this.makeCampaign(ids.created, request.postDataJSON()); this.campaigns.set(item.id, item); return reply(item, 201);
     }
     const campaignMatch = path.match(/^\/api\/v1\/campaigns\/([^/]+)(.*)$/);
     if (campaignMatch) {
       const [, id, suffix] = campaignMatch, item = this.campaigns.get(id);
       if (item) {
-        if (!suffix && method === 'GET') return reply(this.campaignResponse(item));
+        if (!suffix && method === 'GET') return reply(item);
         if (!suffix && method === 'PATCH') {
           const input: CampaignUpdateInput = request.postDataJSON();
-          const saved = { ...this.makeCampaign(id, {
-            name: item.name, strategy: item.strategy, description: item.description, scenarioVersionIds: item.scenarioVersionIds,
-            sutType: item.sut.type, sutBehavior: item.sut.behavior, sutCarlaVersion: item.sut.carlaVersion,
-            ...input, iterations: input.iterations ?? item.iterations, baseSeed: input.baseSeed ?? item.baseSeed,
-          }), status: item.status, runCount: item.runCount };
-          this.campaigns.set(id, saved); return reply(this.campaignResponse(saved));
+          const saved = {
+            ...this.makeCampaign(id, {
+              name: item.name, strategy: item.strategy, description: item.description, scenarioVersionIds: item.scenarioVersionIds,
+              sutType: item.sut.type, sutBehavior: item.sut.behavior, sutCarlaVersion: item.sut.carlaVersion,
+              iterations: item.iterations, baseSeed: item.baseSeed, oracleConfigId: item.oracleConfigId ?? undefined,
+              ...input,
+            }),
+            status: item.status, runCount: item.runCount,
+          };
+          this.campaigns.set(id, saved); return reply(saved);
         }
-        if (['/start', '/rerun'].includes(suffix) && method === 'POST') {
-          item.status = 'Queued'; item.runCount = item.scenarioVersionIds.length * (this.supportsCampaignIterations ? item.iterations ?? 1 : 1);
-          return reply(this.campaignResponse(item));
+        if (suffix === '/start' && method === 'POST') {
+          item.status = 'Queued';
+          item.runCount = item.scenarioVersionIds.length * (item.iterations ?? 1);
+          return reply(item);
         }
         if (suffix === '/runs' && method === 'GET') return reply(this.runs(item));
       }
     }
     if (/^\/api\/v1\/runs\/[^/]+\/result$/.test(path) && method === 'GET') {
-      const run = [...this.campaigns.values()].flatMap(item => this.runs(item)).find(item => item.id === path.split('/')[4])!;
-      const campaign = this.campaigns.get(run.campaignId)!;
+      const campaign = [...this.campaigns.values()].find(item => item.runCount > 0 && this.runs(item).some(run => run.id === path.split('/')[4]));
+      const run = campaign && this.runs(campaign).find(item => item.id === path.split('/')[4]);
+      if (!campaign || !run) return reply({ title: 'Run not found in this test backend' }, 404);
       return reply({ ...run, runId: run.id, campaignCode: campaign.code, campaignName: campaign.name, durationS: null, outcome: null, telemetryReceivedAt: null, hasVideo: false, infraRetryCount: 0, evaluations: [] });
     }
     this.unhandled.push(`${method} ${path}`);
@@ -251,6 +254,7 @@ export const test = base.extend<Fixtures>({
     await page.getByLabel('Dev role', { exact: true }).selectOption(devRole);
     await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Refresh overview', exact: true })).toBeEnabled();
     await provide(page);
     expect(errors, 'No uncaught browser errors').toEqual([]);
   },

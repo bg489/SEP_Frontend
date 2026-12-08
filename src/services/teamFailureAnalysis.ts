@@ -1,5 +1,23 @@
 import type { TeamApiClient } from "./teamContracts";
-import type { RunResult, TeamCampaign } from "./teamOperations";
+import type { OracleConfig, RunResult, TeamCampaign } from "./teamOperations";
+
+export interface FailureArtifactEvent {
+  t: number;
+  type: string;
+  other_actor?: { id?: string | number | null; type?: string | null } | null;
+  actor_ref?: string | null;
+  actor_id?: number | string | null;
+  event_id?: string | null;
+  action?: string | null;
+}
+
+export interface FailureEvidenceWindow {
+  runId: string;
+  header: { fixed_delta_seconds?: number } | null;
+  events: FailureArtifactEvent[];
+  eventsTruncated: boolean;
+  missing: string[];
+}
 
 export interface DetectionPoint {
   testsRun: number;
@@ -43,6 +61,25 @@ export interface FaultGroup {
   needsAdditionalVerification: boolean;
   status: string;
   similarRunIds: string[];
+  faultId?: string | null;
+  classification?: string | null;
+  classificationNote?: string | null;
+  classifiedBy?: string | null;
+  classifiedAt?: string | null;
+}
+export interface PriorRunMatch {
+  runId: string;
+  score: number;
+  finishedAt: string | null;
+  eventTimes: number[];
+  evidenceUrl: string;
+  videoUrl: string | null;
+}
+export interface PriorRunsResponse {
+  faultId: string;
+  check: string;
+  limit: number;
+  runs: PriorRunMatch[];
 }
 export interface FailureAnalysis {
   analysisId: string;
@@ -80,6 +117,7 @@ export function failureActionAllowed(action: FailureAnalysisAction, step: string
 export function failureAnalysisApi(client: TeamApiClient) {
   const segment = encodeURIComponent;
   const base = (campaignId: string) => `/api/v1/campaigns/${segment(campaignId)}/failure-analysis`;
+  const faultPath = (campaignId: string, faultId: string) => `${base(campaignId)}/faults/${segment(faultId)}`;
   const post = (campaignId: string, suffix = "") => client.request<FailureAnalysis>(`${base(campaignId)}${suffix}`, { method: "POST" });
   return {
     campaigns: () => client.request<TeamCampaign[]>("/api/v1/campaigns"),
@@ -90,12 +128,23 @@ export function failureAnalysisApi(client: TeamApiClient) {
     explainability: (campaignId: string) => post(campaignId, "/explainability"),
     returnToFlow3: (campaignId: string) => post(campaignId, "/return-to-flow3"),
     generate: (campaignId: string) => post(campaignId, "/generate"),
+    classify: (campaignId: string, faultId: string, classification: string, note: string | null) =>
+      client.request<FailureAnalysis>(faultPath(campaignId, faultId), {
+        method: "PATCH", body: JSON.stringify({ classification, note }),
+      }),
+    priorRuns: (campaignId: string, faultId: string, limit = 10) =>
+      client.request<PriorRunsResponse>(`${faultPath(campaignId, faultId)}/prior-runs?limit=${limit}`),
     review: (campaignId: string, decision: FailureReviewDecision, note?: string | null) => client.request<FailureAnalysis>(`${base(campaignId)}/review`, {
       method: "POST", body: JSON.stringify({ decision, note: note ?? null }),
     }),
     evaluation: (campaignId: string) => client.request<FailureEffectiveness>(`${base(campaignId)}/evaluation`),
     download: (campaignId: string, fileName = `failure-analysis-${campaignId}.json`) => client.download(base(campaignId), fileName),
     runResult: (runId: string) => client.request<RunResult>(`/api/v1/runs/${segment(runId)}/result`),
+    oracleConfigs: () => client.request<OracleConfig[]>("/api/v1/oracle-configs"),
+    evidenceWindow: (runId: string, timeS: number) => {
+      const query = new URLSearchParams({ from: String(Math.max(0, timeS - 2)), to: String(timeS + 2), maxSamples: "1" });
+      return client.request<FailureEvidenceWindow>(`/api/v1/runs/${segment(runId)}/artifacts?${query}`);
+    },
     downloadRun: (runId: string) => client.download(`/api/v1/runs/${segment(runId)}/result`, `oracle-${runId}.json`),
     downloadVideo: (runId: string) => client.download(`/api/v1/runs/${segment(runId)}/video`, `carla-${runId}.mp4`),
     video: (runId: string) => client.media ? client.media(`/api/v1/runs/${segment(runId)}/video`) : Promise.reject(new Error("Authenticated video preview is unavailable.")),

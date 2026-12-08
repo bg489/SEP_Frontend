@@ -79,6 +79,16 @@ Ngoài kiểm tra contract, giao diện phải có đường truy cập dưới 
 | GET | `/api/v1/scenarios/{scenarioId}/versions/diff` | Scenario library → Versions: publish/detail/diff/export/deprecate |
 | POST | `/api/v1/scenarios/{scenarioId}/versions/{versionNumber}/deprecate` | Scenario library → Versions: publish/detail/diff/export/deprecate |
 
+## Các tuyến thực thi bổ sung
+
+Ba tuyến sau được đối chiếu trực tiếp với mã nguồn backend và có kiểm tra trong nhóm Operations của `npm run verify:api`. Snapshot Swagger ngày 28/10/2026 ghi lại 66 tuyến đã kiểm tra vào thời điểm đó.
+
+| Method | Route | Màn hình / luồng |
+| --- | --- | --- |
+| POST | `/api/v1/campaigns/{id}/cancel` | Execution → hủy campaign và dừng nhận lượt mới. API trả cấu hình và trạng thái campaign sau khi hủy. |
+| POST | `/api/v1/runs/{id}/rerun` | Execution → tạo attempt mới cho lượt hiện tại đã kết thúc. API giữ phiên bản scenario, lần lặp, seed và bằng chứng của attempt trước. |
+| GET | `/api/v1/runs/{id}/telemetry` | Execution → đọc telemetry NDJSON có xác thực. API trả 404 khi chưa có file. |
+
 ## Phạm vi quyền và trạng thái
 
 - Scenario authoring: Scenario Engineer và Admin. Các vai trò còn lại xem các phiên bản READY qua mục Backend data.

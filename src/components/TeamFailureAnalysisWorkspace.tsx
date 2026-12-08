@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "../localeContext";
 import type { UserRole } from "../types";
 import type { TeamApiClient } from "../services/teamContracts";
-import type { RunResult, TeamCampaign } from "../services/teamOperations";
-import { failureActionAllowed, failureAnalysisApi, type FailureAnalysis, type FailureAnalysisAction, type FailureEffectiveness, type FailureReviewDecision, type OrderEffectiveness } from "../services/teamFailureAnalysis";
+import type { TeamCampaign } from "../services/teamOperations";
+import { failureActionAllowed, failureAnalysisApi, type FailureAnalysis, type FailureAnalysisAction, type FailureEffectiveness, type FailureReviewDecision, type FaultGroup, type OrderEffectiveness } from "../services/teamFailureAnalysis";
 import { Icon } from "./Icon";
+import { TeamFaultReview } from "./TeamFaultReview";
+import { TeamFailureEvidence, type FailureEvidenceTarget } from "./TeamFailureEvidence";
+import { TeamFailureReport } from "./TeamFailureReport";
 import "./TeamFailureAnalysisWorkspace.css";
 
 type View = "analysis" | "review" | "effectiveness";
@@ -40,18 +43,13 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   const [note, setNote] = useState("");
   const [confirmation, setConfirmation] = useState<"group" | "return-to-flow3" | null>(null);
   const [accepted, setAccepted] = useState(false);
-  const [evidenceRun, setEvidenceRun] = useState("");
-  const [evidence, setEvidence] = useState<RunResult | null>(null);
-  const [evidenceLoading, setEvidenceLoading] = useState(false);
-  const [evidenceError, setEvidenceError] = useState("");
-  const [videoUrl, setVideoUrl] = useState("");
+  const [evidenceTarget, setEvidenceTarget] = useState<FailureEvidenceTarget | null>(null);
   const mounted = useRef(true);
   const scope = useRef(0);
   const lock = useRef(false);
-  const evidenceScope = useRef(0);
-  const blobUrl = useRef("");
   const selected = campaigns.find(item => item.id === campaignId);
   const busy = Boolean(pending);
+  const canReview = role === "Test Reviewer" || role === "Administrator";
   const spinner = <i className="button-spinner" aria-hidden="true" />;
   const number = (value: number | null | undefined, digits = 4) => typeof value === "number" && Number.isFinite(value)
     ? value.toLocaleString(locale === "vi" ? "vi-VN" : "en-GB", { maximumFractionDigits: digits }) : "—";
@@ -62,10 +60,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
     needs_more: t("Review needs more work", "Báo cáo cần bổ sung"), evaluated: t("Completed and evaluated", "Đã hoàn thành và đánh giá"), returned_to_flow3: t("Returned to execution", "Đã đưa về thực thi"),
   };
 
-  useEffect(() => { mounted.current = true; return () => {
-    mounted.current = false; scope.current += 1; evidenceScope.current += 1;
-    if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
-  }; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; scope.current += 1; }; }, []);
   useEffect(() => { setView(initialView); }, [initialView]);
   useEffect(() => {
     let active = true;
@@ -81,7 +76,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   useEffect(() => {
     const generation = ++scope.current;
     let active = true;
-    setLoadedScope(""); setAnalysis(null); setEvaluation(null); setNote(""); setError(""); setNotice(""); setConfirmation(null); setAccepted(false); setEvidenceRun("");
+    setLoadedScope(""); setAnalysis(null); setEvaluation(null); setNote(""); setError(""); setNotice(""); setConfirmation(null); setAccepted(false); setEvidenceTarget(null);
     if (!campaignId) { setAnalysisLoading(false); return; }
     setAnalysisLoading(true);
     void api.get(campaignId).then(data => {
@@ -95,28 +90,38 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
       .finally(() => { if (active && generation === scope.current) setAnalysisLoading(false); });
     return () => { active = false; scope.current += 1; };
   }, [api, campaignId, revision, role]);
-  useEffect(() => {
-    const generation = ++evidenceScope.current;
-    setEvidence(null); setEvidenceError(""); setVideoUrl("");
-    if (blobUrl.current) { URL.revokeObjectURL(blobUrl.current); blobUrl.current = ""; }
-    if (!evidenceRun) { setEvidenceLoading(false); return; }
-    setEvidenceLoading(true);
-    void api.runResult(evidenceRun).then(data => { if (mounted.current && generation === evidenceScope.current) setEvidence(data); })
-      .catch(reason => { if (mounted.current && generation === evidenceScope.current) setEvidenceError(errorMessage(reason)); })
-      .finally(() => { if (mounted.current && generation === evidenceScope.current) setEvidenceLoading(false); });
-    return () => { evidenceScope.current += 1; };
-  }, [api, evidenceRun]);
+  const inspectRun = (runId: string) => setEvidenceTarget({ runId });
+  const inspectFault = (fault: FaultGroup, runId: string) => setEvidenceTarget({
+    runId, check: fault.check, timeS: runId === fault.firstDetectedRunId ? fault.firstT : undefined,
+    oracleConfigId: selected?.oracleConfigId,
+  });
 
-  const perform = async (key: string, operation: () => Promise<void>) => {
+  const perform = async (key: string, operation: () => Promise<void>, showError: (message: string) => void = setError) => {
     if (lock.current) return;
     const generation = scope.current;
     lock.current = true; setPending(key); setError(""); setNotice("");
     try { await operation(); }
-    catch (reason) { if (mounted.current && generation === scope.current) setError(errorMessage(reason)); }
+    catch (reason) { if (mounted.current && generation === scope.current) showError(errorMessage(reason)); }
     finally { lock.current = false; if (mounted.current) setPending(""); }
   };
+  const classifyFault = (faultId: string, classification: string, classificationNote: string | null, showError: (message: string) => void) => {
+    if (!canReview || loadedScope !== `${role}:${campaignId}` || analysis?.campaignId !== campaignId
+      || !analysis.faults.some(fault => fault.faultId === faultId)) return;
+    const generation = scope.current;
+    void perform("classify", async () => {
+      const updated = await api.classify(campaignId, faultId, classification, classificationNote);
+      if (!mounted.current || generation !== scope.current) return;
+      const saved = updated.faults.find(fault => fault.faultId === faultId);
+      if (updated.campaignId !== campaignId || saved?.classification !== classification
+        || (saved.classificationNote ?? null) !== classificationNote) {
+        throw new Error(t("The backend did not confirm this fault classification.", "Backend chưa xác nhận phân loại lỗi này."));
+      }
+      setAnalysis(updated);
+      setNotice(t("Fault classification saved.", "Đã lưu phân loại lỗi."));
+    }, showError);
+  };
   const mutate = (action: Exclude<FailureAnalysisAction, "evaluation">, decision?: FailureReviewDecision) => {
-    if (!campaignId || loadedScope !== `${role}:${campaignId}` || analysis && analysis.campaignId !== campaignId || !failureActionAllowed(action, analysis?.step)) return;
+    if (!canReview || !campaignId || loadedScope !== `${role}:${campaignId}` || analysis && analysis.campaignId !== campaignId || !failureActionAllowed(action, analysis?.step)) return;
     const generation = scope.current;
     const target = campaignId;
     return perform(action, async () => {
@@ -124,7 +129,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
         : action === "return-to-flow3" ? await api.returnToFlow3(target) : await api[action](target);
       if (mounted.current && generation === scope.current) {
         setAnalysis(result); setEvaluation(result.effectiveness); setNote(result.reviewNote ?? ""); setConfirmation(null); setAccepted(false);
-        if (action === "return-to-flow3") setEvidenceRun("");
+        if (action === "return-to-flow3") setEvidenceTarget(null);
         setNotice(result.summary); onNotify?.(result.summary);
         if (result.step === "evaluated") setView("effectiveness");
       }
@@ -142,20 +147,9 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
       if (mounted.current && generation === scope.current) setEvaluation(data);
     });
   };
-  const previewVideo = () => {
-    const generation = evidenceScope.current;
-    void perform("video", async () => {
-      try {
-        const blob = await api.video(evidenceRun);
-        if (!mounted.current || generation !== evidenceScope.current) return;
-        if (blobUrl.current) URL.revokeObjectURL(blobUrl.current);
-        blobUrl.current = URL.createObjectURL(blob); setVideoUrl(blobUrl.current);
-      } catch (reason) { if (mounted.current && generation === evidenceScope.current) setEvidenceError(errorMessage(reason)); }
-    });
-  };
   const visibleCampaigns = campaigns.filter(item => `${item.code} ${item.name} ${item.status}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const allowed = (action: FailureAnalysisAction) => Boolean(campaignId) && loadedScope === `${role}:${campaignId}`
-    && (!analysis || analysis.campaignId === campaignId) && !busy && !analysisLoading && failureActionAllowed(action, analysis?.step);
+    && (action === "evaluation" || canReview) && (!analysis || analysis.campaignId === campaignId) && !busy && !analysisLoading && failureActionAllowed(action, analysis?.step);
   const actionButton = (action: "verify" | "similar" | "explainability" | "generate", label: string) => <button className="btn btn-light" disabled={!allowed(action)} onClick={() => void mutate(action)}>{pending === action && spinner}{label}</button>;
   const returnRuns = [...new Set(analysis?.faults.filter(fault => fault.status === "unexplained").flatMap(fault => fault.runIds) ?? [])];
   const orders = evaluation ? [evaluation.proposed, evaluation.reverseBaseline, evaluation.randomBaseline] : [];
@@ -182,16 +176,66 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
       {analysis && <>
         <nav className="fa-tabs" aria-label={t("Failure analysis views", "Các màn hình phân tích lỗi")}>{(["analysis", "review", "effectiveness"] as View[]).map(item => <button className={view === item ? "selected" : ""} aria-current={view === item ? "page" : undefined} key={item} onClick={() => setView(item)}>{item === "analysis" ? t("Faults and evidence", "Lỗi và bằng chứng") : item === "review" ? t("Report and review", "Báo cáo và xem xét") : t("Effectiveness", "Hiệu quả")}</button>)}</nav>
         {view === "analysis" && <>
-          <section className="card fa-panel"><div className="fa-heading"><div><h3>{t("Fault groups", "Nhóm lỗi")}</h3><p>{t("The backend links failures by root scenario and failing Oracle check, following variant ancestry.", "Backend liên kết lỗi theo scenario gốc và quy tắc Oracle gây FAIL, có truy ngược nguồn biến thể.")}</p></div></div><div className="fa-faults">{analysis.faults.map((fault, index) => <article className="fa-fault" key={`${fault.rootScenarioId}:${fault.check}:${index}`}><div className="fa-heading"><div><span className="fa-eyebrow">{fault.check}</span><h4>{fault.rootScenarioCode} · {fault.rootScenarioName}</h4></div><span className={`fa-status ${fault.needsAdditionalVerification ? "attention" : ""}`}>{stepLabels[fault.status] ?? fault.status}</span></div><p className="fa-help">{t("First event", "Sự kiện đầu tiên")}: {number(fault.firstT, 3)} s · {fault.runIds.length} {t("linked runs", "lượt liên kết")}</p>{fault.explanation ? <p className="fa-explanation">{fault.explanation}</p> : <p className="fa-help">{t("No explanation has been established at this stage.", "Chưa có giải thích ở bước hiện tại.")}</p>}<p className="fa-help">{t("Root scenario ID", "ID scenario gốc")}: <code>{fault.rootScenarioId}</code></p><div className="fa-run-links">{fault.runIds.map(runId => <button key={runId} className="fa-run-link" onClick={() => setEvidenceRun(runId)}>{runId === fault.firstDetectedRunId ? t("First detection", "Phát hiện đầu") : fault.similarRunIds.includes(runId) ? t("Similar run", "Lượt tương tự") : t("Linked run", "Lượt liên kết")} <code>{runId}</code><Icon name="eye" size={13}/></button>)}</div>{fault.needsAdditionalVerification && <p className="fa-help fa-attention">{t("The backend requires additional verification for this group. Inspect the run evidence before requesting re-execution.", "Backend yêu cầu kiểm chứng thêm nhóm này. Xem bằng chứng lượt chạy trước khi yêu cầu thực thi lại.")}</p>}</article>)}</div>{!analysis.faults.length && <p className="fa-empty">{t("No fault groups in this analysis. Continue the workflow to review the report and inspect effectiveness availability.", "Phân tích này không có nhóm lỗi. Tiếp tục luồng để xem xét báo cáo và kiểm tra khả năng đánh giá hiệu quả.")}</p>}</section>
-          <section className="card fa-panel"><h3>{t("Execution features", "Đặc trưng lượt thực thi")}</h3><div className="fa-table-wrap"><table className="fa-table"><thead><tr><th>{t("Order / scenario", "Thứ tự / scenario")}</th><th>{t("Verdict / outcome", "Kết quả / trạng thái kết thúc")}</th><th>{t("Duration", "Thời lượng")}</th><th>{t("Failing checks", "Quy tắc gây FAIL")}</th><th>{t("Warnings", "Cảnh báo")}</th><th>{t("Evidence", "Bằng chứng")}</th></tr></thead><tbody>{analysis.features.map(feature => <tr key={feature.runId}><td><b>{feature.sortOrder} · {feature.scenarioCode}</b><span>{feature.scenarioName}</span><code>{feature.runId}</code></td><td><b>{feature.verdict}</b><span>{feature.outcome ?? "—"}</span></td><td>{number(feature.durationS, 3)} s</td><td>{feature.failingChecks.join(", ") || "—"}</td><td>{feature.warningChecks.join(", ") || "—"}</td><td><button className="btn btn-light" onClick={() => setEvidenceRun(feature.runId)}>{t("Inspect run", "Xem lượt chạy")}</button><span>{feature.hasVideo ? t("Video available", "Có video") : t("No video", "Chưa có video")}</span></td></tr>)}</tbody></table></div>{!analysis.features.length && <p className="fa-empty">{t("No judged PASS/FAIL runs are available.", "Chưa có lượt PASS/FAIL đã chấm.")}</p>}</section>
+          <section className="card fa-panel">
+            <div className="fa-heading"><div>
+              <h3>{t("Fault groups", "Nhóm lỗi")}</h3>
+              <p>{t("The backend links failures by root scenario and failing Oracle check, following variant ancestry.", "Backend liên kết lỗi theo scenario gốc và quy tắc Oracle gây FAIL, có truy ngược nguồn biến thể.")}</p>
+            </div></div>
+            {canReview && analysis.faults.some(fault => !fault.faultId) && <p className="fa-help">
+              {t("Per-fault review and history require fault IDs from the backend.", "Duyệt từng lỗi và tra lịch sử cần ID lỗi do backend trả về.")}
+            </p>}
+            <div className="fa-faults">
+              {analysis.faults.map((fault, index) => <article className="fa-fault" key={fault.faultId ?? `${fault.rootScenarioId}:${fault.check}:${index}`}>
+                <div className="fa-heading"><div><span className="fa-eyebrow">{fault.check}</span><h4>{fault.rootScenarioCode} · {fault.rootScenarioName}</h4></div>
+                  <span className={`fa-status ${fault.needsAdditionalVerification ? "attention" : ""}`}>{stepLabels[fault.status] ?? fault.status}</span>
+                </div>
+                <p className="fa-help">{t("First event", "Sự kiện đầu tiên")}: {number(fault.firstT, 3)} s · {fault.runIds.length} {t("linked runs", "lượt liên kết")}</p>
+                {fault.explanation ? <p className="fa-explanation">{fault.explanation}</p>
+                  : <p className="fa-help">{t("No explanation has been established at this stage.", "Chưa có giải thích ở bước hiện tại.")}</p>}
+                <p className="fa-help">{t("Root scenario ID", "ID scenario gốc")}: <code>{fault.rootScenarioId}</code></p>
+                <div className="fa-run-links">{fault.runIds.map(runId => <button key={runId} className="fa-run-link" onClick={() => inspectFault(fault, runId)}>
+                  {runId === fault.firstDetectedRunId ? t("First detection", "Phát hiện đầu")
+                    : fault.similarRunIds.includes(runId) ? t("Similar run", "Lượt tương tự") : t("Linked run", "Lượt liên kết")}
+                  {" "}<code>{runId}</code><Icon name="eye" size={13}/>
+                </button>)}</div>
+                {fault.needsAdditionalVerification && <p className="fa-help fa-attention">{t("The backend requires additional verification for this group. Inspect the run evidence before requesting re-execution.", "Backend yêu cầu kiểm chứng thêm nhóm này. Xem bằng chứng lượt chạy trước khi yêu cầu thực thi lại.")}</p>}
+                <TeamFaultReview api={api} campaignId={campaignId} fault={fault} canReview={canReview && loadedScope === `${role}:${campaignId}`}
+                  busy={busy} onClassify={classifyFault} onInspectRun={inspectRun}/>
+              </article>)}
+            </div>
+            {!analysis.faults.length && <p className="fa-empty">{t("No fault groups in this analysis. Continue the workflow to review the report and inspect effectiveness availability.", "Phân tích này không có nhóm lỗi. Tiếp tục luồng để xem xét báo cáo và kiểm tra khả năng đánh giá hiệu quả.")}</p>}
+          </section>
+          <section className="card fa-panel"><h3>{t("Execution features", "Đặc trưng lượt thực thi")}</h3><div className="fa-table-wrap"><table className="fa-table"><thead><tr><th>{t("Order / scenario", "Thứ tự / scenario")}</th><th>{t("Verdict / outcome", "Kết quả / trạng thái kết thúc")}</th><th>{t("Duration", "Thời lượng")}</th><th>{t("Failing checks", "Quy tắc gây FAIL")}</th><th>{t("Warnings", "Cảnh báo")}</th><th>{t("Evidence", "Bằng chứng")}</th></tr></thead><tbody>{analysis.features.map(feature => <tr key={feature.runId}><td><b>{feature.sortOrder} · {feature.scenarioCode}</b><span>{feature.scenarioName}</span><code>{feature.runId}</code></td><td><b>{feature.verdict}</b><span>{feature.outcome ?? "—"}</span></td><td>{number(feature.durationS, 3)} s</td><td>{feature.failingChecks.join(", ") || "—"}</td><td>{feature.warningChecks.join(", ") || "—"}</td><td><button className="btn btn-light" onClick={() => inspectRun(feature.runId)}>{t("Inspect run", "Xem lượt chạy")}</button><span>{feature.hasVideo ? t("Video available", "Có video") : t("No video", "Chưa có video")}</span></td></tr>)}</tbody></table></div>{!analysis.features.length && <p className="fa-empty">{t("No judged PASS/FAIL runs are available.", "Chưa có lượt PASS/FAIL đã chấm.")}</p>}</section>
         </>}
-        {view === "review" && <section className="card fa-panel"><div className="fa-heading"><div><h3>{t("Failure report", "Báo cáo lỗi")}</h3><p>{t("Report text and explanations are produced by the backend from persisted Oracle evidence.", "Nội dung báo cáo và giải thích được backend tạo từ bằng chứng Oracle đã lưu.")}</p></div><button className="btn btn-light" disabled={busy} onClick={() => void perform("download", () => api.download(campaignId))}>{pending === "download" && spinner}<Icon name="download"/>{t("Download analysis JSON", "Tải JSON phân tích")}</button></div>{analysis.faults.map((fault, index) => <article className="fa-report-section" key={`${fault.rootScenarioId}:${fault.check}:${index}`}><h4>{fault.rootScenarioCode} · {fault.check}</h4><p>{fault.report ?? t("Generate the report after all faults are explainable.", "Tạo báo cáo sau khi mọi nhóm lỗi đủ căn cứ giải thích.")}</p></article>)}{!analysis.faults.length && <p className="fa-help">{t("This report has no fault groups.", "Báo cáo này không có nhóm lỗi.")}</p>}<label className="fa-note-label">{t("Review note", "Ghi chú xem xét")}<textarea rows={4} value={note} disabled={!allowed("review")} onChange={event => setNote(event.target.value)} placeholder={t("Describe the evidence reviewed or work still required", "Mô tả bằng chứng đã xem hoặc nội dung còn cần bổ sung")}/></label><div className="fa-actions"><button className="btn btn-light" disabled={!allowed("review")} onClick={() => void mutate("review", "needs_more")}>{pending === "review" && spinner}{t("Request more work", "Yêu cầu bổ sung")}</button><button className="btn btn-primary" disabled={!allowed("review")} onClick={() => void mutate("review", "complete")}>{pending === "review" && spinner}{t("Complete review and evaluate", "Hoàn thành xem xét và đánh giá")}</button></div><p className="fa-help">{t("Effectiveness is calculated only when review is completed. Requesting more work keeps the report open and does not start a CARLA run.", "Hiệu quả chỉ được tính khi hoàn thành xem xét. Yêu cầu bổ sung giữ báo cáo mở và không tự chạy CARLA.")}</p>{analysis.reviewNote && <p className="fa-stored-note"><b>{t("Stored note", "Ghi chú đã lưu")}</b>{analysis.reviewNote}</p>}</section>}
+        {view === "review" && <section className="card fa-panel fa-review-panel">
+          <TeamFailureReport analysis={analysis} statusLabel={stepLabels[analysis.step] ?? analysis.step} onInspectFault={inspectFault} />
+          <div className="fa-actions fa-report-controls">
+            <button className="btn btn-light" disabled={busy} onClick={() => void perform("download", () => api.download(campaignId))}>
+              {pending === "download" && spinner}<Icon name="download" />{t("Download analysis JSON", "Tải JSON phân tích")}
+            </button>
+          </div>
+          <div className="fa-report-controls">
+            <label className="fa-note-label">{t("Review note", "Ghi chú xem xét")}
+              <textarea rows={4} value={note} disabled={!allowed("review")} onChange={event => setNote(event.target.value)}
+                placeholder={t("Describe the evidence reviewed or work still required", "Mô tả bằng chứng đã xem hoặc nội dung còn cần bổ sung")} />
+            </label>
+            <div className="fa-actions">
+              <button className="btn btn-light" disabled={!allowed("review")} onClick={() => void mutate("review", "needs_more")}>
+                {pending === "review" && spinner}{t("Request more work", "Yêu cầu bổ sung")}
+              </button>
+              <button className="btn btn-primary" disabled={!allowed("review")} onClick={() => void mutate("review", "complete")}>
+                {pending === "review" && spinner}{t("Complete review and evaluate", "Hoàn thành xem xét và đánh giá")}
+              </button>
+            </div>
+            <p className="fa-help">{t("Effectiveness is calculated only when review is completed.", "Hiệu quả được tính khi hoàn thành xem xét.")}</p>
+          </div>
+        </section>}
         {view === "effectiveness" && <section className="card fa-panel"><div className="fa-heading"><div><h3>{t("Measured prioritization effectiveness", "Hiệu quả ưu tiên từ thực thi")}</h3><p>{t("The backend calculates APFD, APFDc and detection curves from this campaign’s execution results after report review.", "Backend tính APFD, APFDc và đường cong phát hiện từ kết quả thực thi của campaign này sau khi duyệt báo cáo.")}</p></div><button className="btn btn-light" disabled={!allowed("evaluation")} onClick={readEvaluation}>{pending === "evaluation" && spinner}{t("Refresh evaluation", "Tải lại đánh giá")}</button></div>{evaluation ? <><div className="fa-score-grid">{orders.map((order, index) => <article key={`${order.label}:${index}`}><h4>{orderLabel(order)}</h4><span className="fa-help">{order.label}</span><dl><div><dt>{t("APFD (measured)", "APFD (đã đo)")}</dt><dd>{number(order.apfd)}</dd></div><div><dt>{t("APFDc (measured)", "APFDc (đã đo)")}</dt><dd>{number(order.apfdc)}</dd></div></dl></article>)}</div><p className="fa-help">{t("APFD difference versus reverse baseline", "Chênh lệch APFD so với đối chứng đảo ngược")}: <b>{number(evaluation.apfdGainVsReverse)}</b></p><DetectionChart orders={orders} labels={orders.map(orderLabel)} locale={locale}/>{orders.map((order, index) => <details className="fa-curve-details" key={`${order.label}:${index}`}><summary>{orderLabel(order)} · {t("Detection points", "Các điểm phát hiện")} ({order.curve.length})</summary><div className="fa-table-wrap"><table className="fa-table"><thead><tr><th>{t("Tests run", "Số test đã chạy")}</th><th>{t("Faults found", "Số lỗi đã thấy")}</th><th>{t("Fraction", "Tỷ lệ")}</th></tr></thead><tbody>{order.curve.map((point, position) => <tr key={position}><td>{point.testsRun}</td><td>{point.faultsFound}</td><td>{number(point.fraction)}</td></tr>)}</tbody></table></div></details>)}<p className="fa-help">{t("A missing metric is displayed as —. The backend may return null when there are no faults or insufficient data to score an order. ERROR runs are excluded.", "Chỉ số thiếu được hiển thị —. Backend có thể trả null khi không có lỗi hoặc thiếu dữ liệu để chấm thứ tự. Lượt ERROR được loại khỏi đánh giá.")}</p></> : <p className="fa-empty">{t("Complete the report review to make the backend evaluation available.", "Hoàn thành xem xét báo cáo để có đánh giá từ backend.")}</p>}</section>}
         <section className="card fa-panel"><details><summary>{t("Full persisted analysis JSON", "JSON đầy đủ của phân tích đã lưu")}</summary><pre className="fa-json">{pretty(analysis)}</pre></details></section>
       </>}
     </>}
-    {confirmation && <div className="modal-backdrop"><section className="modal fa-confirm" role="dialog" aria-modal="true" aria-labelledby="fa-confirm-title"><div className="fa-heading"><h3 id="fa-confirm-title">{confirmation === "group" ? t("Replace this analysis?", "Thay phiên phân tích này?") : t("Send these runs back to execution?", "Đưa các lượt này về thực thi?")}</h3><button className="icon-button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setConfirmation(null)}><Icon name="close"/></button></div><p>{confirmation === "group" ? t("Grouping again replaces the existing analysis session, generated report, review note and effectiveness for this campaign. The execution results remain available.", "Gom lỗi lại thay phiên phân tích, báo cáo đã tạo, ghi chú xem xét và đánh giá hiệu quả của campaign này. Kết quả thực thi vẫn còn.") : t("The backend reuses these run IDs, removes their saved telemetry, evaluations and video, and puts them back in the execution queue. A CARLA worker must run them again.", "Backend dùng lại các Run ID này, xóa telemetry, đánh giá và video đã lưu của chúng, rồi đưa về hàng chờ thực thi. Cần worker CARLA chạy lại các lượt này.")}</p>{confirmation === "return-to-flow3" && <div className="fa-confirm-runs">{returnRuns.map(id => <code key={id}>{id}</code>)}</div>}<label className="fa-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy}/>{t("I understand and want to continue for this campaign.", "Tôi hiểu và muốn tiếp tục với campaign này.")}</label><div className="fa-actions"><button className="btn btn-light" disabled={busy} onClick={() => setConfirmation(null)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={!accepted || busy} onClick={() => void mutate(confirmation)}>{busy && spinner}{t("Confirm", "Xác nhận")}</button></div></section></div>}
-    {evidenceRun && <div className="modal-backdrop"><section className="modal fa-evidence" role="dialog" aria-modal="true" aria-labelledby="fa-evidence-title"><div className="fa-heading"><div><h3 id="fa-evidence-title">{t("Original Oracle evidence", "Bằng chứng Oracle gốc")}</h3><code>{evidenceRun}</code></div><button className="icon-button" aria-label={t("Close evidence", "Đóng bằng chứng")} onClick={() => setEvidenceRun("")}><Icon name="close"/></button></div>{evidenceLoading && <p className="fa-loading" role="status">{spinner}{t("Loading run evidence…", "Đang tải bằng chứng lượt chạy…")}</p>}{evidenceError && <p className="fa-message error" role="alert">{evidenceError}</p>}{evidence && <><p>{evidence.scenarioCode} · v{evidence.versionNumber} · <b>{evidence.verdict ?? "—"}</b> · {evidence.outcome ?? "—"}</p><div className="fa-actions"><button className="btn btn-light" disabled={busy} onClick={() => void perform("run-download", () => api.downloadRun(evidenceRun))}>{pending === "run-download" && spinner}{t("Download result JSON", "Tải JSON kết quả")}</button>{evidence.hasVideo && <><button className="btn btn-light" disabled={busy || !api.supportsVideo} onClick={previewVideo}>{pending === "video" && spinner}{t("View video", "Xem video")}</button><button className="btn btn-light" disabled={busy} onClick={() => void perform("video-download", () => api.downloadVideo(evidenceRun))}>{pending === "video-download" && spinner}{t("Download video", "Tải video")}</button></>}</div>{videoUrl && <video className="fa-video" src={videoUrl} controls preload="metadata"/>}{!evidence.hasVideo && <p className="fa-help">{t("No video is stored for this run.", "Lượt này chưa có video được lưu.")}</p>}{evidence.evaluations.map(item => <article className="fa-report-section" key={item.id}><h4>Oracle v{item.oracleVersion} · {item.verdict}</h4>{item.errorReason && <p className="fa-message error">{item.errorReason}</p>}{item.violations.map(violation => <div className="fa-violation" key={violation.id}><b>{violation.check} · {violation.severity} · {number(violation.t, 3)} s</b>{violation.durationS !== null && <span>{t("Duration", "Thời lượng")}: {number(violation.durationS, 3)} s</span>}<pre className="fa-json">{pretty(violation.details)}</pre></div>)}</article>)}<details><summary>{t("Full run result JSON", "JSON đầy đủ của kết quả lượt chạy")}</summary><pre className="fa-json">{pretty(evidence)}</pre></details></>}</section></div>}
+    {confirmation && <div className="modal-backdrop"><section className="modal fa-confirm" role="dialog" aria-modal="true" aria-labelledby="fa-confirm-title"><div className="fa-heading"><h3 id="fa-confirm-title">{confirmation === "group" ? t("Replace this analysis?", "Thay phiên phân tích này?") : t("Send these runs back to execution?", "Đưa các lượt này về thực thi?")}</h3><button className="icon-button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setConfirmation(null)}><Icon name="close"/></button></div><p>{confirmation === "group" ? t("Grouping again replaces the existing analysis session, generated report, review note and effectiveness for this campaign. The execution results remain available.", "Gom lỗi lại thay phiên phân tích, báo cáo đã tạo, ghi chú xem xét và đánh giá hiệu quả của campaign này. Kết quả thực thi vẫn còn.") : t("The backend creates linked new runs in the execution queue. Existing run IDs, telemetry, evaluations and video are retained. A CARLA worker must execute the new attempts.", "Backend tạo các run mới có liên kết với lần trước và đưa vào hàng chờ. Run ID cũ, telemetry, đánh giá và video được giữ nguyên. Worker CARLA sẽ thực thi các lần chạy mới.")}</p>{confirmation === "return-to-flow3" && <div className="fa-confirm-runs">{returnRuns.map(id => <code key={id}>{id}</code>)}</div>}<label className="fa-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy}/>{t("I understand and want to continue for this campaign.", "Tôi hiểu và muốn tiếp tục với campaign này.")}</label><div className="fa-actions"><button className="btn btn-light" disabled={busy} onClick={() => setConfirmation(null)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={!accepted || busy} onClick={() => void mutate(confirmation)}>{busy && spinner}{t("Confirm", "Xác nhận")}</button></div></section></div>}
+    {evidenceTarget && <TeamFailureEvidence key={JSON.stringify(evidenceTarget)} api={api} target={evidenceTarget} onClose={() => setEvidenceTarget(null)} />}
   </div>;
 }
 

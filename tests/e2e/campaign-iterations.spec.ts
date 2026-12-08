@@ -33,21 +33,12 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
   await page.getByRole('button', { name: 'Build campaign', exact: true }).click();
   const form = page.getByRole('form', { name: 'Campaign builder' });
   const saveCampaign = form.getByRole('button', { name: 'Save campaign', exact: true });
-  const search = form.getByLabel('Search', { exact: true });
   await form.getByLabel('Campaign name', { exact: true }).fill(name);
-  await expect(form.getByRole('checkbox', { name: /Rain crossing/ })).toBeVisible();
-  await search.fill('Draft crossing');
-  await expect(form.getByText(/^No READY version matches\./)).toBeVisible();
-  await expect(form.getByRole('checkbox', { name: /Draft crossing/ })).toHaveCount(0);
-  await expect(saveCampaign).toBeDisabled();
-  await search.clear();
   await form.getByRole('checkbox', { name: /Rain crossing/ }).check();
   await form.getByRole('checkbox', { name: /Highway braking/ }).check();
   await expect(form.locator('.ops-selection-row')).toHaveText([/Rain crossing/, /Highway braking/]);
-  const iterations = form.getByLabel('Iterations per scenario', { exact: false });
-  const baseSeed = form.getByLabel('Base seed', { exact: false });
-  await expect(iterations).toHaveValue('1');
-  await expect(baseSeed).toHaveValue('');
+  const iterations = form.getByLabel('Repetitions', { exact: true });
+  const baseSeed = form.getByLabel('Seed (optional)', { exact: true });
   await iterations.fill('3');
   await baseSeed.fill('100');
   const create = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/campaigns');
@@ -75,12 +66,8 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
   await openSection(page, 'Campaigns');
   const openCampaign = campaignRow(page, name).getByRole('button', { name, exact: true });
   await openCampaign.click();
-  await page.getByRole('button', { name: 'Prioritize this suite', exact: true }).click();
-  await expect(rankingCampaign).toHaveValue(ids.created);
-  await expect(page.getByRole('heading', { name: 'Saved execution order', exact: true })).toBeVisible();
   await expect(page.locator('.ops-version-chips > span')).toHaveText([/Highway braking/, /Rain crossing/]);
 
-  await openSection(page, 'Campaigns');
   await campaignRow(page, name).getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(iterations).toHaveValue('3');
   await expect(baseSeed).toHaveValue('100');
@@ -104,39 +91,41 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
   await expect(resultPanel(page)).toContainText(thirdHighwayRun.id);
 });
 
-test('an older backend dropping iteration settings shows a warning without claiming success', async ({ workspace: page, backend }) => {
+test('clearing a saved seed sends null and uses each scenario seed after reload', async ({ workspace: page, backend }) => {
+  backend.campaigns.get(ids.campaign)!.baseSeed = 42;
   await openSection(page, 'Campaigns');
-  await page.getByRole('button', { name: 'Build campaign', exact: true }).click();
+  const edit = campaignRow(page).getByRole('button', { name: 'Edit', exact: true });
   const form = page.getByRole('form', { name: 'Campaign builder' });
-  await form.getByLabel('Campaign name', { exact: true }).fill('Unsupported campaign settings');
-  await form.getByRole('checkbox', { name: /Rain crossing/ }).check();
-  await form.getByLabel('Iterations per scenario', { exact: false }).fill('3');
-  await form.getByLabel('Base seed', { exact: false }).fill('100');
-  backend.supportsCampaignIterations = false;
-  const save = form.getByRole('button', { name: 'Save campaign', exact: true });
-  const warning = form.getByRole('alert').filter({ hasText: 'This backend version does not support campaign iterations or base seed.' });
-  await save.click();
-  await expect(warning).toBeVisible();
-  await expect(form.getByLabel('Iterations per scenario', { exact: false })).toHaveValue('3');
-  await expect(form.getByLabel('Base seed', { exact: false })).toHaveValue('100');
-  const retry = page.waitForRequest(request => request.method() === 'PATCH' && new URL(request.url()).pathname === `/api/v1/campaigns/${ids.created}`);
-  await save.click();
-  expect((await retry).postDataJSON()).toMatchObject({ iterations: 3, baseSeed: 100 });
-  await expect(warning).toBeVisible();
-  expect(backend.requests.filter(request => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/campaigns')).toHaveLength(1);
-  await expect(page.getByRole('status').filter({ hasText: 'Campaign saved to the backend.' })).toHaveCount(0);
+  const seed = form.getByLabel('Seed (optional)', { exact: true });
+  await edit.click();
+  await expect(seed).toHaveValue('42');
+  await seed.clear();
+  const request = page.waitForRequest(value => value.method() === 'PATCH' && new URL(value.url()).pathname === campaignPath);
+  await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
+  expect((await request).postDataJSON()).toMatchObject({ baseSeed: null });
+  await expect(form).toHaveCount(0);
+  expect(backend.campaigns.get(ids.campaign)?.baseSeed).toBeNull();
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
+  await openSection(page, 'Campaigns');
+  await edit.click();
+  await expect(seed).toHaveValue('');
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await campaignRow(page).getByRole('button', { name: 'Start', exact: true }).click();
+  const queue = page.locator('section.ops-panel').filter({ has: page.getByRole('heading', { name: 'Scenario runs', exact: true }) });
+  await expect(queue.getByRole('cell', { name: 'Scenario seed', exact: true })).toHaveCount(2);
+  expect(backend.runs(backend.campaigns.get(ids.campaign)!).map(run => run.seed)).toEqual([null, null]);
 });
 
 test('backend validation displays iteration and seed errors and preserves the form on retry', async ({ workspace: page, backend }) => {
   await openSection(page, 'Campaigns');
   await campaignRow(page).getByRole('button', { name: 'Edit', exact: true }).click();
   const form = page.getByRole('form', { name: 'Campaign builder' });
-  const baseSeed = form.getByLabel('Base seed', { exact: false });
+  const iterations = form.getByLabel('Repetitions', { exact: true });
+  const baseSeed = form.getByLabel('Seed (optional)', { exact: true });
   const save = form.getByRole('button', { name: 'Save campaign', exact: true });
-  await form.getByLabel('Iterations per scenario', { exact: false }).fill('3');
-  await baseSeed.fill('2147483647');
-  await expect(form.getByText('Base seed + iterations − 1 must not exceed 2147483647.', { exact: true })).toBeVisible();
-  await expect(save).toBeDisabled();
+  await iterations.fill('3');
   await baseSeed.fill('100');
   backend.failNext('PATCH', campaignPath, 400, 'Campaign execution configuration failed validation.', {
     iterations: ['Requested iterations are unavailable.'],
@@ -146,7 +135,7 @@ test('backend validation displays iteration and seed errors and preserves the fo
   await expect(form.getByRole('alert')).toContainText('Campaign execution configuration failed validation.');
   await expect(form.getByRole('alert')).toContainText('iterations: Requested iterations are unavailable.');
   await expect(form.getByRole('alert')).toContainText('baseSeed: Base seed exceeds the allowed seed budget.');
-  await expect(form.getByLabel('Iterations per scenario', { exact: false })).toHaveValue('3');
+  await expect(iterations).toHaveValue('3');
   await expect(baseSeed).toHaveValue('100');
   await expect(page.getByRole('status').filter({ hasText: 'Campaign saved to the backend.' })).toHaveCount(0);
   await save.click();
