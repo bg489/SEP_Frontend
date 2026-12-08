@@ -11,7 +11,7 @@ const workerId = "00000000-0000-4000-8000-000000000002";
 const runId = "00000000-0000-4000-8000-000000000003";
 const oracleId = "00000000-0000-4000-8000-000000000004";
 const oracleInput = { name: "Fixture", description: null, speedingToleranceKmh: 5, speedingMinDurationS: 2,
-  freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5, enabledChecks: ["collision", "route_incomplete"] };
+  freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5, disabledChecks: ["speeding", "freezing", "ttc"] };
 let savedOracle;
 let failNext = false;
 globalThis.fetch = async (path, init = {}) => {
@@ -68,7 +68,7 @@ try {
   assert.deepEqual(await admin.oracles(), []);
   const oracle = await admin.createOracle(oracleInput);
   assert.deepEqual(calls.at(-1), { path: "/api/v1/admin/oracle-configs", method: "POST", body: oracleInput });
-  assert.deepEqual(oracle.enabledChecks, oracleInput.enabledChecks);
+  assert.deepEqual(oracle.disabledChecks, oracleInput.disabledChecks);
   assert.equal(oracle.isActive, false);
   assert.equal((await admin.activateOracle(oracleId)).activeOracleConfigId, oracleId);
   assert.deepEqual(await admin.oracles(), [{ ...oracle, isActive: true }]);

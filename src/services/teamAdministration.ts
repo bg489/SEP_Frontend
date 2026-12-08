@@ -15,8 +15,13 @@ export interface WorkerConnectionTest {
   status: "pending" | "ok" | "failed" | "timed_out"; finishedAt: string | null;
   reason: string | null; version: string | null; map: string | null; currentRunId: string | null;
 }
-export interface AdminOracle extends OracleConfig { isActive: boolean; enabledChecks?: readonly string[] | null }
+export interface AdminOracle extends OracleConfig {
+  isActive: boolean;
+  disabledChecks?: readonly string[];
+  enabledChecks?: readonly string[] | null;
+}
 export type OracleInput = Pick<OracleConfig, "name" | "description" | "speedingToleranceKmh" | "speedingMinDurationS" | "freezingMaxStillS" | "ttcThresholdS" | "routeGoalToleranceM"> & {
+  disabledChecks?: readonly string[];
   enabledChecks?: readonly string[];
 };
 export interface SystemSettings {

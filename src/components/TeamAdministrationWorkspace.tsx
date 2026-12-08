@@ -64,10 +64,11 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
         "Backend chưa xác nhận tạo phiên bản Oracle."));
 
       setRevision(value => value + 1);
-      const desired = input.enabledChecks;
-      const actual = saved.enabledChecks;
+      const field = input.disabledChecks === undefined ? "enabledChecks" : "disabledChecks";
+      const desired = input[field];
+      const actual = saved[field];
       const confirmed = desired === undefined
-        || (actual != null && actual.length === desired.length && desired.every(check => actual.includes(check)));
+        || (Array.isArray(actual) && actual.length === desired.length && desired.every(check => actual.includes(check)));
       if (confirmed) setMessage(t("A new Oracle version was created.", "Đã tạo phiên bản Oracle mới."));
       return confirmed;
     });
