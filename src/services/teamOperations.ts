@@ -92,6 +92,7 @@ export function operationsApi(client: TeamApiClient) {
     rank: (body: PrioritizationInput) => client.request<RankResult>("/api/v1/prioritization/rank", write("POST", body)),
     listOracleConfigs: () => client.request<OracleConfig[]>("/api/v1/oracle-configs"),
     getRunResult: (runId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/result`),
+    reevaluateRun: (runId: string, oracleConfigId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/evaluations`, write("POST", { oracleConfigId })),
     getRunProgress: (runId: string) => client.request<RunProgress>(`/api/v1/runs/${id(runId)}/progress`),
     downloadRunResult: (runId: string, fileName = `oracle-${runId}.json`) => client.download(`/api/v1/runs/${id(runId)}/result`, fileName),
     runTelemetry: client.media

@@ -73,6 +73,8 @@ for (const strategy of ['proposed_failure_history', 'severity_first', 'risk_firs
 }
 await request('oracle configs', () => api.listOracleConfigs(), 'GET', '/api/v1/oracle-configs');
 await request('run result', () => api.getRunResult(runId), 'GET', `/api/v1/runs/${runId}/result`);
+const oracleConfigId = '6484e48f-ae1b-4d96-9c61-d52039f16209';
+await request('reevaluate with chosen Oracle', () => api.reevaluateRun(runId, oracleConfigId), 'POST', `/api/v1/runs/${runId}/evaluations`, { oracleConfigId });
 await request('run progress', () => api.getRunProgress(runId), 'GET', `/api/v1/runs/${runId}/progress`);
 await api.downloadRunResult(runId);
 equal(calls.at(-1), { kind: 'download', method: 'GET', path: `/api/v1/runs/${runId}/result`, fileName: `oracle-${runId}.json` }, 'JSON evidence uses injected authenticated download');
@@ -116,11 +118,12 @@ equal(unavailable.runTelemetry, undefined, 'telemetry is unavailable without the
 const failed = new Error('Contract fixture transport failure');
 const failing = operationsApi({ request: async () => { throw failed; }, download: client.download, media: async () => { throw failed; } });
 await assert.rejects(failing.getRunResult(runId), reason => reason === failed); assertions += 1;
+await assert.rejects(failing.reevaluateRun(runId, oracleConfigId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.rerunRun(campaignId, runId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.cancelCampaign(campaignId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.runTelemetry(runId), reason => reason === failed); assertions += 1;
-equal(expectedEndpoints.size, 17, 'all 17 owned HTTP method/route contracts are exercised');
+equal(expectedEndpoints.size, 18, 'all 18 owned HTTP method/route contracts are exercised');
 equal(create.scenarioVersionIds, [versionId], 'factory does not mutate caller campaign data');
-console.log(`Operations contracts: ${expectedEndpoints.size}/17 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
+console.log(`Operations contracts: ${expectedEndpoints.size}/18 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
 console.log('ASX_COVERAGE:' + JSON.stringify(calls.map(call => `${call.method} ${call.path}`)));
 for (const endpoint of [...expectedEndpoints].sort()) console.log(`  ${endpoint}`);
