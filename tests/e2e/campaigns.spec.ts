@@ -19,6 +19,35 @@ test('search campaigns by name or status and show an empty search result', async
   await expect(page.getByText('No campaign matches your search.')).toBeVisible();
 });
 
+test('TU09 hides stale READY results after a 503 and clears the error after a successful filter', async ({ workspace: page, backend }) => {
+  await page.getByRole('button', { name: 'Build campaign', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Campaign builder' });
+  const picker = form.getByRole('group', { name: 'Ready for testing', exact: true });
+  const search = picker.getByRole('textbox', { name: 'Search', exact: true });
+  const rain = picker.getByRole('checkbox', { name: /Rain crossing/ });
+  const highway = picker.getByRole('checkbox', { name: /Highway braking/ });
+  const error = 'READY service temporarily unavailable.';
+
+  await search.fill('Rain');
+  await expect(rain).toBeVisible();
+  await expect(highway).toHaveCount(0);
+  await rain.check();
+
+  backend.failNext('GET', '/api/v1/campaigns/available-scenarios', 503, error);
+  await search.fill('Highway');
+  await expect(form.getByRole('alert')).toContainText(error);
+  await expect(rain).toHaveCount(0);
+  await expect(highway).toHaveCount(0);
+  await expect(picker.getByText(/No READY version matches/)).toHaveCount(0);
+  await expect(form.locator('.ops-selection-row')).toContainText('Rain crossing');
+
+  await search.fill('Highway braking');
+  await expect(highway).toBeVisible();
+  await expect(rain).toHaveCount(0);
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await expect(form.locator('.ops-selection-row')).toContainText('Rain crossing');
+});
+
 test('build a campaign with ordered READY versions, SUT settings, repetitions and a zero seed', async ({ workspace: page }) => {
   await page.getByRole('button', { name: 'Build campaign', exact: true }).click();
   const form = page.getByRole('form', { name: 'Campaign builder' });
