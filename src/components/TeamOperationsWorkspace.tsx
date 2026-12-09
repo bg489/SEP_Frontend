@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocale } from "../localeContext";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useModalDialog } from "../hooks/useModalDialog";
@@ -42,7 +42,8 @@ const safeDate = (value: string | null | undefined, locale: string) => value ? n
 const editable = (campaign: TeamCampaign) => !["running", "completed"].includes(campaign.status.toLowerCase());
 const suiteEditable = (campaign: TeamCampaign) => ["draft", "queued"].includes(campaign.status.toLowerCase())
   && campaign.runCount === 0 && !campaign.startedAt;
-const activeRun = (run: TeamRun) => ["Queued", "Claimed", "Running"].includes(run.status);
+const inFlightRun = (run: TeamRun) => run.status === "Claimed" || run.status === "Running";
+const activeRun = (run: TeamRun) => run.status === "Queued" || inFlightRun(run);
 const finishedRun = (run: TeamRun) => ["Completed", "Failed", "TimedOut", "Error", "Cancelled"].includes(run.status);
 const routeUnavailable = (reason: unknown) => reason instanceof TeamApiError
   && (reason.code === "HTTP_404" || reason.status === 405);
@@ -83,6 +84,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const [resultError, setResultError] = useState<{ runId: string; message: string } | null>(null);
   const [rerunErrors, setRerunErrors] = useState<Record<string, string>>({});
   const executionVersion = useRef(0);
+  const inspectionVersion = useRef(0);
   const [strategies, setStrategies] = useState<Strategy[]>([]);
   const [strategy, setStrategy] = useState("proposed_failure_history");
   const [rankSeed, setRankSeed] = useState("42");
@@ -150,6 +152,9 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const canSaveCampaign = canManage && !formOrderBlocked
     && (form.suiteLocked || (form.scenarioVersionIds.length > 0 && iterationsValid && baseSeedValid));
   const campaignRuns = runs.filter(item => item.campaignId === campaignId);
+  const campaignCancelled = selected?.status === "Cancelled";
+  const waitingForWorker = (run: TeamRun) => campaignCancelled && run.isCurrent !== false && inFlightRun(run);
+  const hasWorkerStopPending = campaignRuns.some(waitingForWorker);
   const selectedRun = campaignRuns.find(item => item.id === runId);
   const previousRun = selectedRun?.previousRunId ? campaignRuns.find(item => item.id === selectedRun.previousRunId) : undefined;
   const newerRun = selectedRun && campaignRuns.find(item => item.previousRunId === selectedRun.id);
@@ -157,7 +162,8 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const result = receivedResult?.runId === selectedRunId && receivedResult?.campaignId === campaignId ? receivedResult : null;
   const selectedRunStatus = selectedRun?.status;
   const selectedRunVerdict = selectedRun?.verdict;
-  const hasActiveCampaign = campaigns.some(item => item.status === "Running" || (item.status === "Queued" && item.runCount > 0));
+  const hasActiveCampaign = hasWorkerStopPending
+    || campaigns.some(item => item.status === "Running" || (item.status === "Queued" && item.runCount > 0));
   const rankInputsValid = rankSeed.trim() !== "" && Number.isInteger(seed) && seed >= -2147483648 && seed <= 2147483647
     && Number.isFinite(riskWeight) && riskWeight >= 0 && riskWeight <= 1
     && Number.isFinite(diversityWeight) && diversityWeight >= 0 && diversityWeight <= 1
@@ -186,6 +192,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   };
 
   useEffect(() => { setNotice(""); }, [page]);
+  useLayoutEffect(() => () => { inspectionVersion.current += 1; }, [api, campaignId, page, runId]);
 
   useEffect(() => {
     let alive = true;
@@ -391,6 +398,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   };
   const confirmCancellation = async () => {
     if (!canManage || !cancelTarget || !cancellable(cancelTarget)) return;
+    const inspection = inspectionVersion.current;
     await action.run(campaignExecutionKey(cancelTarget), async () => {
       setCancelError("");
       setNotice("");
@@ -403,10 +411,10 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         }
         executionVersion.current += 1;
         setCampaigns(current => current.map(campaign => campaign.id === saved.id ? saved : campaign));
-        setCampaignId(saved.id);
+        if (inspectionVersion.current === inspection) setCampaignId(saved.id);
         setCancelTarget(null);
         changed();
-        announce(t("Campaign cancelled. Runs already claimed or running continue.", "Đã hủy campaign. Các lượt đã được nhận hoặc đang chạy sẽ tiếp tục."));
+        announce(t("Campaign cancelled. Completed evidence is kept.", "Đã hủy campaign. Bằng chứng của các lượt đã hoàn tất được giữ lại."));
       } catch (reason) {
         setCancelError(routeUnavailable(reason)
           ? t("Campaign cancellation is unavailable on this backend.", "Backend này chưa hỗ trợ hủy campaign.")
@@ -415,7 +423,8 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     });
   };
   const rerunRun = (run: TeamRun) => {
-    if (!canManage || selected?.status === "Cancelled" || run.isCurrent === false || run.campaignId !== campaignId) return;
+    if (!canManage || !selected || campaignCancelled || run.isCurrent === false || run.campaignId !== campaignId) return;
+    const inspection = inspectionVersion.current;
     void action.run(`rerun-run-${run.id}`, async () => {
       setRerunErrors(current => ({ ...current, [run.id]: "" }));
       setNotice("");
@@ -423,28 +432,35 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         "This run has not finished yet. Wait until it ends before rerunning.",
         "Lượt chạy này chưa kết thúc. Hãy đợi lượt kết thúc rồi chạy lại.",
       ));
-      const next = await api.rerunRun(run.id);
+      const next = await api.rerunRun(run.campaignId, run.id);
       const matchesRun = next?.previousRunId === run.id && next.campaignId === run.campaignId
-        && next.scenarioVersionId === run.scenarioVersionId && next.iteration === run.iteration && next.seed === run.seed;
-      if (!matchesRun || !next.id || next.id === run.id || next.isCurrent !== true || next.attempt !== (run.attempt ?? 1) + 1 || !next.status) {
+        && next.scenarioVersionId === run.scenarioVersionId && next.iteration === run.iteration
+        && next.sortOrder === run.sortOrder && next.seed === run.seed;
+      if (!matchesRun || !next.id || next.id === run.id || next.isCurrent !== true
+        || next.attempt !== (run.attempt ?? 1) + 1 || next.status !== "Queued") {
         throw new Error(t("The backend did not return a new attempt linked to this run.", "Backend chưa trả về lần thử mới liên kết với lượt chạy này."));
       }
       // A poll started before the mutation can still return the old current attempt.
       executionVersion.current += 1;
       setRuns(current => {
-        if (!current.some(item => item.id === run.id)) return current;
-        const history = current.filter(item => item.id !== next.id)
-          .map(item => item.id === run.id ? { ...item, isCurrent: false } : item);
+        if (current.some(item => item.id === next.id) || !current.some(item => item.id === run.id && item.isCurrent !== false)) return current;
+        const history = current.map(item => item.id === run.id ? { ...item, isCurrent: false } : item);
         return [...history, next].sort(compareRuns);
       });
-      setRunId(current => current === runId ? next.id : current);
       changed();
-      announce(t("New run attempt created.", "Đã tạo lần thử mới."));
+      if (inspectionVersion.current === inspection) {
+        setRunId(current => current === runId ? next.id : current);
+        announce(t("New run attempt created.", "Đã tạo lần thử mới."));
+      }
     }).catch(reason => {
       const message = routeUnavailable(reason)
         ? t("Single-run rerun is unavailable on this backend.", "Backend này chưa hỗ trợ chạy lại từng lượt.")
         : errorText(reason);
       setRerunErrors(current => ({ ...current, [run.id]: message }));
+      if (reason instanceof TeamApiError && reason.status === 409) {
+        executionVersion.current += 1;
+        changed();
+      }
     });
   };
   const chooseCampaign = (id: string) => { setCampaignId(id); setRank(null); };
@@ -626,6 +642,11 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         </section>}
         {isExecutionPage && selected && <section className="card ops-panel">
           <div className="ops-panel-heading"><div><h3>{t("Scenario runs", "Các run scenario")}</h3><p>{t("The list includes previous attempts. Active runs refresh about every 15 seconds while this tab is visible.", "Danh sách gồm cả các lần thử trước. Các lượt đang hoạt động được cập nhật khoảng 15 giây một lần khi tab đang mở.")}</p></div>{onNavigate && <button className="btn btn-secondary" onClick={() => onNavigate("nodes")}><Icon name="nodes" />{t("Worker status", "Trạng thái worker")}</button>}</div>
+          {hasWorkerStopPending && <p className="ops-callout" role="status">
+            <strong>{t("Waiting for worker confirmation.", "Đang chờ worker xác nhận.")}</strong>{" "}
+            {t("Runs already claimed or running will update when the backend receives their final status.",
+              "Các lượt đã được nhận hoặc đang chạy sẽ cập nhật khi backend nhận được trạng thái cuối cùng.")}
+          </p>}
           {runsLoading && <div className="ops-loading">{spinner}{t("Loading runs…", "Đang tải run…")}</div>}
           {hasRunConfiguration(selected) && campaignRuns.some(run => run.iteration == null) && <p className="ops-callout">
             {t("The backend did not return an iteration number for every run.", "Backend chưa trả số lần lặp cho tất cả các lượt chạy.")}
@@ -633,7 +654,10 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
           <div className="ops-table-scroll"><table className="ops-table">
             <thead><tr><th>Scenario</th><th>{t("Iteration", "Lần lặp")}</th><th>{t("State", "Trạng thái")}</th><th>{t("Verdict", "Kết luận")}</th><th>Seed</th><th>{t("Started / finished", "Bắt đầu / kết thúc")}</th><th>{t("Evidence", "Bằng chứng")}</th></tr></thead>
             <tbody>{campaignRuns.map(run => <tr key={run.id} className={runId === run.id ? "selected" : ""}>
-              <td><b>{run.scenarioName}</b><small>#{run.sortOrder + 1} · {run.scenarioCode} · v{run.versionNumber} · {run.category}</small><small>{run.mapName ?? "—"} · {run.weatherPreset ?? "—"}</small>{run.errorMessage && <p className="ops-run-error">{run.errorMessage}</p>}</td>
+              <td><b>{run.scenarioName}</b><small>#{run.sortOrder + 1} · {run.scenarioCode} · v{run.versionNumber} · {run.category}</small><small>{run.mapName ?? "—"} · {run.weatherPreset ?? "—"}</small>
+                {waitingForWorker(run) && <small>{t("Waiting for worker to stop", "Đang chờ worker dừng lượt chạy")}</small>}
+                {run.errorMessage && <p className="ops-run-error">{run.errorMessage}</p>}
+              </td>
               <td>{run.iteration ?? "—"}{run.attempt != null && (run.attempt > 1 || run.isCurrent === false) && <small>{t("Attempt", "Lần thử")} {run.attempt}</small>}</td>
               <td><span className={`ops-status ${activeRun(run) ? "active" : ""}`}>{run.status === "Cancelled" ? t("Cancelled", "Đã hủy") : run.status}</span>{run.isCurrent === false && <small>{t("Previous attempt", "Lần thử trước")}</small>}</td>
               <td><span className={`ops-verdict ${run.verdict?.toLowerCase() ?? "pending"}`}>{run.verdict ?? (run.status === "Cancelled" ? t("Not evaluated", "Chưa đánh giá") : t("Pending", "Chưa có"))}</span></td>
@@ -642,7 +666,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
               <td>
                 <div className="ops-actions">
                   <button className="btn btn-secondary" onClick={() => setRunId(run.id)}><Icon name="eye" />{t("Inspect", "Xem chi tiết")}</button>
-                  {canManage && selected.status !== "Cancelled" && run.isCurrent !== false && <button className="btn btn-secondary" disabled={pending(`rerun-run-${run.id}`)} onClick={() => rerunRun(run)}>
+                  {canManage && !campaignCancelled && run.isCurrent !== false && <button className="btn btn-secondary" disabled={pending(`rerun-run-${run.id}`)} onClick={() => rerunRun(run)}>
                     {pending(`rerun-run-${run.id}`) ? spinner : <Icon name="refresh" />}{t("Rerun run", "Chạy lại lượt này")}
                   </button>}
                 </div>
@@ -659,7 +683,15 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
           <RunArtifacts key={json([page, result.runId, result.telemetryReceivedAt, result.infraRetryCount])} api={api} result={result} />
           <RunTelemetryPanel key={json([result.runId, result.telemetryReceivedAt, result.infraRetryCount])} runId={result.runId}
             available={Boolean(result.telemetryReceivedAt)} loadRecording={api.runTelemetry} />
-          {!result.evaluations.length && <div className="ops-callout">{result.status === "Cancelled" ? t("This run was cancelled before execution.", "Lượt này đã bị hủy trước khi thực thi.") : t("No oracle evaluation is available yet. Queued/running runs have no verdict; inspect worker logs if progress stops.", "Chưa có đánh giá Oracle. Run đang đợi/đang chạy chưa có kết luận; hãy xem nhật ký worker nếu tiến độ dừng.")}</div>}
+          {!result.evaluations.length && <div className="ops-callout">
+            {waitingForWorker(selectedRun)
+              ? t("Waiting for the worker to confirm that this run has stopped.", "Đang chờ worker xác nhận lượt này đã dừng.")
+              : result.status === "Cancelled"
+                ? result.outcome === "CANCELLED"
+                  ? t("The worker confirmed this run was stopped. Recorded evidence is available when uploaded.", "Worker đã xác nhận lượt này đã dừng. Có thể xem bằng chứng đã ghi sau khi tải lên.")
+                  : t("This run was cancelled before execution.", "Lượt này đã bị hủy trước khi thực thi.")
+                : t("No oracle evaluation is available yet. Queued/running runs have no verdict; inspect worker logs if progress stops.", "Chưa có đánh giá Oracle. Run đang đợi/đang chạy chưa có kết luận; hãy xem nhật ký worker nếu tiến độ dừng.")}
+          </div>}
           <div className="ops-evidence-summary"><span>{result.evaluations.length} {t("oracle evaluations", "lần đánh giá Oracle")}</span><span>{result.evaluations.reduce((sum, evaluation) => sum + evaluation.violations.length, 0)} {t("violations across evaluations", "vi phạm qua các lần đánh giá")}</span></div>{result.evaluations.map(evaluation => <article className="ops-evaluation" key={evaluation.id}><div className="ops-panel-heading"><h4>Oracle v{evaluation.oracleVersion}</h4><span className={`ops-verdict ${evaluation.verdict.toLowerCase()}`}>{evaluation.verdict}</span></div><p className="ops-note">{safeDate(evaluation.evaluatedAt, locale)} · {t("Config", "Cấu hình")} {evaluation.oracleConfigId} · {t("Evaluation", "Lần đánh giá")} {evaluation.id} · {evaluation.violations.length} {t("violations", "vi phạm")}</p>{evaluation.errorReason && <p className="ops-run-error">{evaluation.errorReason}</p>}{evaluation.violations.length ? <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Check", "Điều kiện")}</th><th>{t("Severity", "Mức độ")}</th><th>{t("Time", "Thời điểm")}</th><th>{t("Duration", "Thời lượng")}</th><th>{t("Measured evidence", "Bằng chứng đo được")}</th></tr></thead><tbody>{evaluation.violations.map(violation => <tr key={violation.id}><td><b>{violation.check}</b></td><td>{violation.severity}</td><td>{violation.t.toFixed(2)} s</td><td>{violation.durationS === null ? "—" : `${violation.durationS.toFixed(2)} s`}</td><td><pre className="ops-evidence-json">{pretty(violation.details)}</pre></td></tr>)}</tbody></table></div> : <p className="ops-note">{t("No violations were reported by this oracle evaluation.", "Lần đánh giá Oracle này không báo vi phạm.")}</p>}</article>)}<details className="ops-section-space"><summary>{t("Raw result JSON", "JSON kết quả đầy đủ")}</summary><pre className="ops-json">{pretty(result)}</pre></details></>}
           {resultError?.runId === selectedRun.id && <div className="ops-message ops-error" role="alert">{resultError.message}</div>}
           {(previousRun || newerRun) && <div className="ops-actions ops-section-space">
@@ -733,7 +765,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     }}>
       <section className="modal ops-confirm" aria-busy={cancelling}>
         <div className="modal-head"><h2 id="cancel-campaign-title">{t("Cancel campaign?", "Hủy campaign?")}</h2></div>
-        <p id="cancel-campaign-description">{t(`Cancel “${cancelTarget.name}”? Queued runs will be cancelled. Claimed or running runs continue, and completed results are kept.`, `Hủy “${cancelTarget.name}”? Các lượt trong hàng chờ sẽ bị hủy. Các lượt đã được nhận hoặc đang chạy sẽ tiếp tục, và kết quả đã hoàn tất được giữ lại.`)}</p>
+        <p id="cancel-campaign-description">{t(`Cancel “${cancelTarget.name}”? Queued runs will be cancelled. Runs already claimed or running stay active until the worker reports their final status. Completed results are kept.`, `Hủy “${cancelTarget.name}”? Các lượt trong hàng chờ sẽ bị hủy. Các lượt đã được nhận hoặc đang chạy giữ trạng thái hiện tại cho đến khi worker báo trạng thái cuối cùng. Kết quả đã hoàn tất được giữ lại.`)}</p>
         {cancelError && <div className="ops-message ops-error" role="alert">{cancelError}</div>}
         <div className="modal-actions">
           <button type="button" className="btn btn-secondary" data-keep-campaign disabled={cancelling} onClick={() => setCancelTarget(null)}>{t("Keep campaign", "Giữ campaign")}</button>

@@ -91,19 +91,34 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
   await expect(resultPanel(page)).toContainText(thirdHighwayRun.id);
 });
 
-test('clearing a saved seed sends null and uses each scenario seed after reload', async ({ workspace: page, backend }) => {
-  backend.campaigns.get(ids.campaign)!.baseSeed = 42;
+test('saving a seed, omitting it, and explicitly clearing it persist across campaign edits', async ({ workspace: page, backend }) => {
   await openSection(page, 'Campaigns');
   const edit = campaignRow(page).getByRole('button', { name: 'Edit', exact: true });
   const form = page.getByRole('form', { name: 'Campaign builder' });
   const seed = form.getByLabel('Seed (optional)', { exact: true });
+  const save = async () => {
+    const request = page.waitForRequest(value => value.method() === 'PATCH' && new URL(value.url()).pathname === campaignPath);
+    await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
+    const input = (await request).postDataJSON();
+    await expect(form).toHaveCount(0);
+    return input;
+  };
+
+  await edit.click();
+  await seed.fill('42');
+  expect(await save()).toMatchObject({ baseSeed: 42 });
+  expect(backend.campaigns.get(ids.campaign)?.baseSeed).toBe(42);
+
+  await edit.click();
+  await expect(seed).toHaveValue('42');
+  await form.getByLabel('Description', { exact: true }).fill('Keep the saved seed');
+  expect(await save()).not.toHaveProperty('baseSeed');
+  expect(backend.campaigns.get(ids.campaign)?.baseSeed).toBe(42);
+
   await edit.click();
   await expect(seed).toHaveValue('42');
   await seed.clear();
-  const request = page.waitForRequest(value => value.method() === 'PATCH' && new URL(value.url()).pathname === campaignPath);
-  await form.getByRole('button', { name: 'Save campaign', exact: true }).click();
-  expect((await request).postDataJSON()).toMatchObject({ baseSeed: null });
-  await expect(form).toHaveCount(0);
+  expect(await save()).toMatchObject({ baseSeed: null });
   expect(backend.campaigns.get(ids.campaign)?.baseSeed).toBeNull();
 
   await page.reload();

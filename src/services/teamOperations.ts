@@ -79,7 +79,7 @@ export function operationsApi(client: TeamApiClient) {
     startCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/start`, { method: "POST" }),
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
     cancelCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/cancel`, { method: "POST" }),
-    rerunRun: (runId: string) => client.request<TeamRun>(`/api/v1/runs/${id(runId)}/rerun`, { method: "POST" }),
+    rerunRun: (campaignId: string, runId: string) => client.request<TeamRun>(`/api/v1/campaigns/${id(campaignId)}/runs/${id(runId)}/rerun`, { method: "POST" }),
     listRuns: (campaignId: string) => client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`),
     availableReady: (query: ReadyVersionQuery = {}) => {
       const params = new URLSearchParams();

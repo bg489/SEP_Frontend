@@ -10,12 +10,13 @@ export const runIds = { rain: uuid(501), highway: uuid(502), completed: uuid(503
 export const rankPath = '/api/v1/prioritization/rank';
 export const failureAnalysisPath = (campaignId: string) => `/api/v1/campaigns/${campaignId}/failure-analysis`;
 export const resultPath = (id: string) => `/api/v1/runs/${id}/result`;
-export const rerunPath = (id: string) => `/api/v1/runs/${id}/rerun`;
+export const rerunPath = (campaignId: string, runId: string) => `/api/v1/campaigns/${campaignId}/runs/${runId}/rerun`;
 export const videoPath = (id: string) => `/api/v1/runs/${id}/video`;
 export const telemetryPath = (id: string) => `/api/v1/runs/${id}/telemetry`;
 export const campaignActionPath = (id: string, action: 'cancel' | 'rerun') => `/api/v1/campaigns/${id}/${action}`;
 export const queuedNotice = /Runs queued in the database/;
 export const unfinishedRerun = 'A run must finish before it can be rerun.';
+export const supersededRerun = 'Only the current attempt can be rerun.';
 const activeStatuses = ['Queued', 'Claimed', 'Running'];
 const canManage = (route: Route) => ['ADMIN', 'TEST_ENGINEER'].includes(route.request().headers()['x-asx-dev-role']);
 
@@ -110,23 +111,25 @@ class OperationsApi {
     };
   }
 
-  private rerun(route: Route, runId: string) {
+  private rerun(route: Route, campaignId: string, runId: string) {
     const reply = (status: number, detail: string, code?: string) => route.fulfill({ status, json: { title: 'Cannot rerun run', detail, status, code } });
     if (!canManage(route)) return reply(403, 'Permission denied.');
-    const previous = [...this.campaigns.keys()].flatMap(campaignId => this.runs(campaignId)).find(run => run.id === runId);
+    const campaign = this.campaigns.get(campaignId);
+    if (!campaign) return reply(404, 'Campaign not found.');
+    const runs = this.runs(campaignId);
+    const previous = runs.find(run => run.id === runId && run.campaignId === campaignId);
     if (!previous) return reply(404, 'Run not found.', 'RUN_NOT_FOUND');
-    const campaign = this.campaigns.get(previous.campaignId)!;
     if (campaign.status === 'Cancelled') return reply(409, 'A cancelled campaign cannot create new attempts.');
-    if (previous.isCurrent === false) return reply(409, 'Only the current attempt can be rerun.');
+    if (previous.isCurrent === false) return reply(409, supersededRerun);
     if (!['Completed', 'Failed', 'TimedOut', 'Error', 'Cancelled'].includes(previous.status)) return reply(409, unfinishedRerun);
 
     const retry = this.nextAttempt(previous);
-    this.runLists.set(previous.campaignId, [
-      ...this.runs(previous.campaignId).map(run => run.id === previous.id ? { ...run, isCurrent: false } : run),
+    this.runLists.set(campaignId, [
+      ...runs.map(run => run.id === previous.id ? { ...run, isCurrent: false } : run),
       retry,
     ]);
     campaign.status = 'Running';
-    return route.fulfill({ json: retry });
+    return route.fulfill({ status: 201, json: retry });
   }
 
   private nextAttempt(previous: TeamRun): TeamRun {
@@ -204,8 +207,8 @@ class OperationsApi {
     if (method === 'GET' && runs) return route.fulfill({ json: this.runs(runs[1]) });
     const campaignAction = path.match(/^\/api\/v1\/campaigns\/([^/]+)\/(cancel|rerun)$/);
     if (method === 'POST' && campaignAction) return this.campaignAction(route, campaignAction[1], campaignAction[2]);
-    const rerun = path.match(/^\/api\/v1\/runs\/([^/]+)\/rerun$/);
-    if (method === 'POST' && rerun) return this.rerun(route, rerun[1]);
+    const rerun = path.match(/^\/api\/v1\/campaigns\/([^/]+)\/runs\/([^/]+)\/rerun$/);
+    if (method === 'POST' && rerun) return this.rerun(route, rerun[1], rerun[2]);
     const result = path.match(/^\/api\/v1\/runs\/([^/]+)\/result$/);
     if (method === 'GET' && result) return route.fulfill({ json: this.result(result[1]) });
     const telemetry = path.match(/^\/api\/v1\/runs\/([^/]+)\/telemetry$/);

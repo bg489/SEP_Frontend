@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import {
-  test, expect, ids, runIds, timestamp, telemetryPath, videoPath, campaignActionPath,
+  test, expect, ids, runIds, timestamp, rerunPath, telemetryPath, videoPath, campaignActionPath,
   openQueue, campaignRow, resultPanel,
 } from './operations.fixtures';
 
@@ -21,7 +21,7 @@ function viewLog(page: Page) {
   return resultPanel(page).getByRole('button', { name: 'View telemetry log', exact: true });
 }
 
-test('campaign cancellation keeps completed evidence and cancels only the queued attempts', async ({ workspace: page, backend, operations }) => {
+test('TU08 cancels queued attempts immediately and waits for the worker to stop an in-flight run', async ({ workspace: page, backend, operations }) => {
   operations.queue();
   const [rain, highway] = operations.runs(ids.campaign);
   Object.assign(backend.campaigns.get(ids.campaign)!, { status: 'Running', runCount: 3 });
@@ -32,6 +32,7 @@ test('campaign cancellation keeps completed evidence and cancels only the queued
   ]);
   operations.results.set(runIds.rain, { hasVideo: true });
   operations.recordings.set(runIds.rain, rainLog);
+  await page.clock.install();
   await openQueue(page);
   await expect(resultPanel(page)).toContainText(runIds.rain);
   await viewLog(page).click();
@@ -52,16 +53,54 @@ test('campaign cancellation keeps completed evidence and cancels only the queued
 
   await expect(campaignRow(page)).toContainText('Cancelled');
   await expect(runRow(page, 'Highway braking', 'Cancelled')).toContainText('Not evaluated');
-  await expect(runRow(page, 'Highway braking', 'Running')).toBeVisible();
+  const inFlightRun = runRow(page, 'Highway braking')
+    .filter({ has: page.getByRole('cell', { name: '2', exact: true }) });
+  const waiting = page.getByRole('status').filter({ hasText: 'Waiting for worker confirmation.' });
+  await expect(waiting).toBeVisible();
+  await expect(inFlightRun.getByRole('cell', { name: 'Running', exact: true })).toBeVisible();
+  await expect(inFlightRun).toContainText('Waiting for worker to stop');
   await expect(runRow(page, 'Rain crossing', 'Completed')).toContainText('PASS');
   await expect(resultPanel(page)).toContainText(runIds.rain);
   await expect(resultPanel(page).locator('.ops-verdict.large')).toHaveText('PASS');
   await expect(page.getByLabel('Raw telemetry log')).toHaveText(rainLog.trim());
+
+  await inFlightRun.getByRole('button', { name: 'Inspect', exact: true }).click();
+  await expect(resultPanel(page)).toContainText(inFlightRunId);
+  await expect(resultPanel(page)).toContainText('Waiting for the worker to confirm that this run has stopped.');
+  const stoppedLog = '{"kind":"end","outcome":"CANCELLED"}';
+  operations.recordings.set(inFlightRunId, stoppedLog);
+  operations.results.set(inFlightRunId, { outcome: 'CANCELLED', telemetryReceivedAt: timestamp });
+  operations.runLists.set(ids.campaign, operations.runs(ids.campaign).map(run =>
+    run.id === inFlightRunId ? { ...run, status: 'Cancelled', finishedAt: timestamp } : run));
+  await page.clock.fastForward(16_000);
+  await expect(inFlightRun.getByRole('cell', { name: 'Cancelled', exact: true })).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+  await expect(resultPanel(page)).toContainText('The worker confirmed this run was stopped.');
+  await viewLog(page).click();
+  await expect(page.getByLabel('Raw telemetry log')).toHaveText(stoppedLog);
+
+  await runRow(page, 'Rain crossing', 'Completed').getByRole('button', { name: 'Inspect', exact: true }).click();
+  await expect(resultPanel(page)).toContainText(runIds.rain);
+  await expect(resultPanel(page).locator('.ops-verdict.large')).toHaveText('PASS');
+  await viewLog(page).click();
+  await expect(page.getByLabel('Raw telemetry log')).toHaveText(rainLog.trim());
   await resultPanel(page).getByRole('button', { name: 'Watch camera video', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'CARLA camera evidence' }).locator('video')).toHaveAttribute('src', /^blob:/);
+  const video = page.getByRole('dialog', { name: 'CARLA camera evidence' });
+  await expect(video.locator('video')).toHaveAttribute('src', /^blob:/);
+  await video.getByRole('button', { name: 'Close video', exact: true }).click();
   expect(operations.matching('GET', videoPath(runIds.rain))).toHaveLength(1);
   expect(operations.matching('POST', path)).toHaveLength(1);
   await expect(campaignRow(page).getByRole('button', { name: 'Rerun…', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Rerun run', exact: true })).toHaveCount(0);
+
+  await campaignRow(page, 'Completed campaign').getByRole('button', { name: 'Completed campaign', exact: true }).click();
+  await expect(resultPanel(page)).toContainText(runIds.completed);
+  const retryPath = rerunPath(ids.completed, runIds.completed);
+  const retried = page.waitForResponse(response =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === retryPath);
+  await runRow(page, 'Rain crossing', 'Completed').getByRole('button', { name: 'Rerun run', exact: true }).click();
+  expect((await retried).status()).toBe(201);
+  await expect(runRow(page, 'Rain crossing', 'Queued')).toContainText('Attempt 2');
 });
 
 test('campaign rerun links new queued attempts to the retained results and artifacts', async ({ workspace: page, operations }) => {

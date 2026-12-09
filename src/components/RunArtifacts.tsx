@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
 import { TeamApiError } from "../services/teamClient";
@@ -20,6 +20,7 @@ export function RunArtifacts({ api, result }: { api: ReturnType<typeof operation
   const [videoLoading, setVideoLoading] = useState(false);
   const [videoUrl, setVideoUrl] = useState("");
   const [videoError, setVideoError] = useState("");
+  const mounted = useRef(false);
   const videoGeneration = useRef(0);
   const videoBlobUrl = useRef("");
   const [log, setLog] = useState<LogPreview | null>(null);
@@ -29,9 +30,13 @@ export function RunArtifacts({ api, result }: { api: ReturnType<typeof operation
   const loadingLog = actions.isPending("telemetry");
   const spinner = <span className="button-spinner" aria-hidden="true" />;
 
-  useEffect(() => () => {
-    videoGeneration.current += 1;
-    if (videoBlobUrl.current) URL.revokeObjectURL(videoBlobUrl.current);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      videoGeneration.current += 1;
+      if (videoBlobUrl.current) URL.revokeObjectURL(videoBlobUrl.current);
+    };
   }, []);
 
   const closeVideo = () => {
@@ -71,10 +76,12 @@ export function RunArtifacts({ api, result }: { api: ReturnType<typeof operation
     setLogUnavailable(false);
     try {
       const blob = await loadTelemetry(runId);
+      if (!mounted.current) return;
       if (!blob.size) { setLogUnavailable(true); return; }
       const text = await blob.slice(0, telemetryPreviewBytes).text();
-      setLog({ text, truncated: blob.size > telemetryPreviewBytes });
+      if (mounted.current) setLog({ text, truncated: blob.size > telemetryPreviewBytes });
     } catch (reason) {
+      if (!mounted.current) return;
       if (reason instanceof TeamApiError && reason.status === 404) setLogUnavailable(true);
       else setLogError(errorText(reason));
     }
@@ -84,7 +91,9 @@ export function RunArtifacts({ api, result }: { api: ReturnType<typeof operation
     try {
       if (kind === "video") await api.downloadVideo(runId);
       else await api.downloadRunResult(runId);
-    } catch (reason) { setDownloadError(errorText(reason)); }
+    } catch (reason) {
+      if (mounted.current) setDownloadError(errorText(reason));
+    }
   });
 
   return <>

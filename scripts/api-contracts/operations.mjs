@@ -46,7 +46,7 @@ await request('patch all campaign fields', () => api.updateCampaign(campaignId, 
 await request('start campaign', () => api.startCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/start`);
 await request('rerun campaign', () => api.rerunCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/rerun`);
 await request('cancel campaign', () => api.cancelCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/cancel`);
-await request('rerun one attempt', () => api.rerunRun(runId), 'POST', `/api/v1/runs/${runId}/rerun`);
+await request('rerun one attempt in its campaign', () => api.rerunRun(campaignId, runId), 'POST', `/api/v1/campaigns/${campaignId}/runs/${runId}/rerun`);
 await request('campaign runs', () => api.listRuns(campaignId), 'GET', `/api/v1/campaigns/${campaignId}/runs`);
 const readyQuery = { q: 'Rain & road', category: 'Cut in', map: 'Town10HD_Opt', scenarioId: versionId, latestOnly: false, page: 2, pageSize: 100 };
 await api.availableReady(readyQuery);
@@ -116,7 +116,7 @@ equal(unavailable.runTelemetry, undefined, 'telemetry is unavailable without the
 const failed = new Error('Contract fixture transport failure');
 const failing = operationsApi({ request: async () => { throw failed; }, download: client.download, media: async () => { throw failed; } });
 await assert.rejects(failing.getRunResult(runId), reason => reason === failed); assertions += 1;
-await assert.rejects(failing.rerunRun(runId), reason => reason === failed); assertions += 1;
+await assert.rejects(failing.rerunRun(campaignId, runId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.cancelCampaign(campaignId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.runTelemetry(runId), reason => reason === failed); assertions += 1;
 equal(expectedEndpoints.size, 17, 'all 17 owned HTTP method/route contracts are exercised');

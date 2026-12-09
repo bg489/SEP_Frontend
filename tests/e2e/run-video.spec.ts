@@ -85,18 +85,23 @@ test('FE-UT-054: preview fetches authenticated MP4 as a Blob, reports codec erro
   await expect.poll(() => page.evaluate(() => (window as VideoWindow).testVideoUrls.revoked)).toContain(blob);
 });
 
-test('FE-UT-054: video API failure stays an error and preview can be retried', async ({ workspace: page, operations }) => {
-  operations.results.set(runIds.completed, { hasVideo: true });
-  await openCompletedResult(page);
-  operations.failNext('GET', videoPath(runIds.completed), 503, 'Video storage is unavailable.');
-  await page.getByRole('button', { name: 'Watch camera video', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'CARLA camera evidence' });
-  await expect(dialog.getByRole('alert')).toContainText('Video storage is unavailable.');
-  await expect(dialog.locator('video')).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Close video', exact: true }).click();
-  await page.getByRole('button', { name: 'Watch camera video', exact: true }).click();
-  await expect(dialog.locator('video')).toHaveAttribute('src', /^blob:/);
-});
+for (const failure of [
+  { status: 404, detail: 'Recording was removed.', message: 'The video file for this run is unavailable.' },
+  { status: 503, detail: 'Video storage is unavailable.', message: 'Video storage is unavailable.' },
+]) {
+  test(`FE-UT-054: video preview explains HTTP ${failure.status} and can be retried`, async ({ workspace: page, operations }) => {
+    operations.results.set(runIds.completed, { hasVideo: true });
+    await openCompletedResult(page);
+    operations.failNext('GET', videoPath(runIds.completed), failure.status, failure.detail);
+    await page.getByRole('button', { name: 'Watch camera video', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'CARLA camera evidence' });
+    await expect(dialog.getByRole('alert')).toContainText(failure.message);
+    await expect(dialog.locator('video')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Close video', exact: true }).click();
+    await page.getByRole('button', { name: 'Watch camera video', exact: true }).click();
+    await expect(dialog.locator('video')).toHaveAttribute('src', /^blob:/);
+  });
+}
 
 test('FE-UT-054: download failure produces no file; retry downloads the original MP4 bytes', async ({ workspace: page, operations }) => {
   operations.results.set(runIds.completed, { hasVideo: true });

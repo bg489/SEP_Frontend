@@ -85,8 +85,8 @@ Ba tuyến sau được đối chiếu trực tiếp với mã nguồn backend v
 
 | Method | Route | Màn hình / luồng |
 | --- | --- | --- |
-| POST | `/api/v1/campaigns/{id}/cancel` | Execution → hủy campaign và dừng nhận lượt mới. API trả cấu hình và trạng thái campaign sau khi hủy. |
-| POST | `/api/v1/runs/{id}/rerun` | Execution → tạo attempt mới cho lượt hiện tại đã kết thúc. API giữ phiên bản scenario, lần lặp, seed và bằng chứng của attempt trước. |
+| POST | `/api/v1/campaigns/{id}/cancel` | Execution → hủy các lượt đang chờ và yêu cầu worker dừng các lượt đang hoạt động. Các lượt đó giữ trạng thái đến khi worker báo kết quả cuối. |
+| POST | `/api/v1/campaigns/{campaignId}/runs/{runId}/rerun` | Execution → trả `201 Created` cho lần thử mới của lượt hiện tại đã kết thúc. Lần thử mới giữ phiên bản scenario, lần lặp và seed. Bằng chứng của lần cũ vẫn xem được. |
 | GET | `/api/v1/runs/{id}/telemetry` | Execution → đọc telemetry NDJSON có xác thực. API trả 404 khi chưa có file. |
 
 ## Phạm vi quyền và trạng thái

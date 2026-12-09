@@ -151,7 +151,7 @@ UI → Redux Saga → teamClient → .NET API → Supabase PostgreSQL
 
 Scenario phải được lưu, kiểm tra và xuất bản READY trước khi chọn vào campaign. Start tạo hàng đợi để worker nhận lượt, chạy mô phỏng và tải telemetry lên. Chạy lại cả campaign hoặc một lượt đủ điều kiện sẽ tạo lần thử mới có liên kết với lượt trước, giúp người dùng tiếp tục xem kết quả và bằng chứng đã lưu.
 
-Test Engineer và Admin có thể chọn **Hủy campaign** rồi xác nhận. Backend hủy các lượt đang chờ. Lượt đã nhận hoặc đang chạy vẫn có thể hoàn tất và giữ bằng chứng. Khi backend xác nhận đã hủy, giao diện bỏ nút Start và Rerun của campaign đó.
+Test Engineer và Admin có thể chọn **Hủy campaign** rồi xác nhận. Backend hủy ngay các lượt đang chờ và yêu cầu worker dừng các lượt đã nhận hoặc đang chạy. Giao diện theo dõi các lượt này đến khi worker báo trạng thái cuối cùng. Kết quả và bằng chứng đã ghi vẫn xem được.
 
 Backend nhóm dùng canonical JSON/YAML và Python API worker. Nó không dùng endpoint OpenSCENARIO/ScenarioRunner của backend cũ. Không diễn giải các ghi chú tự do thành route/event có thể thực thi.
 

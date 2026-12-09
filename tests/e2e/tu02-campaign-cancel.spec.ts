@@ -5,7 +5,7 @@ test.use({ devRole: 'TEST_ENGINEER' });
 const cancelPath = `/api/v1/campaigns/${ids.campaign}/cancel`;
 const cancelButton = 'Cancel campaign';
 const confirmation = 'Confirm cancellation';
-const success = 'Campaign cancelled. Runs already claimed or running continue.';
+const success = 'Campaign cancelled. Completed evidence is kept.';
 
 for (const role of ['TEST_ENGINEER', 'ADMIN', 'SCENARIO_ENGINEER', 'TEST_REVIEWER'] as const) {
   const canCancel = role === 'TEST_ENGINEER' || role === 'ADMIN';
@@ -50,7 +50,7 @@ test('TU02 confirms once, waits for the server, and refreshes the queue without 
     const button = row.getByRole('button', { name: cancelButton, exact: true });
     const dialog = page.getByRole('dialog', { name: 'Cancel campaign?' });
     await button.click();
-    await expect(dialog).toContainText('Claimed or running runs continue');
+    await expect(dialog).toContainText('Runs already claimed or running stay active until the worker reports their final status.');
     await expect(dialog.getByRole('button', { name: 'Keep campaign' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Keep campaign' }).click();
     await expect(dialog).toHaveCount(0);
@@ -80,6 +80,7 @@ test('TU02 confirms once, waits for the server, and refreshes the queue without 
     await expect(runRow('Rain crossing')).not.toContainText('Pending');
     await expect(runRow('Highway braking')).toContainText('Running');
     await expect(runRow('Claimed run')).toContainText('Claimed');
+    await expect(runRow('Claimed run')).toContainText('Waiting for worker to stop');
     await expect(runRow('Completed run')).toContainText('PASS');
     await expect(resultPanel(page)).toContainText('This run was cancelled before execution.');
     expect(posts).toEqual(['POST']);
