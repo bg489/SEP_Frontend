@@ -59,8 +59,8 @@ describe("BA07 campaign comparison", () => {
     await user.click(screen.getByText("Cases excluded from comparison (1)"));
     expect(screen.getByText(/One result was ERROR/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Inspect run B run-b" }));
-    expect(inspect).toHaveBeenCalledWith("run-b");
-    expect(screen.queryByRole("button", { name: /^Request rerun/ })).not.toBeInTheDocument();
+    expect(inspect).toHaveBeenCalledWith("run-b", "cfg2");
+    expect(screen.getByRole("button", { name: "Request rerun of B run-b" })).toBeEnabled();
   });
 
   it("queues only the selected run after confirming a reason and keeps the original evidence available", async () => {
