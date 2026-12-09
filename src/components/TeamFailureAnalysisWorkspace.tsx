@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "../localeContext";
 import type { UserRole } from "../types";
+import { campaignComparisonApi } from "../services/campaignComparison";
 import type { TeamApiClient } from "../services/teamContracts";
-import type { TeamCampaign } from "../services/teamOperations";
+import { operationsApi, type TeamCampaign } from "../services/teamOperations";
 import { failureActionAllowed, failureAnalysisApi, type FailureAnalysis, type FailureAnalysisAction, type FailureEffectiveness, type FailureReviewDecision, type FaultGroup, type OrderEffectiveness } from "../services/teamFailureAnalysis";
 import { Icon } from "./Icon";
 import { TeamCampaignComparison } from "./TeamCampaignComparison";
 import { TeamFaultReview } from "./TeamFaultReview";
 import { TeamFailureEvidence, type FailureEvidenceTarget } from "./TeamFailureEvidence";
 import { TeamFailureReport } from "./TeamFailureReport";
+import { TeamRerunRequestDialog, type RerunTarget } from "./TeamRerunRequestDialog";
 import "./TeamFailureAnalysisWorkspace.css";
 
 type View = "analysis" | "review" | "effectiveness";
@@ -28,6 +30,8 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const api = useMemo(() => failureAnalysisApi(client), [client]);
+  const { requestRerun } = useMemo(() => campaignComparisonApi(client), [client]);
+  const { getCampaign } = useMemo(() => operationsApi(client), [client]);
   const [view, setView] = useState<View>(initialView);
   const [comparing, setComparing] = useState(false);
   const [campaigns, setCampaigns] = useState<TeamCampaign[]>([]);
@@ -43,7 +47,9 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
-  const [confirmation, setConfirmation] = useState<"group" | "return-to-flow3" | null>(null);
+  const [confirmGrouping, setConfirmGrouping] = useState(false);
+  const [rerunTarget, setRerunTarget] = useState<RerunTarget | null>(null);
+  const [requestedRuns, setRequestedRuns] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState(false);
   const [evidenceTarget, setEvidenceTarget] = useState<FailureEvidenceTarget | null>(null);
   const mounted = useRef(true);
@@ -78,11 +84,12 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   useEffect(() => {
     const generation = ++scope.current;
     let active = true;
-    setLoadedScope(""); setAnalysis(null); setEvaluation(null); setNote(""); setError(""); setNotice(""); setConfirmation(null); setAccepted(false); setEvidenceTarget(null);
+    setLoadedScope(""); setAnalysis(null); setEvaluation(null); setNote(""); setError(""); setNotice(""); setConfirmGrouping(false); setAccepted(false); setEvidenceTarget(null); setRerunTarget(null);
     if (!campaignId) { setAnalysisLoading(false); return; }
     setAnalysisLoading(true);
     void api.get(campaignId).then(data => {
       if (!active || generation !== scope.current) return;
+      if (data.campaignId !== campaignId) throw new Error("The backend returned a different campaign analysis.");
       setAnalysis(data); setEvaluation(data.effectiveness); setNote(data.reviewNote ?? ""); setLoadedScope(`${role}:${campaignId}`);
     }).catch(reason => {
       if (!active || generation !== scope.current) return;
@@ -92,7 +99,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
       .finally(() => { if (active && generation === scope.current) setAnalysisLoading(false); });
     return () => { active = false; scope.current += 1; };
   }, [api, campaignId, revision, role]);
-  const inspectRun = (runId: string) => setEvidenceTarget({ runId });
+  const inspectRun = (runId: string, oracleConfigId?: string) => setEvidenceTarget({ runId, oracleConfigId });
   const inspectFault = (fault: FaultGroup, runId: string) => setEvidenceTarget({
     runId, check: fault.check, timeS: runId === fault.firstDetectedRunId ? fault.firstT : undefined,
     oracleConfigId: selected?.oracleConfigId,
@@ -122,24 +129,19 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
       setNotice(t("Fault classification saved.", "Đã lưu phân loại lỗi."));
     }, showError);
   };
-  const mutate = (action: Exclude<FailureAnalysisAction, "evaluation">, decision?: FailureReviewDecision) => {
+  const mutate = (action: Exclude<FailureAnalysisAction, "evaluation" | "return-to-flow3">, decision?: FailureReviewDecision) => {
     if (!canReview || !campaignId || loadedScope !== `${role}:${campaignId}` || analysis && analysis.campaignId !== campaignId || !failureActionAllowed(action, analysis?.step)) return;
     const generation = scope.current;
     const target = campaignId;
     return perform(action, async () => {
       const result = action === "review" ? await api.review(target, decision ?? "needs_more", note)
-        : action === "return-to-flow3" ? await api.returnToFlow3(target) : await api[action](target);
+        : await api[action](target);
       if (mounted.current && generation === scope.current) {
-        setAnalysis(result); setEvaluation(result.effectiveness); setNote(result.reviewNote ?? ""); setConfirmation(null); setAccepted(false);
-        if (action === "return-to-flow3") setEvidenceTarget(null);
+        setAnalysis(result); setEvaluation(result.effectiveness); setNote(result.reviewNote ?? ""); setConfirmGrouping(false); setAccepted(false);
         setNotice(result.summary); onNotify?.(result.summary);
         if (result.step === "evaluated") setView("effectiveness");
       }
       await onChanged?.();
-      if (action === "return-to-flow3") {
-        const refreshed = await api.campaigns();
-        if (mounted.current && generation === scope.current) setCampaigns([...refreshed].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
-      }
     });
   };
   const readEvaluation = () => {
@@ -153,7 +155,25 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   const allowed = (action: FailureAnalysisAction) => Boolean(campaignId) && loadedScope === `${role}:${campaignId}`
     && (action === "evaluation" || canReview) && (!analysis || analysis.campaignId === campaignId) && !busy && !analysisLoading && failureActionAllowed(action, analysis?.step);
   const actionButton = (action: "verify" | "similar" | "explainability" | "generate", label: string) => <button className="btn btn-light" disabled={!allowed(action)} onClick={() => void mutate(action)}>{pending === action && spinner}{label}</button>;
-  const returnRuns = [...new Set(analysis?.faults.filter(fault => fault.status === "unexplained").flatMap(fault => fault.runIds) ?? [])];
+  const canRequestRerun = canReview && selected && loadedScope === `${role}:${campaignId}`
+    && ["unexplained", "awaiting_flow3"].includes(analysis?.step ?? "") && !/^cancell?ed$/i.test(selected.status);
+  const rerunQueued = (target: RerunTarget, newRunId: string) => {
+    const generation = scope.current;
+    const message = `${t("Rerun queued", "Đã đưa yêu cầu chạy lại vào hàng đợi")} · ${newRunId}`;
+    setRequestedRuns(current => ({ ...current, [target.runId]: newRunId }));
+    setRerunTarget(null);
+    void perform("rerun-refresh", async () => {
+      const [updated, refreshed] = await Promise.all([api.get(target.campaignId), getCampaign(target.campaignId)]);
+      if (!mounted.current || generation !== scope.current) return;
+      if (updated.campaignId !== target.campaignId || refreshed.id !== target.campaignId)
+        throw new Error(t("The backend returned a different campaign.", "Backend trả về campaign khác."));
+      setAnalysis(updated);
+      setEvaluation(updated.effectiveness);
+      setCampaigns(current => current.map(campaign => campaign.id === refreshed.id ? refreshed : campaign));
+    }, detail => setError(`${t("Could not refresh the analysis.", "Chưa tải lại được phân tích.")} ${detail}`));
+    setNotice(message);
+    onNotify?.(message);
+  };
   const orders = evaluation ? [evaluation.proposed, evaluation.reverseBaseline, evaluation.randomBaseline] : [];
   const orderLabel = (order: OrderEffectiveness) => order === evaluation?.proposed ? t("Campaign order", "Thứ tự campaign")
     : order === evaluation?.reverseBaseline ? t("Reverse baseline", "Đối chứng đảo ngược") : t("Random baseline", "Đối chứng ngẫu nhiên");
@@ -176,9 +196,8 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
     {analysisLoading && <div className="fa-loading" role="status">{spinner}{t("Loading persisted failure analysis…", "Đang tải phân tích lỗi đã lưu…")}</div>}
     {campaignId && !analysisLoading && <>
       <section className="card fa-panel"><div className="fa-heading"><div><h3>{t("Analysis workflow", "Luồng phân tích")}</h3><p>{analysis ? analysis.summary : t("This campaign has no analysis yet. Group faults after every execution has finished.", "Campaign chưa có phân tích. Bắt đầu gom lỗi khi mọi lượt thực thi đã kết thúc.")}</p></div><span className={`fa-status ${analysis?.step === "evaluated" ? "good" : ""}`}>{analysis ? stepLabels[analysis.step] ?? analysis.step : t("Not started", "Chưa bắt đầu")}</span></div><div className="fa-actions">
-        <button className="btn btn-primary" disabled={!allowed("group")} onClick={() => { if (analysis) { setConfirmation("group"); setAccepted(false); } else void mutate("group"); }}>{pending === "group" && spinner}{analysis ? t("Regroup faults", "Gom lỗi lại") : t("Group faults", "Gom lỗi")}</button>
+        <button className="btn btn-primary" disabled={!allowed("group")} onClick={() => { if (analysis) { setConfirmGrouping(true); setAccepted(false); } else void mutate("group"); }}>{pending === "group" && spinner}{analysis ? t("Regroup faults", "Gom lỗi lại") : t("Group faults", "Gom lỗi")}</button>
         {actionButton("verify", t("Verify classifications", "Kiểm chứng phân loại"))}{actionButton("similar", t("Find similar failures", "Tìm lỗi tương tự"))}{actionButton("explainability", t("Check explanations", "Kiểm tra khả năng giải thích"))}{actionButton("generate", t("Generate failure report", "Tạo báo cáo lỗi"))}
-        {analysis?.step === "unexplained" && <button className="btn btn-danger" disabled={!allowed("return-to-flow3")} onClick={() => { setConfirmation("return-to-flow3"); setAccepted(false); }}>{pending === "return-to-flow3" && spinner}{t("Return unexplained runs to execution", "Đưa lượt thiếu bằng chứng về thực thi")}</button>}
       </div><p className="fa-help">{t("Actions unlock in the order required by the backend. ERROR runs are excluded from the judged suite; warning checks remain separate from failing checks. Returning runs to execution requires an external CARLA worker.", "Các thao tác mở theo thứ tự backend yêu cầu. Lượt ERROR được loại khỏi tập đã chấm; cảnh báo được tách riêng khỏi lỗi FAIL. Những lượt đưa về thực thi cần worker CARLA bên ngoài.")}</p>
       {analysis && <><dl className="fa-identifiers"><div><dt>{t("Analysis ID", "ID phân tích")}</dt><dd>{analysis.analysisId}</dd></div><div><dt>{t("Backend step", "Bước backend")}</dt><dd>{analysis.step}</dd></div></dl><div className="fa-stats">{[[t("Judged runs", "Lượt đã chấm"), analysis.runsJudged], ["PASS", analysis.passCount], ["FAIL", analysis.failCount], [t("ERROR excluded", "ERROR đã loại"), analysis.errorExcluded], [t("Without evaluation", "Chưa có đánh giá"), analysis.pendingCount], [t("Fault groups", "Nhóm lỗi"), analysis.faults.length]].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{value}</strong></div>)}</div></>}
       </section>
@@ -202,11 +221,19 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
                 {fault.explanation ? <p className="fa-explanation">{fault.explanation}</p>
                   : <p className="fa-help">{t("No explanation has been established at this stage.", "Chưa có giải thích ở bước hiện tại.")}</p>}
                 <p className="fa-help">{t("Root scenario ID", "ID scenario gốc")}: <code>{fault.rootScenarioId}</code></p>
-                <div className="fa-run-links">{fault.runIds.map(runId => <button key={runId} className="fa-run-link" onClick={() => inspectFault(fault, runId)}>
-                  {runId === fault.firstDetectedRunId ? t("First detection", "Phát hiện đầu")
-                    : fault.similarRunIds.includes(runId) ? t("Similar run", "Lượt tương tự") : t("Linked run", "Lượt liên kết")}
-                  {" "}<code>{runId}</code><Icon name="eye" size={13}/>
-                </button>)}</div>
+                <div className="fa-run-links">{fault.runIds.map(runId => <div key={runId} className="fa-run-entry">
+                  <button type="button" className="fa-run-link" onClick={() => inspectFault(fault, runId)}>
+                    {runId === fault.firstDetectedRunId ? t("First detection", "Phát hiện đầu")
+                      : fault.similarRunIds?.includes(runId) ? t("Similar run", "Lượt tương tự") : t("Linked run", "Lượt liên kết")}
+                    {" "}<code>{runId}</code><Icon name="eye" size={13}/>
+                  </button>
+                  {requestedRuns[runId] && <p className="fa-help">{t("New attempt", "Lần thử mới")} <code>{requestedRuns[runId]}</code></p>}
+                  {canRequestRerun && fault.status === "unexplained" && !requestedRuns[runId] && <button type="button"
+                    className="btn btn-light" aria-label={`${t("Request rerun of", "Yêu cầu chạy lại")} ${runId}`} disabled={busy}
+                    onClick={() => setRerunTarget({ campaignId, campaignCode: selected.code, runId, scenario: fault.rootScenarioName })}>
+                    {t("Request rerun", "Yêu cầu chạy lại")}
+                  </button>}
+                </div>)}</div>
                 {fault.needsAdditionalVerification && <p className="fa-help fa-attention">{t("The backend requires additional verification for this group. Inspect the run evidence before requesting re-execution.", "Backend yêu cầu kiểm chứng thêm nhóm này. Xem bằng chứng lượt chạy trước khi yêu cầu thực thi lại.")}</p>}
                 <TeamFaultReview api={api} campaignId={campaignId} fault={fault} canReview={canReview && loadedScope === `${role}:${campaignId}`}
                   busy={busy} onClassify={classifyFault} onInspectRun={inspectRun}/>
@@ -243,8 +270,24 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
         <section className="card fa-panel"><details><summary>{t("Full persisted analysis JSON", "JSON đầy đủ của phân tích đã lưu")}</summary><pre className="fa-json">{pretty(analysis)}</pre></details></section>
       </>}
     </>}
-    {confirmation && <div className="modal-backdrop"><section className="modal fa-confirm" role="dialog" aria-modal="true" aria-labelledby="fa-confirm-title"><div className="fa-heading"><h3 id="fa-confirm-title">{confirmation === "group" ? t("Replace this analysis?", "Thay phiên phân tích này?") : t("Send these runs back to execution?", "Đưa các lượt này về thực thi?")}</h3><button className="icon-button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setConfirmation(null)}><Icon name="close"/></button></div><p>{confirmation === "group" ? t("Grouping again replaces the existing analysis session, generated report, review note and effectiveness for this campaign. The execution results remain available.", "Gom lỗi lại thay phiên phân tích, báo cáo đã tạo, ghi chú xem xét và đánh giá hiệu quả của campaign này. Kết quả thực thi vẫn còn.") : t("The backend creates linked new runs in the execution queue. Existing run IDs, telemetry, evaluations and video are retained. A CARLA worker must execute the new attempts.", "Backend tạo các run mới có liên kết với lần trước và đưa vào hàng chờ. Run ID cũ, telemetry, đánh giá và video được giữ nguyên. Worker CARLA sẽ thực thi các lần chạy mới.")}</p>{confirmation === "return-to-flow3" && <div className="fa-confirm-runs">{returnRuns.map(id => <code key={id}>{id}</code>)}</div>}<label className="fa-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy}/>{t("I understand and want to continue for this campaign.", "Tôi hiểu và muốn tiếp tục với campaign này.")}</label><div className="fa-actions"><button className="btn btn-light" disabled={busy} onClick={() => setConfirmation(null)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={!accepted || busy} onClick={() => void mutate(confirmation)}>{busy && spinner}{t("Confirm", "Xác nhận")}</button></div></section></div>}
+    {confirmGrouping && <div className="modal-backdrop">
+      <section className="modal fa-confirm" role="dialog" aria-modal="true" aria-labelledby="fa-confirm-title">
+        <div className="fa-heading">
+          <h3 id="fa-confirm-title">{t("Replace this analysis?", "Thay phiên phân tích này?")}</h3>
+          <button className="icon-button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setConfirmGrouping(false)}><Icon name="close"/></button>
+        </div>
+        <p>{t("Grouping again replaces the existing analysis session, generated report, review note and effectiveness for this campaign. The execution results remain available.", "Gom lỗi lại thay phiên phân tích, báo cáo đã tạo, ghi chú xem xét và đánh giá hiệu quả của campaign này. Kết quả thực thi vẫn còn.")}</p>
+        <label className="fa-check"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy}/>
+          {t("I understand and want to continue for this campaign.", "Tôi hiểu và muốn tiếp tục với campaign này.")}</label>
+        <div className="fa-actions">
+          <button className="btn btn-light" disabled={busy} onClick={() => setConfirmGrouping(false)}>{t("Cancel", "Hủy")}</button>
+          <button className="btn btn-primary" disabled={!accepted || busy} onClick={() => void mutate("group")}>{busy && spinner}{t("Confirm", "Xác nhận")}</button>
+        </div>
+      </section>
+    </div>}
     </>}
+    {rerunTarget && <TeamRerunRequestDialog requestRerun={requestRerun} target={rerunTarget} t={t}
+      onClose={() => setRerunTarget(null)} onSuccess={newRunId => rerunQueued(rerunTarget, newRunId)}/>}
     {evidenceTarget && <TeamFailureEvidence key={JSON.stringify(evidenceTarget)} api={api} target={evidenceTarget} onClose={() => setEvidenceTarget(null)} />}
   </div>;
 }

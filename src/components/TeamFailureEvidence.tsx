@@ -104,8 +104,9 @@ export function TeamFailureEvidence({ api, target, onClose }: { api: Api; target
     void api.runResult(runId).then(data => {
       if (!current) return;
       if (data.runId !== runId) throw new Error("The backend returned evidence for a different run.");
-      setResult(data);
-      if (data.evaluations.some(item => item.violations.some(violation => ["speeding", "ttc", "freezing", "route_incomplete"].includes(violation.check)))) {
+      const evaluations = data.evaluations ?? [];
+      setResult({ ...data, evaluations });
+      if (evaluations.some(item => item.violations.some(violation => ["speeding", "ttc", "freezing", "route_incomplete"].includes(violation.check)))) {
         void api.oracleConfigs().then(values => { if (current && Array.isArray(values)) setConfigs(values); }).catch(() => {});
       }
     }).catch(cause => { if (current) setResultError(errorText(cause)); });
@@ -185,6 +186,7 @@ export function TeamFailureEvidence({ api, target, onClose }: { api: Api; target
           </>}
         </div>
         {!result.hasVideo && <p className="fa-help">{t("No video is stored for this run.", "Lượt này chưa có video được lưu.")}</p>}
+        {!result.telemetryReceivedAt && <p className="fa-help">{t("No telemetry is stored for this run.", "Lượt này chưa có telemetry được lưu.")}</p>}
         {videoUrl && <>
           <video ref={video} className="fa-video" src={videoUrl} controls preload="metadata" onLoadedMetadata={event => seekVideo(event.currentTarget)}
             onError={() => setMediaError(t("The browser cannot play this recording.", "Trình duyệt không phát được tệp video này."))} />
@@ -195,19 +197,20 @@ export function TeamFailureEvidence({ api, target, onClose }: { api: Api; target
         {moment !== null && <section className="fa-report-section">
           <h4>{t("Events near the fault", "Sự kiện gần mốc lỗi")}</h4>
           {eventStatus === "loading" ? <p role="status">{t("Loading nearby events…", "Đang tải sự kiện gần mốc lỗi…")}</p>
-            : recording?.events.length ? <ul className="fa-evidence-events">{recording.events.map((event, index) => {
+            : recording?.events?.length ? <ul className="fa-evidence-events">{recording.events.map((event, index) => {
               const actor = [event.actor_ref ?? event.other_actor?.id ?? event.actor_id, event.other_actor?.type]
                 .filter(value => value != null).join(" · ");
               return <li key={index}><strong>{format(event.t, "s")}</strong> · {event.type}
                 {event.action && ` · ${event.action}`}{event.event_id && ` · ${event.event_id}`}{actor && ` · Actor ${actor}`}</li>;
-            })}</ul> : <p className="fa-help">{eventStatus === "missing" || !result.telemetryReceivedAt || recording?.missing.length
+            })}</ul> : <p className="fa-help">{eventStatus === "missing" || !result.telemetryReceivedAt || recording?.missing?.length
               ? t("Nearby event data is unavailable.", "Chưa có dữ liệu sự kiện gần mốc lỗi.")
               : t("No events were recorded in this time window.", "Không có sự kiện trong khoảng thời gian này.")}</p>}
           {recording?.eventsTruncated && <p className="fa-help">{t("More events are present in the original recording.", "Tệp ghi gốc còn có thêm sự kiện.")}</p>}
         </section>}
         {!result.evaluations.length && <p className="fa-help">{t("No Oracle evaluation is stored for this run.", "Lượt này chưa có đánh giá Oracle.")}</p>}
         {result.evaluations.map(item => <article className="fa-report-section" key={item.id}>
-          <h4>Oracle v{item.oracleVersion} · {item.verdict}</h4>
+          <h4>Oracle v{item.oracleVersion} · {item.verdict}{target.oracleConfigId === item.oracleConfigId
+            && <> · {t("Campaign configuration", "Cấu hình của campaign")}</>}</h4>
           {item.errorReason && <p className="fa-message error">{item.errorReason}</p>}
           {item.violations.map(violation => {
             const facts = violationFacts(violation, configs.find(config => config.id === item.oracleConfigId), t, format);

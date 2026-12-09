@@ -25,7 +25,6 @@
 .fa-campaign-comparison .fa-table-wrap { margin-bottom: 20px; }
 .fa-campaign-comparison th > span { display: block; margin-top: 6px; font-weight: normal; }
 .fa-compare-run { display: grid; gap: 8px; justify-items: start; min-width: 110px; }
-.fa-compare-rerun code { overflow-wrap: anywhere; }
 @media (max-width: 760px) {
   .fa-compare-form { grid-template-columns: minmax(0, 1fr); }
 }
