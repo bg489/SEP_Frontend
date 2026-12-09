@@ -46,4 +46,3 @@ test("BA10 shows persisted dashboard metrics and recovers from a failed refresh"
   await expect(verdicts).toContainText("75%");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
-
