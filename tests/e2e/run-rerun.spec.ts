@@ -91,6 +91,42 @@ test('TU06 reruns only the selected run B and links its new attempt to retained 
   await expect(result.getByLabel('Raw telemetry log')).toHaveCount(0);
 });
 
+test('TU06 accepts a linked Claimed attempt when a worker takes run B immediately', async ({ workspace: page, operations }) => {
+  operations.queue();
+  const [rain, highway] = operations.runs(ids.campaign);
+  const source = { ...highway, status: 'Completed', verdict: 'FAIL', finishedAt: timestamp };
+  operations.runLists.set(ids.campaign, [{ ...rain, status: 'Completed', verdict: 'PASS', finishedAt: timestamp }, source]);
+  operations.results.set(source.id, { hasVideo: true });
+  operations.rerunStatus = 'Claimed';
+
+  await openQueue(page);
+  const highwayRows = page.getByRole('row').filter({ hasText: 'Highway braking' });
+  await highwayRows.getByRole('button', { name: 'Inspect', exact: true }).click();
+  await expect(resultPanel(page)).toContainText(source.id);
+  const runsPath = `/api/v1/campaigns/${ids.campaign}/runs`;
+  const priorReads = operations.matching('GET', runsPath).length;
+  const path = rerunPath(ids.campaign, source.id);
+  const posted = page.waitForResponse(response =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === path);
+  await highwayRows.getByRole('button', { name: 'Rerun run', exact: true }).click();
+  const response = await posted;
+  expect(response.status()).toBe(201);
+  const next = await response.json();
+  expect(next).toMatchObject({ campaignId: ids.campaign, previousRunId: source.id, status: 'Claimed', attempt: 2, isCurrent: true });
+
+  const claimed = highwayRows.filter({ has: page.getByRole('cell', { name: 'Claimed', exact: true }) });
+  await expect(claimed).toContainText('Attempt 2');
+  await expect.poll(() => operations.matching('GET', runsPath).length).toBeGreaterThan(priorReads);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(resultPanel(page)).toContainText(next.id);
+  const previous = highwayRows.filter({ hasText: 'Previous attempt' });
+  await expect(previous).toContainText('FAIL');
+  await resultPanel(page).getByRole('button', { name: 'Previous run', exact: true }).click();
+  await expect(resultPanel(page)).toContainText(source.id);
+  await expect(resultPanel(page).getByRole('button', { name: 'Watch camera video', exact: true })).toBeEnabled();
+  expect(operations.matching('POST', path)).toHaveLength(1);
+});
+
 test('shows that an unfinished run cannot be rerun without sending a mutation', async ({ workspace: page, operations }) => {
   operations.queue();
   await openQueue(page);

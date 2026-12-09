@@ -436,8 +436,9 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       const matchesRun = next?.previousRunId === run.id && next.campaignId === run.campaignId
         && next.scenarioVersionId === run.scenarioVersionId && next.iteration === run.iteration
         && next.sortOrder === run.sortOrder && next.seed === run.seed;
+      // The backend reloads the attempt after committing, so a worker may have already claimed it.
       if (!matchesRun || !next.id || next.id === run.id || next.isCurrent !== true
-        || next.attempt !== (run.attempt ?? 1) + 1 || next.status !== "Queued") {
+        || next.attempt !== (run.attempt ?? 1) + 1 || typeof next.status !== "string" || !next.status.trim()) {
         throw new Error(t("The backend did not return a new attempt linked to this run.", "Backend chưa trả về lần thử mới liên kết với lượt chạy này."));
       }
       // A poll started before the mutation can still return the old current attempt.

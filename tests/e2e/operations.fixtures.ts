@@ -42,6 +42,7 @@ class OperationsApi {
   runLists = new Map<string, TeamRun[]>();
   results = new Map<string, Partial<RunResult>>();
   recordings = new Map<string, string>();
+  rerunStatus: 'Queued' | 'Claimed' = 'Queued';
   failureReports = new Map<string, FailureAnalysis>();
   rankingHistory: Pick<RankResult['metrics'], 'observedRuns' | 'observedApfd' | 'observedApfdc'> = {};
   private holds: Hold[] = [];
@@ -123,7 +124,7 @@ class OperationsApi {
     if (previous.isCurrent === false) return reply(409, supersededRerun);
     if (!['Completed', 'Failed', 'TimedOut', 'Error', 'Cancelled'].includes(previous.status)) return reply(409, unfinishedRerun);
 
-    const retry = this.nextAttempt(previous);
+    const retry = { ...this.nextAttempt(previous), status: this.rerunStatus };
     this.runLists.set(campaignId, [
       ...runs.map(run => run.id === previous.id ? { ...run, isCurrent: false } : run),
       retry,
