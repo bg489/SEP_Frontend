@@ -1,0 +1,250 @@
+<testsuites id="" name="" tests="108" failures="0" skipped="0" errors="0" time="111.231086">
+<testsuite name="administration.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="7" failures="0" skipped="0" time="11.329" errors="0">
+<testcase name="FE-UI-003 SCENARIO_ENGINEER › role navigation exposes administration only to Admin and signs out" classname="administration.spec.ts" time="1.46">
+</testcase>
+<testcase name="FE-UI-003 TEST_ENGINEER › role navigation exposes administration only to Admin and signs out" classname="administration.spec.ts" time="1.634">
+</testcase>
+<testcase name="FE-UI-003 TEST_REVIEWER › role navigation exposes administration only to Admin and signs out" classname="administration.spec.ts" time="0.976">
+</testcase>
+<testcase name="FE-UI-003 ADMIN › role navigation exposes administration only to Admin and signs out" classname="administration.spec.ts" time="0.974">
+</testcase>
+<testcase name="FE-UI-029 persistent account administration › Admin changes a role and blocks an account, then reloads server data" classname="administration.spec.ts" time="1.298">
+</testcase>
+<testcase name="FE-UI-029 persistent account administration › a failed Admin API shows its error without fake accounts" classname="administration.spec.ts" time="0.942">
+</testcase>
+<testcase name="BA06 worker connection tests › an Admin sees the test timeout and run ID without changing the worker heartbeat" classname="administration.spec.ts" time="4.045">
+</testcase>
+</testsuite>
+<testsuite name="ba03-fault-review.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="1" failures="0" skipped="0" time="1.433" errors="0">
+<testcase name="BA03 saves a correction and opens the exact historical run" classname="ba03-fault-review.spec.ts" time="1.433">
+</testcase>
+</testsuite>
+<testsuite name="ba04-oracle-config.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="1" failures="0" skipped="0" time="1.072" errors="0">
+<testcase name="BA04 saves and reads back an independent Oracle rule version" classname="ba04-oracle-config.spec.ts" time="1.072">
+</testcase>
+</testsuite>
+<testsuite name="ba05-failure-report.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="1" failures="0" skipped="0" time="1.081" errors="0">
+<testcase name="BA05 opens the matching evidence and prints the campaign report with missing telemetry" classname="ba05-failure-report.spec.ts" time="1.081">
+</testcase>
+</testsuite>
+<testsuite name="campaign-iterations.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="3" failures="0" skipped="0" time="9.933" errors="0">
+<testcase name="create and rank two READY scenarios, then keep all six queued iterations across reloads" classname="campaign-iterations.spec.ts" time="5.437">
+</testcase>
+<testcase name="clearing a saved seed sends null and uses each scenario seed after reload" classname="campaign-iterations.spec.ts" time="2.569">
+</testcase>
+<testcase name="backend validation displays iteration and seed errors and preserves the form on retry" classname="campaign-iterations.spec.ts" time="1.927">
+</testcase>
+</testsuite>
+<testsuite name="campaign-lifecycle.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="6" failures="0" skipped="0" time="10.895" errors="0">
+<testcase name="campaign cancellation keeps completed evidence and cancels only the queued attempts" classname="campaign-lifecycle.spec.ts" time="2.216">
+</testcase>
+<testcase name="campaign rerun links new queued attempts to the retained results and artifacts" classname="campaign-lifecycle.spec.ts" time="2.084">
+</testcase>
+<testcase name="rerunning a single run preserves its iteration and seed and leaves other runs unchanged" classname="campaign-lifecycle.spec.ts" time="1.707">
+</testcase>
+<testcase name="a late telemetry result cannot replace the current run log" classname="campaign-lifecycle.spec.ts" time="1.69">
+</testcase>
+<testcase name="a late telemetry error cannot replace the current run log" classname="campaign-lifecycle.spec.ts" time="1.703">
+</testcase>
+<testcase name="telemetry missing from storage has a separate availability message" classname="campaign-lifecycle.spec.ts" time="1.495">
+</testcase>
+</testsuite>
+<testsuite name="campaign-queue.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="13" failures="0" skipped="0" time="19.337" errors="0">
+<testcase name="FE-UT-046: campaign API failure is visible and Refresh recovers the library" classname="campaign-queue.spec.ts" time="1.328">
+</testcase>
+<testcase name="FE-UT-046: failed campaign update preserves the edited form and does not announce success" classname="campaign-queue.spec.ts" time="1.965">
+</testcase>
+<testcase name="FE-UT-052: failed rerun keeps its confirmation open and reports no queued-run success" classname="campaign-queue.spec.ts" time="1.264">
+</testcase>
+<testcase name="FE-UT-052: Start stays pending until the backend creates the queued runs" classname="campaign-queue.spec.ts" time="1.492">
+</testcase>
+<testcase name="FE-UT-052: API failure cannot report Start success and the user can retry" classname="campaign-queue.spec.ts" time="1.378">
+</testcase>
+<testcase name="FE-UT-052: network failure cannot report Start success and the user can retry" classname="campaign-queue.spec.ts" time="1.501">
+</testcase>
+<testcase name="FE-UT-053: polling displays backend queue progress and only the returned oracle verdict" classname="campaign-queue.spec.ts" time="1.836">
+</testcase>
+<testcase name="FE-UT-053: a slow result for the previous run cannot overwrite the inspected run" classname="campaign-queue.spec.ts" time="1.367">
+</testcase>
+<testcase name="FE-UT-053: a slow run list from the previous campaign cannot replace the current queue" classname="campaign-queue.spec.ts" time="1.41">
+</testcase>
+<testcase name="FE-UT-053: a result API error clears the previous evidence and polling can recover" classname="campaign-queue.spec.ts" time="1.571">
+</testcase>
+<testcase name="overview reads one preview and campaign snapshot until manually refreshed" classname="campaign-queue.spec.ts" time="1.028">
+</testcase>
+<testcase name="completed runs remain idle and Refresh can load a later recording" classname="campaign-queue.spec.ts" time="1.679">
+</testcase>
+<testcase name="a newly finished run briefly checks for its recording and stops once it arrives" classname="campaign-queue.spec.ts" time="1.518">
+</testcase>
+</testsuite>
+<testsuite name="campaigns.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="10" failures="0" skipped="0" time="21.469" errors="0">
+<testcase name="search campaigns by name or status and show an empty search result" classname="campaigns.spec.ts" time="1.267">
+</testcase>
+<testcase name="build a campaign with ordered READY versions, SUT settings, repetitions and a zero seed" classname="campaigns.spec.ts" time="4.494">
+</testcase>
+<testcase name="edit a legacy draft, reload its saved execution settings and clear the seed" classname="campaigns.spec.ts" time="2.69">
+</testcase>
+<testcase name="TU03: manually reorder a draft and save the new order" classname="campaigns.spec.ts" time="1.602">
+</testcase>
+<testcase name="block invalid repetitions or seed values before submitting the campaign" classname="campaigns.spec.ts" time="2.731">
+</testcase>
+<testcase name="warn if a legacy backend saves the campaign without the requested run settings" classname="campaigns.spec.ts" time="2.053">
+</testcase>
+<testcase name="failed campaign creation keeps the builder values for a retry" classname="campaigns.spec.ts" time="2.059">
+</testcase>
+<testcase name="warn when a PATCH response does not confirm a cleared seed" classname="campaigns.spec.ts" time="1.629">
+</testcase>
+<testcase name="start a campaign and inspect queued runs without an invented verdict" classname="campaigns.spec.ts" time="1.396">
+</testcase>
+<testcase name="rerun requires acknowledgement and closing confirmation sends no request" classname="campaigns.spec.ts" time="1.548">
+</testcase>
+</testsuite>
+<testsuite name="ranking.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="17" failures="0" skipped="0" time="21.825" errors="0">
+<testcase name="FE-UT-047: calculate backend ranking, show estimates and save the returned version order" classname="ranking.spec.ts" time="1.356">
+</testcase>
+<testcase name="FE-UT-048: changing strategy discards the displayed ranking and its save action" classname="ranking.spec.ts" time="1.113">
+</testcase>
+<testcase name="FE-UT-048: changing seed discards the displayed ranking and its save action" classname="ranking.spec.ts" time="1.168">
+</testcase>
+<testcase name="FE-UT-048: changing risk weight discards the displayed ranking and its save action" classname="ranking.spec.ts" time="1.182">
+</testcase>
+<testcase name="FE-UT-048: changing diversity weight discards the displayed ranking and its save action" classname="ranking.spec.ts" time="1.191">
+</testcase>
+<testcase name="FE-UT-048: changing campaign discards the displayed ranking and its save action" classname="ranking.spec.ts" time="1.171">
+</testcase>
+<testcase name="FE-UT-048: changing scenario source discards the displayed ranking and its save action" classname="ranking.spec.ts" time="1.145">
+</testcase>
+<testcase name="FE-UT-048: changing the READY limit invalidates the previous automatic ranking" classname="ranking.spec.ts" time="1.18">
+</testcase>
+<testcase name="FE-UT-048: refreshing changed campaign versions discards its old ranking" classname="ranking.spec.ts" time="1.29">
+</testcase>
+<testcase name="FE-UT-048: changing explicit version IDs invalidates their ranking and duplicate IDs are removed" classname="ranking.spec.ts" time="1.21">
+</testcase>
+<testcase name="FE-UT-048: a late ranking response for old inputs is not displayed or applied" classname="ranking.spec.ts" time="1.323">
+</testcase>
+<testcase name="FE-UT-047: ranking and save API errors remain errors and can be retried" classname="ranking.spec.ts" time="1.644">
+</testcase>
+<testcase name="TU03: completed campaigns can be analyzed by saved version IDs" classname="ranking.spec.ts" time="1.278">
+</testcase>
+<testcase name="TU03: running campaign details only offer read-only analysis" classname="ranking.spec.ts" time="1.497">
+</testcase>
+<testcase name="TU03: HTTP 409 reloads a campaign started while saving its order" classname="ranking.spec.ts" time="1.283">
+</testcase>
+<testcase name="TU03: HTTP 422 reloads a campaign started while saving its order" classname="ranking.spec.ts" time="1.363">
+</testcase>
+<testcase name="FE-UT-047: invalid rank parameters and version UUIDs cannot reach the API" classname="ranking.spec.ts" time="1.431">
+</testcase>
+</testsuite>
+<testsuite name="run-video.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="11" failures="0" skipped="0" time="19.384" errors="0">
+<testcase name="FE-UT-054: display backend oracle violations and download the exact result JSON" classname="run-video.spec.ts" time="2.072">
+</testcase>
+<testcase name="FE-UT-054: absent video disables preview and download without making a video request" classname="run-video.spec.ts" time="1.65">
+</testcase>
+<testcase name="FE-UT-054: preview fetches authenticated MP4 as a Blob, reports codec errors and revokes it on close" classname="run-video.spec.ts" time="1.988">
+</testcase>
+<testcase name="FE-UT-054: video API failure stays an error and preview can be retried" classname="run-video.spec.ts" time="1.889">
+</testcase>
+<testcase name="FE-UT-054: download failure produces no file; retry downloads the original MP4 bytes" classname="run-video.spec.ts" time="1.739">
+</testcase>
+<testcase name="FE-UT-054: changing run closes the player and revokes the previous run video" classname="run-video.spec.ts" time="1.712">
+</testcase>
+<testcase name="FE-UT-054: late video response after changing runs cannot reopen the old player or create a Blob" classname="run-video.spec.ts" time="1.842">
+</testcase>
+<testcase name="FE-UT-054: closing a loading preview prevents its late response from creating an orphan Blob" classname="run-video.spec.ts" time="1.734">
+</testcase>
+<testcase name="FE-UT-054: empty files and invalid MP4 headers are blocked before upload" classname="run-video.spec.ts" time="1.371">
+</testcase>
+<testcase name="FE-UT-054: API upload failure preserves the file and only backend acceptance reports success" classname="run-video.spec.ts" time="1.696">
+</testcase>
+<testcase name="FE-UT-054: network upload failure preserves the file and only backend acceptance reports success" classname="run-video.spec.ts" time="1.691">
+</testcase>
+</testsuite>
+<testsuite name="scenario-campaign-ui.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="13" failures="0" skipped="0" time="51.783" errors="0">
+<testcase name="en 1280px › scenario › keyboard, filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="2.993">
+</testcase>
+<testcase name="en 1280px › campaign › keyboard, selection across filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="5.986">
+</testcase>
+<testcase name="en 390px › scenario › keyboard, filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="2.638">
+</testcase>
+<testcase name="en 390px › campaign › keyboard, selection across filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="5.599">
+</testcase>
+<testcase name="en 320px › scenario › keyboard, filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="2.531">
+</testcase>
+<testcase name="en 320px › campaign › keyboard, selection across filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="5.148">
+</testcase>
+<testcase name="vi 1280px › scenario › keyboard, filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="2.726">
+</testcase>
+<testcase name="vi 1280px › campaign › keyboard, selection across filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="5.891">
+</testcase>
+<testcase name="vi 390px › scenario › keyboard, filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="2.694">
+</testcase>
+<testcase name="vi 390px › campaign › keyboard, selection across filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="5.715">
+</testcase>
+<testcase name="vi 320px › scenario › keyboard, filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="2.67">
+</testcase>
+<testcase name="vi 320px › campaign › keyboard, selection across filters, loading, long API errors and retry" classname="scenario-campaign-ui.spec.ts" time="6.128">
+</testcase>
+<testcase name="long template labels on a small screen › template names and descriptions wrap inside the scenario picker" classname="scenario-campaign-ui.spec.ts" time="1.064">
+</testcase>
+</testsuite>
+<testsuite name="scenario-lifecycle.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="6" failures="0" skipped="0" time="12.164" errors="0">
+<testcase name="FE-UI-014 json import keeps the file on error and opens only an accepted draft" classname="scenario-lifecycle.spec.ts" time="1.844">
+</testcase>
+<testcase name="FE-UI-014 yaml import keeps the file on error and opens only an accepted draft" classname="scenario-lifecycle.spec.ts" time="1.833">
+</testcase>
+<testcase name="FE-UI-014 openscenario import keeps the file on error and opens only an accepted draft" classname="scenario-lifecycle.spec.ts" time="1.945">
+</testcase>
+<testcase name="BA01 shows field-specific 400 and 422 errors with references and preserves the import inputs" classname="scenario-lifecycle.spec.ts" time="2.166">
+</testcase>
+<testcase name="FE-UI-016 version diff, tags and paginated history use the selected scenario" classname="scenario-lifecycle.spec.ts" time="2.188">
+</testcase>
+<testcase name="FE-UI-015 parameter batches reject oversized grids, retain provenance and download exact server JSON" classname="scenario-lifecycle.spec.ts" time="2.188">
+</testcase>
+</testsuite>
+<testsuite name="scenarios.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="8" failures="0" skipped="0" time="15.612" errors="0">
+<testcase name="search and filters reset pagination and show matching scenarios" classname="scenarios.spec.ts" time="2.473">
+</testcase>
+<testcase name="create a scenario from a situation template" classname="scenarios.spec.ts" time="1.855">
+</testcase>
+<testcase name="save and validate a draft with its revision, then publish an immutable READY version" classname="scenarios.spec.ts" time="2.109">
+</testcase>
+<testcase name="invalid JSON cannot be saved or validated and remains in the editor" classname="scenarios.spec.ts" time="1.665">
+</testcase>
+<testcase name="validation errors block publishing and warnings require acknowledgement" classname="scenarios.spec.ts" time="1.928">
+</testcase>
+<testcase name="revision conflict preserves unsaved JSON and shows the backend error" classname="scenarios.spec.ts" time="1.765">
+</testcase>
+<testcase name="archive and restore a scenario from the repository" classname="scenarios.spec.ts" time="2.137">
+</testcase>
+<testcase name="export the saved draft as a JSON download" classname="scenarios.spec.ts" time="1.68">
+</testcase>
+</testsuite>
+<testsuite name="tu01-campaign-oracle.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="1" failures="0" skipped="0" time="2.168" errors="0">
+<testcase name="TU01 preserves the existing Oracle selection when creating and reopening a campaign" classname="tu01-campaign-oracle.spec.ts" time="2.168">
+</testcase>
+</testsuite>
+<testsuite name="tu02-campaign-cancel.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="6" failures="0" skipped="0" time="8.183" errors="0">
+<testcase name="TU02 as TEST_ENGINEER › shows cancellation only for authorised roles and cancellable campaigns" classname="tu02-campaign-cancel.spec.ts" time="1.018">
+</testcase>
+<testcase name="TU02 as ADMIN › shows cancellation only for authorised roles and cancellable campaigns" classname="tu02-campaign-cancel.spec.ts" time="1.088">
+</testcase>
+<testcase name="TU02 as SCENARIO_ENGINEER › shows cancellation only for authorised roles and cancellable campaigns" classname="tu02-campaign-cancel.spec.ts" time="1.149">
+</testcase>
+<testcase name="TU02 as TEST_REVIEWER › shows cancellation only for authorised roles and cancellable campaigns" classname="tu02-campaign-cancel.spec.ts" time="1.124">
+</testcase>
+<testcase name="TU02 confirms once, waits for the server, and refreshes the queue without dropping existing evidence" classname="tu02-campaign-cancel.spec.ts" time="2.25">
+</testcase>
+<testcase name="TU02 leaves the original status on API failure, permits retry, and prevents Start after cancellation" classname="tu02-campaign-cancel.spec.ts" time="1.554">
+</testcase>
+</testsuite>
+<testsuite name="tu04-run-telemetry.spec.ts" timestamp="2026-12-08T12:40:58.769Z" hostname="chromium" tests="4" failures="0" skipped="0" time="7.254" errors="0">
+<testcase name="TU04 previews measured metrics and event times and downloads original bytes without a second request" classname="tu04-run-telemetry.spec.ts" time="1.845">
+</testcase>
+<testcase name="TU04 handles a missing artifact and allows a retry" classname="tu04-run-telemetry.spec.ts" time="1.824">
+</testcase>
+<testcase name="TU04 lets reviewers save a truncated recording without showing a misleading preview" classname="tu04-run-telemetry.spec.ts" time="1.795">
+</testcase>
+<testcase name="TU04 ignores a late recording after switching to a run without an artifact" classname="tu04-run-telemetry.spec.ts" time="1.79">
+</testcase>
+</testsuite>
+</testsuites>
