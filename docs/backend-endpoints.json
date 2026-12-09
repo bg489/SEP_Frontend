@@ -1,7 +1,7 @@
 {
   "auditedDate": "2026-11-03",
   "source": "Running isolated AutoScenarioX.Api Swagger, Review 2 feature branch",
-  "endpointCount": 88,
+  "endpointCount": 90,
   "endpoints": [
     {
       "method": "GET",
@@ -27,6 +27,11 @@
       "method": "PUT",
       "path": "/api/v1/admin/settings",
       "group": "AdminOracle"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/dashboard",
+      "group": "AdminDashboard"
     },
     {
       "method": "GET",
@@ -436,6 +441,11 @@
     {
       "method": "PATCH",
       "path": "/api/v1/workers/{id}",
+      "group": "Workers"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/workers/{id}/check",
       "group": "Workers"
     },
     {

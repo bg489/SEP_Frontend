@@ -245,7 +245,7 @@ const navByRole: Record<
     { id: "oracles", label: "Test oracles", icon: "oracles", group: "SYSTEM" },
     {
       id: "analytics",
-      label: "Analytics settings",
+      label: "Admin dashboard",
       icon: "priority",
       group: "SYSTEM",
     },

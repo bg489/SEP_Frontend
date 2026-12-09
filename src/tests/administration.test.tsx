@@ -15,6 +15,11 @@ const worker: ManagedWorker = {
   carlaVersion: "0.9.16", maps: ["Town01", "Town03"], configuredMaps: ["Town01"],
   lastHeartbeatAt: "2026-11-03T00:00:00Z", lastError: null,
 };
+const emptyDashboard = {
+  from: "2026-11-09T00:00:00Z", asOf: "2026-12-09T00:00:00Z",
+  verdicts: { pass: 0, fail: 0, error: 0, total: 0 },
+  violationsByRule: [], workers: [], recentActivity: [],
+};
 function mount(page: AppPage, request: ReturnType<typeof vi.fn>, role: UserRole = "Administrator") {
   const client = { request, download: vi.fn() } as TeamApiClient;
   return render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}><TeamAdministrationWorkspace client={client} page={page} role={role} /></LocaleContext.Provider>);
@@ -49,7 +54,10 @@ describe("FE-UT-051 persisted administration", () => {
   });
   it("settings save the real policy without claiming evidence has been deleted", async () => {
     const settings = { similarityWarningPercent: 85, similarityBlockPercent: 98, retentionDays: 30, retentionEnabled: false, activeOracleConfigId: null, updatedAt: "2026-11-03T00:00:00Z" };
-    const request = vi.fn(async (_path: string, init?: RequestInit) => init?.method === "PUT" ? JSON.parse(init.body as string) : settings);
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/dashboard")) return emptyDashboard;
+      return init?.method === "PUT" ? JSON.parse(init.body as string) : settings;
+    });
     mount("analytics", request); const field = await screen.findByLabelText("Retention days"); await userEvent.clear(field); await userEvent.type(field, "60");
     await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("System settings saved"));

@@ -234,6 +234,7 @@ const entries: [string, string][] = [
   ["Simulation nodes", "Máy mô phỏng"],
   ["Test oracles", "Bộ quy tắc kiểm thử"],
   ["Analytics settings", "Cài đặt phân tích"],
+  ["Admin dashboard", "Tổng quan quản trị"],
   ["Audit log", "Nhật ký kiểm toán"],
   ["My profile", "Hồ sơ của tôi"],
   ["Run details", "Chi tiết lượt chạy"],

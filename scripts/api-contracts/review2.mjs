@@ -18,6 +18,10 @@ globalThis.fetch = async (path, init = {}) => {
   const method = init.method ?? "GET"; coverage.add(`${method} ${path}`); calls.push({ path, method, body: init.body ? JSON.parse(init.body) : null });
   assert.equal(new Headers(init.headers).has("X-Asx-Dev-Role"), false);
   if (failNext) { failNext = false; return new Response(JSON.stringify({ title: "Fixture Admin protection" }), { status: 409 }); }
+  if (path === "/api/v1/admin/dashboard") {
+    return Response.json({ verdicts: { pass: 2, fail: 1, error: 0, total: 3 }, violationsByRule: [], workers: [], recentActivity: [] });
+  }
+  if (path === `/api/v1/workers/${workerId}/check` && method === "POST") return Response.json({ valid: true });
   if (path === "/api/v1/admin/oracle-configs" && method === "POST") {
     savedOracle = { ...JSON.parse(init.body), id: oracleId, version: 2, isActive: false, createdAt: "2026-12-06T00:00:00Z" };
     return Response.json(savedOracle);
@@ -61,6 +65,8 @@ try {
   await admin.updateWorker(workerId, { enabled: false, capacity: 1 });
   assert.deepEqual(calls.at(-1).body, { enabled: false, capacity: 1 });
   const workerConfig = { enabled: false, capacity: 2, host: "worker.example.invalid", rpcPort: 2300, carlaVersion: "0.9.16", maps: ["Town03"] };
+  assert.deepEqual(await admin.checkWorker(workerId, workerConfig), { valid: true });
+  assert.deepEqual(calls.at(-1).body, workerConfig);
   await admin.updateWorker(workerId, workerConfig);
   assert.deepEqual(calls.at(-1).body, workerConfig);
   await admin.recoverLost();
@@ -72,6 +78,7 @@ try {
   assert.equal(oracle.isActive, false);
   assert.equal((await admin.activateOracle(oracleId)).activeOracleConfigId, oracleId);
   assert.deepEqual(await admin.oracles(), [{ ...oracle, isActive: true }]);
+  assert.equal((await admin.dashboard()).verdicts.total, 3);
   await admin.settings(); await admin.saveSettings({ similarityWarningPercent: 85, similarityBlockPercent: 98, retentionDays: 30, retentionEnabled: false }); await admin.audit();
   const similarity = similarityApi(teamClient); await similarity.compare([workerId, runId], "gower", 0.2); await similarity.get(workerId);
   await operationsApi(teamClient).getRunProgress(runId);

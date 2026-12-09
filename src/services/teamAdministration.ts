@@ -30,7 +30,15 @@ export interface SystemSettings {
   similarityWarningPercent: number; similarityBlockPercent: number; retentionDays: number; retentionEnabled: boolean;
   activeOracleConfigId: string | null; updatedAt: string; retentionNotice?: string;
 }
-export interface AuditEntry { id: number; action: string; entityType: string; entityId: string; actorId: string; createdAt: string; details: unknown }
+export interface AuditEntry { id: number; action: string; entityType: string; entityId: string; actorId: string | null; createdAt: string; details: unknown }
+export interface AdminDashboard {
+  from: string;
+  asOf: string;
+  verdicts: { pass: number; fail: number; error: number; total: number };
+  violationsByRule: { rule: string; count: number }[];
+  workers: Pick<ManagedWorker, "id" | "name" | "health" | "activeRuns" | "capacity" | "availableCapacity" | "lastHeartbeatAt">[];
+  recentActivity: Omit<AuditEntry, "details">[];
+}
 
 export function administrationApi(client: TeamApiClient) {
   const write = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
@@ -52,6 +60,7 @@ export function administrationApi(client: TeamApiClient) {
     oracles: () => client.request<AdminOracle[]>("/api/v1/admin/oracle-configs"),
     createOracle: (body: OracleInput) => client.request<AdminOracle>("/api/v1/admin/oracle-configs", write("POST", body)),
     activateOracle: (oracleId: string) => client.request<SystemSettings>(`/api/v1/admin/oracle-configs/${id(oracleId)}/activate`, { method: "POST" }),
+    dashboard: () => client.request<AdminDashboard>("/api/v1/admin/dashboard"),
     settings: () => client.request<SystemSettings>("/api/v1/admin/settings"),
     saveSettings: (body: SystemSettings) => client.request<SystemSettings>("/api/v1/admin/settings", write("PUT", body)),
     audit: (page = 1) => client.request<AuditEntry[]>(`/api/v1/admin/audit?page=${page}&pageSize=50`),

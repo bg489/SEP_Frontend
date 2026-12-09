@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AppPage, UserRole } from "../types";
 import type { TeamApiClient, TeamPage } from "../services/teamContracts";
-import { administrationApi, managedUserRoles, type ManagedUser, type ManagedWorker, type WorkerRegistration, type AdminOracle, type OracleInput, type SystemSettings, type AuditEntry, type UserProfileInput } from "../services/teamAdministration";
+import { administrationApi, managedUserRoles, type ManagedUser, type ManagedWorker, type WorkerRegistration, type AdminOracle, type OracleInput, type SystemSettings, type AuditEntry, type UserProfileInput, type AdminDashboard } from "../services/teamAdministration";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
 import { Icon } from "./Icon";
 import { TeamAdminAccountForm } from "./TeamAdminAccountForm";
+import { TeamAdminDashboard } from "./TeamAdminDashboard";
 import { TeamWorkerConnectionPanel } from "./TeamWorkerConnectionPanel";
 import { TeamWorkerConfigurationForm } from "./TeamWorkerConfigurationForm";
 import { TeamOracleConfigurations } from "./TeamOracleConfigurations";
@@ -36,6 +37,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
   const [editingWorkerId, setEditingWorkerId] = useState<string | null>(null);
   const [oracles, setOracles] = useState<AdminOracle[]>([]);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [dashboard, setDashboard] = useState<AdminDashboard | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [query, setQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
@@ -50,7 +52,14 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       if (page === "users") { const value = await api.users(query, currentPage); if (active) setUsers(value); }
       if (page === "nodes") { const value = await api.workers(); if (active) setWorkers(value); }
       if (page === "oracles") { const value = await api.oracles(); if (active) setOracles(value); }
-      if (page === "analytics") { const value = await api.settings(); if (active) setSettings(value); }
+      if (page === "analytics") {
+        const [summary, config] = await Promise.allSettled([api.dashboard(), api.settings()]);
+        if (!active) return;
+        setDashboard(summary.status === "fulfilled" ? summary.value : null);
+        if (config.status === "fulfilled") setSettings(config.value);
+        if (summary.status === "rejected") throw summary.reason;
+        if (config.status === "rejected") throw config.reason;
+      }
       if (page === "audit") { const value = await api.audit(currentPage); if (active) setAudit(value); }
     };
     const timer = setTimeout(() => { void load().catch(cause => { if (active) setError(cause instanceof Error ? cause.message : "Unable to load administration data."); }).finally(() => { if (active) setLoading(false); }); }, query ? 200 : 0);
@@ -235,6 +244,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       creating={actions.isPending("oracle")} onCreate={createOracle} onActivate={id => void mutate(id,
         () => api.activateOracle(id), t("Default configuration activated.", "Đã chọn cấu hình mặc định."))} />}
 
+    {page === "analytics" && dashboard && <TeamAdminDashboard summary={dashboard} />}
     {page === "analytics" && settings && <form className="card admin-live-panel" onSubmit={event => { event.preventDefault(); void mutate("settings", () => api.saveSettings(settings), t("System settings saved.", "Đã lưu cài đặt hệ thống.")); }}><h3>{t("Similarity and evidence retention", "Độ tương đồng và thời hạn lưu bằng chứng")}</h3><div className="admin-live-grid"><label>{t("Similarity warning (%)", "Cảnh báo tương đồng (%)")}<input type="number" min={0} max={100} required value={settings.similarityWarningPercent} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, similarityWarningPercent: Number(event.target.value) }))} /></label><label>{t("Similarity upper threshold (%)", "Ngưỡng tương đồng trên (%)")}<input type="number" min={settings.similarityWarningPercent} max={100} required value={settings.similarityBlockPercent} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, similarityBlockPercent: Number(event.target.value) }))} /></label><label>{t("Retention days", "Số ngày lưu bằng chứng")}<input type="number" min={1} max={3650} required value={settings.retentionDays} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, retentionDays: Number(event.target.value) }))} /></label><label className="ops-check"><input type="checkbox" checked={settings.retentionEnabled} disabled={busy} onChange={event => setSettings(value => value && ({ ...value, retentionEnabled: event.target.checked }))} />{t("Enable retention policy", "Bật chính sách lưu trữ")}</label></div><p>{t("The policy is saved. Referenced evidence is protected; saving a policy does not delete run artifacts.", "Chính sách được lưu lại. Bằng chứng đang được tham chiếu được bảo vệ; lưu chính sách không xóa artifact của run.")}</p><button className="btn btn-primary" disabled={busy}>{actions.isPending("settings") && <i className="button-spinner" />}{t("Save settings", "Lưu cài đặt")}</button></form>}
 
     {page === "audit" && <section className="card admin-live-panel"><h3>{t("Database audit history", "Lịch sử thao tác từ database")}</h3><div className="admin-live-scroll"><table><thead><tr><th>{t("Time", "Thời gian")}</th><th>{t("Action", "Thao tác")}</th><th>{t("Entity", "Đối tượng")}</th><th>{t("Details", "Chi tiết")}</th></tr></thead><tbody>{audit.map(entry => <tr key={entry.id}><td>{date(entry.createdAt)}</td><td>{entry.action}<small>{entry.actorId}</small></td><td>{entry.entityType}<small>{entry.entityId}</small></td><td><details><summary>{t("View details", "Xem chi tiết")}</summary><pre className="admin-live-code">{JSON.stringify(entry.details, null, 2)}</pre></details></td></tr>)}</tbody></table></div>{!loading && !audit.length && <p>{t("No audit events on this page.", "Trang này không có sự kiện.")}</p>}<div className="admin-live-toolbar"><button className="btn btn-light" disabled={busy || currentPage <= 1} onClick={() => setCurrentPage(value => value - 1)}>{t("Previous", "Trước")}</button><span>{currentPage}</span><button className="btn btn-light" disabled={busy || audit.length < 50} onClick={() => setCurrentPage(value => value + 1)}>{t("Next", "Sau")}</button></div></section>}
