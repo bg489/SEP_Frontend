@@ -81,13 +81,16 @@ Ngoài kiểm tra contract, giao diện phải có đường truy cập dưới 
 
 ## Các tuyến thực thi bổ sung
 
-Ba tuyến sau được đối chiếu trực tiếp với mã nguồn backend và có kiểm tra trong nhóm Operations của `npm run verify:api`. Snapshot Swagger ngày 28/10/2026 ghi lại 66 tuyến đã kiểm tra vào thời điểm đó.
+Các tuyến sau được đối chiếu trực tiếp với mã nguồn backend và có kiểm tra trong nhóm Operations của `npm run verify:api`. Snapshot Swagger ngày 28/10/2026 ghi lại 66 tuyến đã kiểm tra vào thời điểm đó.
 
 | Method | Route | Màn hình / luồng |
 | --- | --- | --- |
 | POST | `/api/v1/campaigns/{id}/cancel` | Execution → hủy các lượt đang chờ và yêu cầu worker dừng các lượt đang hoạt động. Các lượt đó giữ trạng thái đến khi worker báo kết quả cuối. |
 | POST | `/api/v1/campaigns/{campaignId}/runs/{runId}/rerun` | Execution → trả `201 Created` cho lần thử mới của lượt hiện tại đã kết thúc. Lần thử mới giữ phiên bản scenario, lần lặp và seed. Bằng chứng của lần cũ vẫn xem được. |
 | GET | `/api/v1/runs/{id}/telemetry` | Execution → đọc telemetry NDJSON có xác thực. API trả 404 khi chưa có file. |
+| POST | `/api/v1/runs/{runId}/evaluations` | Execution → Test Engineer và Admin gửi `{ "oracleConfigId": "…" }` để đánh giá lại telemetry đã lưu. API trả `200 OK` kèm kết quả lượt và toàn bộ lịch sử đánh giá. |
+
+Mỗi phiên bản Oracle được dùng tối đa một lần trên cùng lượt. Verdict chính lấy từ phiên bản đã ghim cho campaign, còn các đánh giá được trả theo thời gian mới nhất trước. API trả `409 Conflict` với mã `EVALUATION_ALREADY_EXISTS` nếu phiên bản đã dùng, `TELEMETRY_MISSING` nếu tệp thiếu hoặc hỏng, và `RUN_NOT_EVALUABLE` nếu lượt đã hủy.
 
 ## Phạm vi quyền và trạng thái
 

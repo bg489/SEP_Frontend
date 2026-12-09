@@ -30,7 +30,7 @@ Chạy project `AutoScenarioX.Api` trong repo `huylh14/AutoScenarioX` trên nhá
 | Scenario coverage | API thật `/api/v1/coverage`; phiên bản READY mới nhất hoặc mọi phiên bản READY, ma trận bản đồ/thời tiết/phân loại/event và truy xuất từng version |
 | Campaign | API thật; chọn **scenarioVersionId READY** với search/filter; SUT Behavior Agent hoặc Autopilot |
 | Prioritization | API thật, lưu thứ tự các phiên bản vào campaign trước khi bắt đầu chạy. APFD/APFDc ước lượng từ đặc trưng và chỉ số từ lịch sử Oracle có nhãn riêng. Kết quả đo của campaign nằm trong Campaign reports sau khi duyệt báo cáo |
-| Execution | API thật, tạo hàng đợi, hủy campaign, chạy lại campaign hoặc từng lượt và theo dõi tiến độ. Xem lịch sử lần thử, đánh giá và vi phạm Oracle, tải JSON, đọc telemetry NDJSON và xem hoặc tải video đã được worker tải lên |
+| Execution | API thật, tạo hàng đợi, hủy campaign, chạy lại campaign hoặc từng lượt và theo dõi tiến độ. Xem lịch sử lần thử, đánh giá và vi phạm Oracle. Có thể đánh giá lại bằng phiên bản Oracle khác, tải JSON, đọc telemetry NDJSON và xem hoặc tải video đã được worker tải lên |
 | Backend data | API thật: READY mới nhất/lịch sử, execution package, map chi tiết/spawn, template/catalog/schema, coverage, tài khoản và danh sách bảng database còn thiếu |
 | Failure insights / Review queue / Campaign reports | API thật theo campaign: group → verify → similar → explainability → generate → review; trả các run chưa giải thích được về Flow 3; đọc APFD/APFDc và các đường cong từ kết quả backend |
 | Worker API tools | API thật nâng cao: claim/running/requeue-infra, upload NDJSON và MP4 gốc, đọc kết quả/gói thực thi; không khởi động CARLA |
@@ -47,7 +47,7 @@ npm run verify:api
 npm run build
 ```
 
-`verify:api` dùng transport và tệp giả lập trong bộ nhớ. Các bài kiểm tra bao phủ 88 operation trong snapshot và các tuyến thực thi bổ sung, gồm hủy campaign, chạy lại một lượt và đọc telemetry NDJSON.
+`verify:api` dùng transport và tệp giả lập trong bộ nhớ. Các bài kiểm tra bao phủ 88 operation trong snapshot và các tuyến thực thi bổ sung, gồm hủy campaign, chạy lại một lượt, đọc telemetry NDJSON và đánh giá lại bằng Oracle.
 
 ### Test thao tác trình duyệt cho scenario và campaign
 
@@ -152,6 +152,8 @@ UI → Redux Saga → teamClient → .NET API → Supabase PostgreSQL
 Scenario phải được lưu, kiểm tra và xuất bản READY trước khi chọn vào campaign. Start tạo hàng đợi để worker nhận lượt, chạy mô phỏng và tải telemetry lên. Chạy lại cả campaign hoặc một lượt đủ điều kiện sẽ tạo lần thử mới có liên kết với lượt trước, giúp người dùng tiếp tục xem kết quả và bằng chứng đã lưu.
 
 Test Engineer và Admin có thể chọn **Hủy campaign** rồi xác nhận. Backend hủy ngay các lượt đang chờ và yêu cầu worker dừng các lượt đã nhận hoặc đang chạy. Giao diện theo dõi các lượt này đến khi worker báo trạng thái cuối cùng. Kết quả và bằng chứng đã ghi vẫn xem được.
+
+Trong kết quả của một lượt có telemetry, Test Engineer và Admin có thể chọn một phiên bản Oracle chưa dùng cho lượt đó để đánh giá lại. Backend chấm dữ liệu đã lưu và thêm kết quả vào lịch sử đánh giá. Verdict chính vẫn lấy từ phiên bản Oracle đã ghim cho campaign. Lượt đã hủy hoặc thiếu tệp telemetry sẽ bị backend từ chối.
 
 Backend nhóm dùng canonical JSON/YAML và Python API worker. Nó không dùng endpoint OpenSCENARIO/ScenarioRunner của backend cũ. Không diễn giải các ghi chú tự do thành route/event có thể thực thi.
 

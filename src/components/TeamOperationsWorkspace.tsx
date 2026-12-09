@@ -10,6 +10,7 @@ import { operationsApi, workerDefaults } from "../services/teamOperations";
 import { TeamApiError } from "../services/teamClient";
 import { Icon } from "./Icon";
 import { RunArtifacts } from "./RunArtifacts";
+import { RunOracleEvaluations } from "./RunOracleEvaluations";
 import { RunProgressPanel } from "./RunProgressPanel";
 import { RunTelemetryPanel } from "./RunTelemetryPanel";
 import { RankingHistory } from "./RankingHistory";
@@ -54,6 +55,7 @@ const canStartCampaign = (campaign: TeamCampaign) => campaign.runCount === 0 && 
 const canRerunCampaign = (campaign: TeamCampaign) => campaign.runCount > 0 && hasRunConfiguration(campaign)
   && !["Running", "Cancelled"].includes(campaign.status);
 const cancellable = (campaign: TeamCampaign) => ["Draft", "Queued", "Running"].includes(campaign.status);
+const reevaluationKey = (runId: string) => `reevaluate-${runId}`;
 const campaignExecutionKey = (campaign: TeamCampaign) => `execution-${campaign.id}`;
 const campaignRefreshMs = 30_000;
 const queueRefreshMs = 15_000;
@@ -82,6 +84,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const [runId, setRunId] = useState("");
   const [receivedResult, setResult] = useState<RunResult | null>(null);
   const [resultError, setResultError] = useState<{ runId: string; message: string } | null>(null);
+  const resultWriteVersion = useRef(0);
   const [rerunErrors, setRerunErrors] = useState<Record<string, string>>({});
   const executionVersion = useRef(0);
   const inspectionVersion = useRef(0);
@@ -272,9 +275,11 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     let consecutiveFailures = 0;
     return pollWhileVisible(async isCurrent => {
       if (videoCheckUntil !== undefined && Date.now() >= videoCheckUntil) return false;
+      const version = resultWriteVersion.current;
       try {
         const data = await api.getRunResult(selectedRunId);
         if (!isCurrent()) return false;
+        if (version !== resultWriteVersion.current) return;
         if (data.runId !== selectedRunId || data.campaignId !== campaignId) {
           throw new Error(locale === "vi" ? "Backend trả về kết quả của lượt chạy khác." : "The backend returned a result for a different run.");
         }
@@ -285,7 +290,9 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         videoCheckUntil = Math.min(deadline, Date.parse(data.finishedAt ?? "") + videoArrivalWindowMs);
         return !data.hasVideo && Date.now() < videoCheckUntil;
       } catch (reason) {
-        if (isCurrent()) setResultError({ runId: selectedRunId, message: errorText(reason) });
+        if (!isCurrent()) return false;
+        if (version !== resultWriteVersion.current) return;
+        setResultError({ runId: selectedRunId, message: errorText(reason) });
         consecutiveFailures += 1;
         return consecutiveFailures < 2;
       } finally { if (isCurrent()) setResultLoading(false); }
@@ -465,6 +472,23 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     });
   };
   const chooseCampaign = (id: string) => { setCampaignId(id); setRank(null); };
+  const reevaluateRun = (source: RunResult, oracleConfigId: string) => action.run(reevaluationKey(source.runId), async () => {
+    const inspection = inspectionVersion.current;
+    const evaluated = await api.reevaluateRun(source.runId, oracleConfigId);
+    if (inspection !== inspectionVersion.current) return false;
+    const returnedIds = new Set(evaluated.evaluations.map(evaluation => evaluation.id));
+    if (evaluated.runId !== source.runId || evaluated.campaignId !== source.campaignId
+      || evaluated.scenarioVersionId !== source.scenarioVersionId || evaluated.verdict !== source.verdict
+      || !evaluated.evaluations.some(evaluation => evaluation.oracleConfigId === oracleConfigId)
+      || !source.evaluations.every(evaluation => returnedIds.has(evaluation.id))) {
+      throw new Error(t("The backend did not return the expected reevaluation and run history.",
+        "Backend chưa trả kết quả đánh giá lại và lịch sử của lượt chạy như mong đợi."));
+    }
+    resultWriteVersion.current += 1;
+    setResult(evaluated);
+    setResultError(null);
+    return true;
+  });
   const analyzeSavedVersions = (campaign: TeamCampaign) => {
     setRankVersionIds(campaign.scenarioVersionIds.join("\n"));
     setRankSource("versions");
@@ -693,7 +717,12 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
                   : t("This run was cancelled before execution.", "Lượt này đã bị hủy trước khi thực thi.")
                 : t("No oracle evaluation is available yet. Queued/running runs have no verdict; inspect worker logs if progress stops.", "Chưa có đánh giá Oracle. Run đang đợi/đang chạy chưa có kết luận; hãy xem nhật ký worker nếu tiến độ dừng.")}
           </div>}
-          <div className="ops-evidence-summary"><span>{result.evaluations.length} {t("oracle evaluations", "lần đánh giá Oracle")}</span><span>{result.evaluations.reduce((sum, evaluation) => sum + evaluation.violations.length, 0)} {t("violations across evaluations", "vi phạm qua các lần đánh giá")}</span></div>{result.evaluations.map(evaluation => <article className="ops-evaluation" key={evaluation.id}><div className="ops-panel-heading"><h4>Oracle v{evaluation.oracleVersion}</h4><span className={`ops-verdict ${evaluation.verdict.toLowerCase()}`}>{evaluation.verdict}</span></div><p className="ops-note">{safeDate(evaluation.evaluatedAt, locale)} · {t("Config", "Cấu hình")} {evaluation.oracleConfigId} · {t("Evaluation", "Lần đánh giá")} {evaluation.id} · {evaluation.violations.length} {t("violations", "vi phạm")}</p>{evaluation.errorReason && <p className="ops-run-error">{evaluation.errorReason}</p>}{evaluation.violations.length ? <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Check", "Điều kiện")}</th><th>{t("Severity", "Mức độ")}</th><th>{t("Time", "Thời điểm")}</th><th>{t("Duration", "Thời lượng")}</th><th>{t("Measured evidence", "Bằng chứng đo được")}</th></tr></thead><tbody>{evaluation.violations.map(violation => <tr key={violation.id}><td><b>{violation.check}</b></td><td>{violation.severity}</td><td>{violation.t.toFixed(2)} s</td><td>{violation.durationS === null ? "—" : `${violation.durationS.toFixed(2)} s`}</td><td><pre className="ops-evidence-json">{pretty(violation.details)}</pre></td></tr>)}</tbody></table></div> : <p className="ops-note">{t("No violations were reported by this oracle evaluation.", "Lần đánh giá Oracle này không báo vi phạm.")}</p>}</article>)}<details className="ops-section-space"><summary>{t("Raw result JSON", "JSON kết quả đầy đủ")}</summary><pre className="ops-json">{pretty(result)}</pre></details></>}
+          <RunOracleEvaluations key={json([page, result.runId])} result={result}
+            originalOracleConfigId={selected?.oracleConfigId} loadConfigs={api.listOracleConfigs}
+            canReevaluate={canManage && finishedRun(selectedRun) && selectedRun.status !== "Cancelled"}
+            reevaluating={pending(reevaluationKey(result.runId))} onReevaluate={oracleConfigId => reevaluateRun(result, oracleConfigId)} />
+          <details className="ops-section-space"><summary>{t("Raw result JSON", "JSON kết quả đầy đủ")}</summary><pre className="ops-json">{pretty(result)}</pre></details>
+        </>}
           {resultError?.runId === selectedRun.id && <div className="ops-message ops-error" role="alert">{resultError.message}</div>}
           {(previousRun || newerRun) && <div className="ops-actions ops-section-space">
             {previousRun && <button className="btn btn-secondary" onClick={() => setRunId(previousRun.id)}>{t("Previous run", "Lượt chạy trước")}</button>}
