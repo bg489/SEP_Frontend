@@ -13,6 +13,14 @@ import "./TeamAdministrationWorkspace.css";
 
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
 
+function workerUpdate(input: WorkerRegistration, worker: ManagedWorker) {
+  const { host, rpcPort, carlaVersion, capacity, maps } = input;
+  return {
+    host, rpcPort, carlaVersion, capacity, enabled: worker.enabled,
+    ...(maps.join(",") !== (worker.configuredMaps ?? []).join(",") ? { maps } : {}),
+  };
+}
+
 export function TeamAdministrationWorkspace({ client, page, role }: { client: TeamApiClient; page: AppPage; role: UserRole }) {
   const api = useMemo(() => administrationApi(client), [client]);
   const { locale } = useLocale();
@@ -104,17 +112,24 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       return confirmed;
     });
   };
+  const checkWorker = async (input: WorkerRegistration) => {
+    if (!admin || !editingWorker) return;
+    await actions.run("check-worker-config", async () => {
+      const checked = await api.checkWorker(editingWorker.id, workerUpdate(input, editingWorker));
+      if (checked?.valid !== true) {
+        throw new Error(t("The backend did not confirm the configuration is valid.", "Backend chưa xác nhận cấu hình hợp lệ."));
+      }
+    });
+  };
+
   const saveWorker = async (input: WorkerRegistration) => {
     if (!admin) return;
     await actions.run("worker-config", async () => {
       setError(""); setMessage("");
       const { host, rpcPort, carlaVersion, capacity, maps } = input;
-      const configuredMapsChanged = maps.join(",") !== (editingWorker?.configuredMaps ?? []).join(",");
-      const saved = editingWorker
-        ? await api.updateWorker(editingWorker.id, {
-          host, rpcPort, carlaVersion, capacity, enabled: editingWorker.enabled,
-          ...(configuredMapsChanged ? { maps } : {}),
-        })
+      const updates = editingWorker ? workerUpdate(input, editingWorker) : null;
+      const saved = editingWorker && updates
+        ? await api.updateWorker(editingWorker.id, updates)
         : await api.registerWorker(input);
 
       setWorkers(current => [...current.filter(worker => worker.id !== saved.id), saved]
@@ -122,7 +137,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
 
       const savedFieldsMatch = saved.host === host && saved.rpcPort === rpcPort
         && saved.carlaVersion === carlaVersion && saved.capacity === capacity;
-      const savedMapsMatch = !editingWorker || !configuredMapsChanged
+      const savedMapsMatch = updates?.maps === undefined
         || (saved.configuredMaps ?? []).join(",") === maps.join(",");
       if (!savedFieldsMatch || !savedMapsMatch) {
         throw new Error(editingWorker
@@ -211,7 +226,8 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       </section>
       {admin && <TeamWorkerConnectionPanel workers={workers} api={api} busy={busy} />}
       {admin && <TeamWorkerConfigurationForm key={editingWorker?.id ?? "register-worker"} worker={editingWorker}
-        busy={busy} saving={actions.isPending("worker-config")} onSave={saveWorker} onCancel={() => setEditingWorkerId(null)} />}
+        busy={busy} saving={actions.isPending("worker-config")} checking={actions.isPending("check-worker-config")}
+        onCheck={checkWorker} onSave={saveWorker} onCancel={() => setEditingWorkerId(null)} />}
       <section className="card admin-live-panel"><h3>{t("Run the external CARLA worker", "Chạy worker CARLA bên ngoài")}</h3><p>{t("Start the API, queue a campaign, then run this command from the backend repository. The worker switches between all twelve maps using the execution package. Every simulation uses Low quality.", "Chạy API, đưa campaign vào hàng đợi, rồi chạy lệnh sau trong repo backend. Worker chọn một trong 12 map theo execution package. Mọi mô phỏng đều dùng Low.")}</p><pre className="admin-live-code">{'.\\Start-ASX-Worker.bat --carla-root "C:\\Users\\admin\\Downloads\\CARLA_0.9.16"'}</pre><p>{t("The web page cannot launch processes on another computer. Worker health comes from its actual heartbeat.", "Trang web không tự mở tiến trình trên máy khác. Sức khỏe worker được xác định từ heartbeat thực tế.")}</p></section>
     </>}
 

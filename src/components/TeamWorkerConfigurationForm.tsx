@@ -11,10 +11,12 @@ const supportedMaps = [
 type WorkerField = keyof WorkerRegistration;
 type FieldErrors = Partial<Record<WorkerField, string>>;
 
-export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCancel }: {
+export function TeamWorkerConfigurationForm({ worker, busy, saving, checking, onCheck, onSave, onCancel }: {
   worker?: ManagedWorker;
   busy: boolean;
   saving: boolean;
+  checking: boolean;
+  onCheck: (input: WorkerRegistration) => Promise<void>;
   onSave: (input: WorkerRegistration) => Promise<void>;
   onCancel: () => void;
 }) {
@@ -23,12 +25,15 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCa
   const id = useId();
   const [errors, setErrors] = useState<FieldErrors>({});
   const [failure, setFailure] = useState("");
+  const [validated, setValidated] = useState(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
 
     const form = event.currentTarget;
+    const intent = (event.nativeEvent as SubmitEvent).submitter?.getAttribute("data-action");
+    const onlyCheck = Boolean(worker) && intent === "check";
     const data = new FormData(form);
     const value = (field: WorkerField) => String(data.get(field) ?? "").trim();
     const input: WorkerRegistration = {
@@ -56,6 +61,7 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCa
 
     setErrors(nextErrors);
     setFailure("");
+    setValidated(false);
     const firstError = Object.keys(nextErrors)[0];
     if (firstError) {
       form.querySelector<HTMLInputElement>(`[name="${firstError}"]`)?.focus();
@@ -63,8 +69,13 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCa
     }
 
     try {
-      await onSave(input);
-      if (!worker) form.reset();
+      if (onlyCheck) {
+        await onCheck(input);
+        setValidated(true);
+      } else {
+        await onSave(input);
+        if (!worker) form.reset();
+      }
     } catch (cause) {
       if (cause instanceof TeamApiError && (cause.status === 400 || cause.status === 422)) {
         const apiErrors: FieldErrors = {};
@@ -78,7 +89,10 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCa
         const firstServerError = Object.keys(apiErrors)[0];
         if (firstServerError) form.querySelector<HTMLInputElement>(`[name="${firstServerError}"]`)?.focus();
       } else {
-        setFailure(cause instanceof Error ? cause.message : t("Could not save the worker.", "Không thể lưu cấu hình worker."));
+        const fallback = onlyCheck
+          ? t("Could not check the worker configuration.", "Không thể kiểm tra cấu hình worker.")
+          : t("Could not save the worker.", "Không thể lưu cấu hình worker.");
+        setFailure(cause instanceof Error ? cause.message : fallback);
       }
     }
   };
@@ -92,6 +106,7 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCa
       <input {...props} id={fieldId} name={name} disabled={busy} aria-invalid={error ? true : undefined}
         aria-describedby={description || undefined} onChange={() => {
           if (error) setErrors(current => ({ ...current, [name]: undefined }));
+          setValidated(false);
         }} />
       {help && <small id={`${fieldId}-help`} className="admin-worker-field-help">{help}</small>}
       {error && <small id={`${fieldId}-error`} className="admin-worker-field-error" role="alert">{error}</small>}
@@ -103,6 +118,9 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCa
       ? `${t("Edit configuration for", "Sửa cấu hình cho")} ${worker.name}`
       : t("Register a worker", "Đăng ký worker")}</h3>
     {failure && <div className="auth-message auth-error" role="alert">{failure}</div>}
+    {validated && <div className="auth-message auth-success" role="status">
+      {t("Configuration is valid. Save to apply it.", "Cấu hình hợp lệ. Bấm Lưu để áp dụng.")}
+    </div>}
     <div className="admin-live-grid">
       {!worker && field("name", t("Worker name", "Tên worker"), { required: true, maxLength: 120 })}
       {field("host", "Host / IP", { defaultValue: worker?.host ?? "127.0.0.1", required: true, maxLength: 255 })}
@@ -120,6 +138,10 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, onSave, onCa
         {saving && <i className="button-spinner" />}
         {worker ? t("Save worker configuration", "Lưu cấu hình worker") : t("Register worker", "Đăng ký worker")}
       </button>
+      {worker && <button type="submit" data-action="check" className="btn btn-light" disabled={busy}>
+        {checking && <i className="button-spinner" />}
+        {t("Check worker configuration", "Kiểm tra cấu hình worker")}
+      </button>}
       {worker && <button type="button" className="btn btn-light" disabled={busy} onClick={onCancel}>{t("Cancel", "Hủy")}</button>}
     </div>
   </form>;

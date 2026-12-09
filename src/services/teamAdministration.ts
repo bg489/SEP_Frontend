@@ -42,6 +42,8 @@ export function administrationApi(client: TeamApiClient) {
     workers: () => client.request<ManagedWorker[]>("/api/v1/workers"),
     registerWorker: (body: WorkerRegistration) => client.request<ManagedWorker>("/api/v1/workers", write("POST", body)),
     updateWorker: (workerId: string, body: WorkerUpdate) => client.request<ManagedWorker>(`/api/v1/workers/${id(workerId)}`, write("PATCH", body)),
+    checkWorker: (workerId: string, body: WorkerUpdate) =>
+      client.request<{ valid: boolean }>(`/api/v1/workers/${id(workerId)}/check`, write("POST", body)),
     requestWorkerConnectionTest: (workerId: string) =>
       client.request<WorkerConnectionTest>(`/api/v1/workers/${id(workerId)}/connection-tests`, write("POST", {})),
     latestWorkerConnectionTest: (workerId: string) =>

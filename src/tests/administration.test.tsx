@@ -65,6 +65,51 @@ describe("FE-UT-051 persisted administration", () => {
 });
 
 describe("BA02 worker configuration", () => {
+  it("checks a draft on the server and only persists it when Save is clicked", async () => {
+    let saved = { ...worker };
+    let reject = true;
+    const request = vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.endsWith("/check")) {
+        expect(init?.method).toBe("POST");
+        if (reject) {
+          reject = false;
+          throw new TeamApiError(400, {
+            title: "Configuration failed a server check.",
+            errors: { host: ["Choose another host."] },
+          });
+        }
+        return { valid: true };
+      }
+      if (init?.method === "PATCH") {
+        saved = { ...saved, ...JSON.parse(init.body as string) };
+        return saved;
+      }
+      return [saved];
+    });
+    mount("nodes", request);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit configuration" }));
+    const editor = within(screen.getByRole("form", { name: "Edit configuration for CARLA laptop" }));
+    const host = editor.getByLabelText("Host / IP");
+    const check = editor.getByRole("button", { name: "Check worker configuration" });
+    await user.clear(host);
+    await user.type(host, "worker.example.invalid");
+    await user.click(check);
+    expect(await editor.findByText("Choose another host.")).toBeVisible();
+    expect(host).toHaveValue("worker.example.invalid");
+    await user.click(check);
+    expect(await editor.findByRole("status")).toHaveTextContent("Configuration is valid.");
+    expect(screen.getByText("127.0.0.1:2000")).toBeVisible();
+    const mutations = request.mock.calls.filter(([, init]) => Boolean(init?.method));
+    expect(mutations.map(([path, init]) => [path, init?.method])).toEqual([
+      ["/api/v1/workers/worker-1/check", "POST"], ["/api/v1/workers/worker-1/check", "POST"],
+    ]);
+
+    await user.click(editor.getByRole("button", { name: "Save worker configuration" }));
+    expect(await screen.findByText("worker.example.invalid:2000")).toBeVisible();
+    expect(request.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+  });
+
   it("shows configuration read-only to a Test Engineer", async () => {
     const request = vi.fn().mockResolvedValue([worker]);
     mount("nodes", request, "Test Engineer");
