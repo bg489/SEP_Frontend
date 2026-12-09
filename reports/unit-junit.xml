@@ -1,0 +1,371 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="161" failures="0" errors="0" time="22.2743273">
+    <testsuite name="src/tests/AccountSettings.test.tsx" timestamp="2026-12-08T12:38:40.283Z" hostname="DESKTOP-GL08O9J" tests="2" failures="0" errors="0" skipped="0" time="0.4326918">
+        <testcase classname="src/tests/AccountSettings.test.tsx" name="Account settings password form &gt; keeps the fields on failure and clears them only after a successful retry" time="0.3289403">
+        </testcase>
+        <testcase classname="src/tests/AccountSettings.test.tsx" name="Account settings password form &gt; keeps the password fields when saving the profile succeeds" time="0.1023114">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/AuthScreen.test.tsx" timestamp="2026-12-08T12:38:40.285Z" hostname="DESKTOP-GL08O9J" tests="4" failures="0" errors="0" skipped="0" time="2.5048316">
+        <testcase classname="src/tests/AuthScreen.test.tsx" name="Account forms &gt; FE-UT-055 repeated submits dispatch only one request before loading renders" time="0.1756299">
+        </testcase>
+        <testcase classname="src/tests/AuthScreen.test.tsx" name="Account forms &gt; registration offers all three non-Admin roles and sends the chosen role" time="1.1056173">
+        </testcase>
+        <testcase classname="src/tests/AuthScreen.test.tsx" name="Account forms &gt; busy authentication disables fields and submission" time="0.0205405">
+        </testcase>
+        <testcase classname="src/tests/AuthScreen.test.tsx" name="Account forms &gt; recovery token survives StrictMode and is removed from the URL" time="1.2014715">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/TeamOperationsWorkspace.test.tsx" timestamp="2026-12-08T12:38:40.286Z" hostname="DESKTOP-GL08O9J" tests="8" failures="0" errors="0" skipped="0" time="3.27288">
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-046 Random seed changes invalidate a completed ranking before it can be applied" time="0.299668">
+        </testcase>
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-046 Risk weight changes invalidate a completed ranking before it can be applied" time="0.0818831">
+        </testcase>
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-046 Diversity weight changes invalidate a completed ranking before it can be applied" time="0.0798696">
+        </testcase>
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-046 Strategy changes invalidate a completed ranking before it can be applied" time="0.0794322">
+        </testcase>
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-046 Campaign changes invalidate a completed ranking before it can be applied" time="0.1139877">
+        </testcase>
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-046 Scenario source changes invalidate a completed ranking before it can be applied" time="0.0911885">
+        </testcase>
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-047 READY selections survive pages and filters and submit exact IDs once" time="2.0754269">
+        </testcase>
+        <testcase classname="src/tests/TeamOperationsWorkspace.test.tsx" name="campaign component contracts &gt; FE-UT-048 late media cannot reopen another run and current Blob URLs are revoked" time="0.4495871">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/TeamSimilarityWorkspace.test.tsx" timestamp="2026-12-08T12:38:40.288Z" hostname="DESKTOP-GL08O9J" tests="4" failures="0" errors="0" skipped="0" time="1.1001711">
+        <testcase classname="src/tests/TeamSimilarityWorkspace.test.tsx" name="Scenario similarity results &gt; hides 80% for A–B when switching to A–C and shows 40% after comparing again" time="0.5161239">
+        </testcase>
+        <testcase classname="src/tests/TeamSimilarityWorkspace.test.tsx" name="Scenario similarity results &gt; hides the result when Method changes" time="0.2250307">
+        </testcase>
+        <testcase classname="src/tests/TeamSimilarityWorkspace.test.tsx" name="Scenario similarity results &gt; hides the result when Grouping distance threshold changes" time="0.2031368">
+        </testcase>
+        <testcase classname="src/tests/TeamSimilarityWorkspace.test.tsx" name="Scenario similarity results &gt; ignores a delayed saved result after editing its ID and still loads the replacement" time="0.1540322">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/administration.test.tsx" timestamp="2026-12-08T12:38:40.289Z" hostname="DESKTOP-GL08O9J" tests="9" failures="0" errors="0" skipped="0" time="2.9331814">
+        <testcase classname="src/tests/administration.test.tsx" name="FE-UT-051 persisted administration &gt; a non-Admin cannot trigger account management requests" time="0.1477495">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="FE-UT-051 persisted administration &gt; blocking an account waits for the API and reads its persisted status back" time="0.2079043">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="FE-UT-051 persisted administration &gt; last-Admin protection remains an error and offers a retry" time="0.0941978">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="FE-UT-051 persisted administration &gt; settings save the real policy without claiming evidence has been deleted" time="0.1791457">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="FE-UT-051 persisted administration &gt; an unavailable worker API is never replaced with a healthy mock worker" time="0.0200459">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="BA02 worker configuration &gt; shows configuration read-only to a Test Engineer" time="0.0378139">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="BA02 worker configuration &gt; shows invalid host, port, version and maps beside the field before sending a request" time="0.893899">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="BA02 worker configuration &gt; keeps edits on a rejected save and renders API-persisted settings after retry and reload" time="1.0642275">
+        </testcase>
+        <testcase classname="src/tests/administration.test.tsx" name="BA02 worker configuration &gt; omits an unchanged map setting and explicitly clears a saved map list when emptied" time="0.2859198">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/asyncWorkflow.test.tsx" timestamp="2026-12-08T12:38:40.291Z" hostname="DESKTOP-GL08O9J" tests="7" failures="0" errors="0" skipped="0" time="0.0414076">
+        <testcase classname="src/tests/asyncWorkflow.test.tsx" name="Redux workflow bridge &gt; FE-UT-019 settles the matching request only once, independently of response order" time="0.0089039">
+        </testcase>
+        <testcase classname="src/tests/asyncWorkflow.test.tsx" name="Redux workflow bridge &gt; FE-UT-020 unknown API methods reject the caller through Saga" time="0.0036367">
+        </testcase>
+        <testcase classname="src/tests/asyncWorkflow.test.tsx" name="API pending actions &gt; FE-UT-021 closes the double-click gap before the next render" time="0.0153461">
+        </testcase>
+        <testcase classname="src/tests/asyncWorkflow.test.tsx" name="API pending actions &gt; FE-UT-022 independent action keys remain pending independently" time="0.0035888">
+        </testcase>
+        <testcase classname="src/tests/asyncWorkflow.test.tsx" name="API pending actions &gt; FE-UT-023 rejected actions clear loading and permit retry" time="0.0028649">
+        </testcase>
+        <testcase classname="src/tests/asyncWorkflow.test.tsx" name="API pending actions &gt; FE-UT-024 settled work after unmount does not update an unmounted hook" time="0.0023303">
+        </testcase>
+        <testcase classname="src/tests/asyncWorkflow.test.tsx" name="API pending actions &gt; FE-UT-025 counts overlapping activity and repeated finish is harmless" time="0.0029834">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/authApi.test.ts" timestamp="2026-12-08T12:38:40.293Z" hostname="DESKTOP-GL08O9J" tests="19" failures="0" errors="0" skipped="0" time="0.024142">
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-007 login sends normalized input and stores only a valid backend session" time="0.0101053">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-008 rejects malformed, disabled or unsupported login sessions" time="0.0017992">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-008 rejects malformed, disabled or unsupported login sessions" time="0.0006896">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-008 rejects malformed, disabled or unsupported login sessions" time="0.0006626">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-008 rejects malformed, disabled or unsupported login sessions" time="0.0005098">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-008 rejects malformed, disabled or unsupported login sessions" time="0.0004859">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-009 registers Scenario Engineer with no automatic login before confirmation" time="0.0007151">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-009 registers Test Engineer with no automatic login before confirmation" time="0.0005295">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-009 registers Test Reviewer with no automatic login before confirmation" time="0.0012021">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; registration rejects an injected Administrator role before any request" time="0.0008584">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; confirmed registration uses the returned session and preserves its role" time="0.0005262">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; password recovery and reset call real account routes with the right payload" time="0.0004419">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; profile and password updates send only editable fields" time="0.0003947">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; admin users include disabled accounts and load all server pages" time="0.0009603">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; admin role and active changes call the authoritative server instead of browser storage" time="0.0004365">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; provider/network errors are not converted into a success message" time="0.0005071">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-055 a late login response never restores credentials after logout" time="0.0005708">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; FE-UT-055 a late register response never restores credentials after logout" time="0.0003419">
+        </testcase>
+        <testcase classname="src/tests/authApi.test.ts" name="account API contract &gt; an older failed login does not discard a newer account session" time="0.000392">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/authSaga.test.ts" timestamp="2026-12-08T12:38:40.296Z" hostname="DESKTOP-GL08O9J" tests="8" failures="0" errors="0" skipped="0" time="0.4445453">
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; FE-UT-015 bootstrap handles absent and rejected stored identities" time="0.0856996">
+        </testcase>
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; FE-UT-016 leading login ignores a second click until the first request settles" time="0.0709006">
+        </testcase>
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; FE-UT-016 rejected credentials leave no token and expose the server error" time="0.0795011">
+        </testcase>
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; FE-UT-017 logging out while login is pending prevents a late login response" time="0.0145871">
+        </testcase>
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; FE-UT-018 email confirmation does not create an authenticated session" time="0.0798816">
+        </testcase>
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; FE-UT-017 an expired-session event removes the protected identity" time="0.0158575">
+        </testcase>
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; FE-UT-018 recovery acknowledgement never authenticates" time="0.080173">
+        </testcase>
+        <testcase classname="src/tests/authSaga.test.ts" name="Authentication Saga &gt; a profile response received after logout cannot restore a user" time="0.0161006">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/authSlice.test.ts" timestamp="2026-12-08T12:38:40.297Z" hostname="DESKTOP-GL08O9J" tests="12" failures="0" errors="0" skipped="0" time="0.0193182">
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-001 starts checking without inventing an authenticated account" time="0.0097518">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-001 login starts loading and clears errors without granting access" time="0.0012045">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-002 accepts the backend-returned role Scenario Engineer" time="0.0007463">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-002 accepts the backend-returned role Test Engineer" time="0.0006609">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-002 accepts the backend-returned role Test Reviewer" time="0.0005625">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-002 accepts the backend-returned role Administrator" time="0.0004367">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-003 failed credentials remove access and show the actual error" time="0.0006111">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-004 ignores role switching outside explicit Dev authentication" time="0.0006689">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-005 registration awaiting confirmation never creates a fake session" time="0.0011713">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; FE-UT-006 logout clears the identity and auth notices" time="0.0005991">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; account profile/password writes keep the valid session when the operation fails" time="0.0008027">
+        </testcase>
+        <testcase classname="src/tests/authSlice.test.ts" name="authentication state &gt; admin list loading and errors do not overwrite the signed-in account" time="0.0004573">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/authToken.test.ts" timestamp="2026-12-08T12:38:40.299Z" hostname="DESKTOP-GL08O9J" tests="4" failures="0" errors="0" skipped="0" time="0.0140737">
+        <testcase classname="src/tests/authToken.test.ts" name="Stored authentication &gt; FE-UT-008 restores not JSON as an anonymous session" time="0.00956">
+        </testcase>
+        <testcase classname="src/tests/authToken.test.ts" name="Stored authentication &gt; FE-UT-008 restores {&quot;accessToken&quot;:&quot;  &quot;} as an anonymous session" time="0.0008908">
+        </testcase>
+        <testcase classname="src/tests/authToken.test.ts" name="Stored authentication &gt; FE-UT-008 restores {&quot;accessToken&quot;:123} as an anonymous session" time="0.0007233">
+        </testcase>
+        <testcase classname="src/tests/authToken.test.ts" name="Stored authentication &gt; FE-UT-009 stores and returns copies and clears the obsolete token key" time="0.0014603">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/dashboard.test.tsx" timestamp="2026-12-08T12:38:40.300Z" hostname="DESKTOP-GL08O9J" tests="6" failures="0" errors="0" skipped="0" time="0.5355775">
+        <testcase classname="src/tests/dashboard.test.tsx" name="API overview &gt; Scenario Engineer sees truthful empty data and the correct primary journey" time="0.2222389">
+        </testcase>
+        <testcase classname="src/tests/dashboard.test.tsx" name="API overview &gt; Test Engineer sees truthful empty data and the correct primary journey" time="0.0910816">
+        </testcase>
+        <testcase classname="src/tests/dashboard.test.tsx" name="API overview &gt; Test Reviewer sees truthful empty data and the correct primary journey" time="0.0800126">
+        </testcase>
+        <testcase classname="src/tests/dashboard.test.tsx" name="API overview &gt; Administrator sees truthful empty data and the correct primary journey" time="0.0770447">
+        </testcase>
+        <testcase classname="src/tests/dashboard.test.tsx" name="API overview &gt; recorded zero activity remains zero rather than fabricated trends" time="0.0138324">
+        </testcase>
+        <testcase classname="src/tests/dashboard.test.tsx" name="API overview &gt; opens an available scenario from the lightweight preview" time="0.0497872">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/failureEvidence.test.tsx" timestamp="2026-12-08T12:38:40.301Z" hostname="DESKTOP-GL08O9J" tests="3" failures="0" errors="0" skipped="0" time="0.8059177">
+        <testcase classname="src/tests/failureEvidence.test.tsx" name="BA05 evidence at the failure time &gt; opens the exact fault run, displays archived thresholds and actors, and seeks after the video loads" time="0.4350966">
+        </testcase>
+        <testcase classname="src/tests/failureEvidence.test.tsx" name="BA05 evidence at the failure time &gt; keeps the persisted report visible when measurements, config, event recording and video are missing" time="0.1221534">
+        </testcase>
+        <testcase classname="src/tests/failureEvidence.test.tsx" name="BA05 evidence at the failure time &gt; ignores nearby events from a closed run and uses each linked run&apos;s own fault time" time="0.2471881">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/failureReportPrint.test.tsx" timestamp="2026-12-08T12:38:40.301Z" hostname="DESKTOP-GL08O9J" tests="3" failures="0" errors="0" skipped="0" time="0.3117489">
+        <testcase classname="src/tests/failureReportPrint.test.tsx" name="BA05 printable failure report &gt; prints the report and opens evidence for the exact linked run" time="0.2774082">
+        </testcase>
+        <testcase classname="src/tests/failureReportPrint.test.tsx" name="BA05 printable failure report &gt; labels sources that have no persisted data and preserves time zero" time="0.0156721">
+        </testcase>
+        <testcase classname="src/tests/failureReportPrint.test.tsx" name="BA05 printable failure report &gt; retains a known explanation when the report is not generated" time="0.0170935">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/failureWorkspace.test.tsx" timestamp="2026-12-08T12:38:40.302Z" hostname="DESKTOP-GL08O9J" tests="16" failures="0" errors="0" skipped="0" time="3.04788">
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="FE-UT-050 failure analysis &gt; Scenario Engineer sees only actions allowed for that role and workflow step" time="0.219783">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="FE-UT-050 failure analysis &gt; Test Engineer sees only actions allowed for that role and workflow step" time="0.0444548">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="FE-UT-050 failure analysis &gt; Test Reviewer sees only actions allowed for that role and workflow step" time="0.0449276">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="FE-UT-050 failure analysis &gt; Administrator sees only actions allowed for that role and workflow step" time="0.0373973">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="FE-UT-050 failure analysis &gt; a 403 verification error preserves the current workflow step" time="0.0811357">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="FE-UT-050 failure analysis &gt; FE-UT-051 regroup requires acknowledgement and Cancel sends no mutation" time="0.1470276">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="FE-UT-050 failure analysis &gt; late analysis for the previous campaign cannot replace the current evidence" time="0.0844833">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; Test Reviewer saves a corrected or confirmed classification for only the selected fault" time="0.6188857">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; Administrator saves a corrected or confirmed classification for only the selected fault" time="0.6235761">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; leaves the selected type and note available for retry when PATCH fails" time="0.5148123">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; shows the backend score and opens evidence for the exact historical run" time="0.1858246">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; shows a history error, then an empty result after retry" time="0.1414789">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; does not show historical matches after switching to another campaign" time="0.2060493">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; Scenario Engineer can see saved classification without access to reviewer actions" time="0.0318897">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; Test Engineer can see saved classification without access to reviewer actions" time="0.0320233">
+        </testcase>
+        <testcase classname="src/tests/failureWorkspace.test.tsx" name="BA03 per-fault review and historical runs &gt; does not send per-fault requests for responses from the original backend without fault IDs" time="0.032036">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/mapGeometry.test.ts" timestamp="2026-12-08T12:38:40.304Z" hostname="DESKTOP-GL08O9J" tests="6" failures="0" errors="0" skipped="0" time="0.0171304">
+        <testcase classname="src/tests/mapGeometry.test.ts" name="CARLA metadata preview geometry &gt; FE-UT-036 resolves numeric parameters including zero and rejects missing/non-finite values" time="0.0094373">
+        </testcase>
+        <testcase classname="src/tests/mapGeometry.test.ts" name="CARLA metadata preview geometry &gt; FE-UT-037 resolves spawn indices only in the selected exact map" time="0.0014949">
+        </testcase>
+        <testcase classname="src/tests/mapGeometry.test.ts" name="CARLA metadata preview geometry &gt; FE-UT-038 distinguishes route, free-position actors and event target paths" time="0.0009768">
+        </testcase>
+        <testcase classname="src/tests/mapGeometry.test.ts" name="CARLA metadata preview geometry &gt; FE-UT-039 unresolved positions produce warnings instead of invented preview actors" time="0.0014806">
+        </testcase>
+        <testcase classname="src/tests/mapGeometry.test.ts" name="CARLA metadata preview geometry &gt; FE-UT-040 fitting and zoom stay finite for empty, coincident and very wide scenes" time="0.0007871">
+        </testcase>
+        <testcase classname="src/tests/mapGeometry.test.ts" name="CARLA metadata preview geometry &gt; FE-UT-041 relative placement explicitly returns no candidate and never mutates map data" time="0.0011796">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/oracleConfiguration.test.tsx" timestamp="2026-12-08T12:38:40.305Z" hostname="DESKTOP-GL08O9J" tests="6" failures="0" errors="0" skipped="0" time="3.3322332">
+        <testcase classname="src/tests/oracleConfiguration.test.tsx" name="BA04 versioned Oracle configuration &gt; creates a version with the chosen rules, reloads it and only activates it when requested" time="1.0942251">
+        </testcase>
+        <testcase classname="src/tests/oracleConfiguration.test.tsx" name="BA04 versioned Oracle configuration &gt; rejects out of range thresholds and an empty rule selection before making a request" time="0.7456437">
+        </testcase>
+        <testcase classname="src/tests/oracleConfiguration.test.tsx" name="BA04 versioned Oracle configuration &gt; shows API validation feedback and keeps the selected rules when retrying" time="0.5756711">
+        </testcase>
+        <testcase classname="src/tests/oracleConfiguration.test.tsx" name="BA04 versioned Oracle configuration &gt; keeps legacy rule defaults and saves thresholds without sending unsupported custom rules" time="0.3983372">
+        </testcase>
+        <testcase classname="src/tests/oracleConfiguration.test.tsx" name="BA04 versioned Oracle configuration &gt; warns if the backend creates a version but returns a different rule set" time="0.5130911">
+        </testcase>
+        <testcase classname="src/tests/oracleConfiguration.test.tsx" name="BA04 versioned Oracle configuration &gt; prevents a non-Admin from reading or mutating admin configuration" time="0.003624">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/pollWhileVisible.test.ts" timestamp="2026-12-08T12:38:40.306Z" hostname="DESKTOP-GL08O9J" tests="1" failures="0" errors="0" skipped="0" time="0.0133044">
+        <testcase classname="src/tests/pollWhileVisible.test.ts" name="skips hidden tabs, waits for each read to finish, and stops on completion" time="0.0122081">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/referenceCoverage.test.ts" timestamp="2026-12-08T12:38:40.306Z" hostname="DESKTOP-GL08O9J" tests="5" failures="0" errors="0" skipped="0" time="0.0169818">
+        <testcase classname="src/tests/referenceCoverage.test.ts" name="coverage calculations from real backend records &gt; FE-UT-042 deduplicates repeated events and retains scenarios with no event" time="0.009778">
+        </testcase>
+        <testcase classname="src/tests/referenceCoverage.test.ts" name="coverage calculations from real backend records &gt; FE-UT-043 preserves catalogue gaps and exposes unknown or missing metadata" time="0.0010479">
+        </testcase>
+        <testcase classname="src/tests/referenceCoverage.test.ts" name="coverage calculations from real backend records &gt; FE-UT-044 counts occupied combinations once and handles an empty denominator" time="0.0015966">
+        </testcase>
+        <testcase classname="src/tests/referenceCoverage.test.ts" name="coverage calculations from real backend records &gt; FE-UT-045 READY filters preserve values and omit blank filters" time="0.0018238">
+        </testcase>
+        <testcase classname="src/tests/referenceCoverage.test.ts" name="coverage calculations from real backend records &gt; FE-UT-049 only allows legal failure-analysis transitions" time="0.0010815">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/runTelemetry.test.ts" timestamp="2026-12-08T12:38:40.307Z" hostname="DESKTOP-GL08O9J" tests="13" failures="0" errors="0" skipped="0" time="0.0307392">
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; streams speed, planar path distance, TTC and timestamped events for the selected run" time="0.0159882">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; distinguishes an immediate predicted collision from having no closing encounter" time="0.0018044">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; shows unavailable metrics for a zero-tick INFRA_FAILED recording" time="0.0006257">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; shows unavailable metrics for a zero-tick CANCELLED recording" time="0.0007334">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; limits the event preview and keeps the total number of records" time="0.0025768">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; rejects a recording for another run before returning any evidence" time="0.0014572">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; accepts equivalent GUID spelling {CA0E0000-0000-4000-8000-000000000001}" time="0.0006862">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; accepts equivalent GUID spelling ca0e0000000040008000000000000001" time="0.0006165">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; rejects malformed or incomplete recordings" time="0.0016902">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; rejects malformed or incomplete recordings" time="0.0006766">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; rejects malformed or incomplete recordings" time="0.0004836">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; rejects malformed or incomplete recordings" time="0.0003783">
+        </testcase>
+        <testcase classname="src/tests/runTelemetry.test.ts" name="TU04 run telemetry &gt; cancels an in-flight read when the selected run is abandoned" time="0.0012566">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/schemaEditor.test.ts" timestamp="2026-12-08T12:38:40.309Z" hostname="DESKTOP-GL08O9J" tests="10" failures="0" errors="0" skipped="0" time="0.0193433">
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-026 nested edits preserve unknown fields, parameter references and source" time="0.0092353">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-027 removes object properties and splices arrays without holes" time="0.0012641">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-028 applies only matching conditional event rules" time="0.0014037">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-029 initializes required/default/reference/numeric values without shared mutations" time="0.0010115">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-030 selects number and exact coordinate/spawn branches" time="0.0006486">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-031 event type changes clear incompatible parameters and choose a suitable actor" time="0.0008933">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-032 actor type changes update blueprint and static behavior while preserving id" time="0.0006026">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-033 parameter ranges include endpoints exactly once without floating drift" time="0.0005684">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-034 invalid parameter ranges do not generate misleading values" time="0.0009821">
+        </testcase>
+        <testcase classname="src/tests/schemaEditor.test.ts" name="canonical scenario editor &gt; FE-UT-035 excessive parameter grids fail before allocation" time="0.0010714">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/teamClient.test.ts" timestamp="2026-12-08T12:38:40.310Z" hostname="DESKTOP-GL08O9J" tests="7" failures="0" errors="0" skipped="0" time="0.0292774">
+        <testcase classname="src/tests/teamClient.test.ts" name="HTTP authentication transport &gt; FE-UT-010 parallel calls share one refresh and send its token" time="0.015276">
+        </testcase>
+        <testcase classname="src/tests/teamClient.test.ts" name="HTTP authentication transport &gt; FE-UT-011 a late refresh never restores a logged-out session" time="0.0014908">
+        </testcase>
+        <testcase classname="src/tests/teamClient.test.ts" name="HTTP authentication transport &gt; FE-UT-012 only retries once after 401, then expires the session" time="0.0035262">
+        </testcase>
+        <testcase classname="src/tests/teamClient.test.ts" name="HTTP authentication transport &gt; reports incorrect current passwords without refreshing or expiring a valid session" time="0.002533">
+        </testcase>
+        <testcase classname="src/tests/teamClient.test.ts" name="HTTP authentication transport &gt; refreshes an expired session before reporting an incorrect current password" time="0.0017342">
+        </testcase>
+        <testcase classname="src/tests/teamClient.test.ts" name="HTTP authentication transport &gt; FE-UT-013 preserves abort errors and reports network errors separately" time="0.001252">
+        </testcase>
+        <testcase classname="src/tests/teamClient.test.ts" name="HTTP authentication transport &gt; FE-UT-014 keeps validation paths, fields, code and trace id" time="0.0012258">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/workerConnection.test.tsx" timestamp="2026-12-08T12:38:40.311Z" hostname="DESKTOP-GL08O9J" tests="5" failures="0" errors="0" skipped="0" time="3.3111109">
+        <testcase classname="src/tests/workerConnection.test.tsx" name="BA06 worker connection tests &gt; sends a probe to the selected worker and renders the backend timeout alongside an independent heartbeat" time="2.8832655">
+        </testcase>
+        <testcase classname="src/tests/workerConnection.test.tsx" name="BA06 worker connection tests &gt; shows the ok result after opening the selected worker" time="0.1087861">
+        </testcase>
+        <testcase classname="src/tests/workerConnection.test.tsx" name="BA06 worker connection tests &gt; shows the failed result after opening the selected worker" time="0.0941818">
+        </testcase>
+        <testcase classname="src/tests/workerConnection.test.tsx" name="BA06 worker connection tests &gt; ignores an old worker&apos;s test response after the target changes" time="0.1907377">
+        </testcase>
+        <testcase classname="src/tests/workerConnection.test.tsx" name="BA06 worker connection tests &gt; keeps connection test actions and requests restricted to administrators" time="0.032233">
+        </testcase>
+    </testsuite>
+    <testsuite name="src/tests/workerProtocol.test.ts" timestamp="2026-12-08T12:38:40.312Z" hostname="DESKTOP-GL08O9J" tests="3" failures="0" errors="0" skipped="0" time="0.0158399">
+        <testcase classname="src/tests/workerProtocol.test.ts" name="worker upload boundaries and observed telemetry &gt; FE-UT-052 validates nonempty upload bounds, MP4 header and upload headers" time="0.0116009">
+        </testcase>
+        <testcase classname="src/tests/workerProtocol.test.ts" name="worker upload boundaries and observed telemetry &gt; FE-UT-053 binds recording identity, orders ticks and permits delayed sensor events" time="0.0020733">
+        </testcase>
+        <testcase classname="src/tests/workerProtocol.test.ts" name="worker upload boundaries and observed telemetry &gt; FE-UT-054 infrastructure retry is separate from a driving FAIL" time="0.000556">
+        </testcase>
+    </testsuite>
+</testsuites>

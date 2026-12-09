@@ -88,6 +88,32 @@ describe("campaign component contracts", () => {
     expect(JSON.parse(String(writes[0][1]?.body)).scenarioVersionIds).toEqual([versions[0].scenarioVersionId, versions[12].scenarioVersionId]);
   }, 15000);
 
+  it("keeps missing legacy run settings absent when saving a draft's description", async () => {
+    const path = `/api/v1/campaigns/${campaign.id}`;
+    const description = "Updated legacy campaign notes";
+    const client = transport((requestPath, init) => {
+      if (requestPath === path && init?.method === "PATCH") return { ...campaign, description };
+    });
+    mount(client, "campaigns");
+    const user = userEvent.setup();
+    const row = await screen.findByRole("row", { name: /Current campaign/ });
+    await user.click(within(row).getByRole("button", { name: "Edit" }));
+
+    const form = within(screen.getByRole("form", { name: "Campaign builder" }));
+    expect(form.getByLabelText("Repetitions", { exact: true })).toHaveValue(1);
+    expect(form.getByLabelText("Seed (optional)", { exact: true })).toHaveValue(null);
+    await user.type(form.getByLabelText("Description", { exact: true }), description);
+    await user.click(form.getByRole("button", { name: "Save campaign" }));
+
+    expect(await screen.findByText("Campaign saved to the backend.")).toBeVisible();
+    const writes = client.request.mock.calls.filter(([requestPath, init]) => requestPath === path && init?.method === "PATCH");
+    expect(writes).toHaveLength(1);
+    const payload = JSON.parse(String(writes[0][1]?.body));
+    expect(payload).toMatchObject({ description, scenarioVersionIds: campaign.scenarioVersionIds });
+    expect(payload).not.toHaveProperty("iterations");
+    expect(payload).not.toHaveProperty("baseSeed");
+  });
+
   it("FE-UT-048 late media cannot reopen another run and current Blob URLs are revoked", async () => {
     let release!: (blob: Blob) => void;
     const late = new Promise<Blob>(resolve => { release = resolve; });

@@ -10,14 +10,15 @@ const source = await readFile(resolve('src/services/teamOperations.ts'), 'utf8')
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
 const compiledPath = resolve('node_modules/.tmp/operations-contract-under-test.mjs');
 await writeFile(compiledPath, compiled);
-const { operationsApi } = await import(pathToFileURL(compiledPath).href);
+const { operationsApi, campaignToUi, runToUi } = await import(pathToFileURL(compiledPath).href);
 const calls = [];
 const response = { marker: 'unmodified transport response' };
 const videoBlob = new Blob(['contract-fixture-only'], { type: 'video/mp4' });
+const telemetryBlob = new Blob(['{"type":"header"}\n{"type":"end"}\n'], { type: 'application/x-ndjson' });
 const client = {
   request: async (path, init) => { calls.push({ kind: 'request', path, method: init?.method ?? 'GET', init }); return response; },
   download: async (path, fileName) => { calls.push({ kind: 'download', path, fileName, method: 'GET' }); },
-  media: async path => { calls.push({ kind: 'media', path, method: 'GET' }); return videoBlob; },
+  media: async path => { calls.push({ kind: 'media', path, method: 'GET' }); return path.endsWith('/telemetry') ? telemetryBlob : videoBlob; },
 };
 const api = operationsApi(client);
 const campaignId = '3e17d79a-51dc-4f90-b3c1-06b8bde4ea73';
@@ -44,6 +45,8 @@ const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenar
 await request('patch all campaign fields', () => api.updateCampaign(campaignId, patch), 'PATCH', `/api/v1/campaigns/${campaignId}`, patch);
 await request('start campaign', () => api.startCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/start`);
 await request('rerun campaign', () => api.rerunCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/rerun`);
+await request('cancel campaign', () => api.cancelCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/cancel`);
+await request('rerun one attempt in its campaign', () => api.rerunRun(campaignId, runId), 'POST', `/api/v1/campaigns/${campaignId}/runs/${runId}/rerun`);
 await request('campaign runs', () => api.listRuns(campaignId), 'GET', `/api/v1/campaigns/${campaignId}/runs`);
 const readyQuery = { q: 'Rain & road', category: 'Cut in', map: 'Town10HD_Opt', scenarioId: versionId, latestOnly: false, page: 2, pageSize: 100 };
 await api.availableReady(readyQuery);
@@ -70,6 +73,9 @@ for (const strategy of ['proposed_failure_history', 'severity_first', 'risk_firs
 }
 await request('oracle configs', () => api.listOracleConfigs(), 'GET', '/api/v1/oracle-configs');
 await request('run result', () => api.getRunResult(runId), 'GET', `/api/v1/runs/${runId}/result`);
+const oracleConfigId = '6484e48f-ae1b-4d96-9c61-d52039f16209';
+await request('reevaluate with chosen Oracle', () => api.reevaluateRun(runId, oracleConfigId), 'POST', `/api/v1/runs/${runId}/evaluations`, { oracleConfigId });
+await request('run progress', () => api.getRunProgress(runId), 'GET', `/api/v1/runs/${runId}/progress`);
 await api.downloadRunResult(runId);
 equal(calls.at(-1), { kind: 'download', method: 'GET', path: `/api/v1/runs/${runId}/result`, fileName: `oracle-${runId}.json` }, 'JSON evidence uses injected authenticated download');
 await api.downloadVideo(runId);
@@ -81,21 +87,43 @@ const media = await api.videoMedia(runId);
 equal(media, videoBlob, 'authenticated video Blob is returned unchanged');
 equal(calls.at(-1), { kind: 'media', path: `/api/v1/runs/${runId}/video`, method: 'GET' }, 'video preview uses injected authenticated media, never raw fetch');
 expectedEndpoints.add('GET /api/v1/runs/{runId}/video');
+equal(typeof api.runTelemetry, 'function', 'authenticated telemetry media capability is exposed');
+equal(await api.runTelemetry(runId), telemetryBlob, 'raw NDJSON is returned as an unchanged Blob');
+equal(calls.at(-1), { kind: 'media', path: `/api/v1/runs/${runId}/telemetry`, method: 'GET' }, 'telemetry uses the injected authenticated media transport');
+expectedEndpoints.add('GET /api/v1/runs/{runId}/telemetry');
 const metadataOnly = { description: null, sutType: 'autopilot', sutBehavior: 'aggressive', sutCarlaVersion: 'custom-version' };
 await api.updateCampaign(campaignId, metadataOnly);
 equal(JSON.parse(calls.at(-1).init.body), metadataOnly, 'metadata-only PATCH preserves nullable description and all SUT fields');
 equal(Object.hasOwn(JSON.parse(calls.at(-1).init.body), 'scenarioVersionIds'), false, 'metadata-only PATCH leaves locked scenario order untouched');
 equal(Object.hasOwn(JSON.parse(calls.at(-1).init.body), 'baseSeed'), false, 'PATCH without a seed does not clear it');
+const orderOnly = { strategy: 'risk_first', scenarioVersionIds: [versionId, '952fa922-a414-4544-8c33-47de1a9d9f25'] };
+await request('save ranked order', () => api.updateCampaign(campaignId, orderOnly), 'PATCH', `/api/v1/campaigns/${campaignId}`, orderOnly);
+const campaign = { id: campaignId, scenarios: [{ scenarioId: versionId }], sut: { type: 'behavior_agent' }, status: 'Queued' };
+const configured = campaignToUi({ ...campaign, iterations: 3, baseSeed: 0 });
+equal([configured.repetitions, configured.randomSeed], [3, 0], 'campaign adapter preserves iterations and zero base seed');
+const legacyCampaign = campaignToUi(campaign);
+equal([legacyCampaign.repetitions, legacyCampaign.randomSeed], [undefined, undefined], 'campaign adapter leaves absent legacy settings unspecified');
+const run = { id: runId, status: 'Queued', versionNumber: 1 };
+const configuredRun = runToUi({ ...run, iteration: 3, seed: 2 });
+equal([configuredRun.repetition, configuredRun.randomSeed], [3, 2], 'run adapter preserves the reported iteration and seed');
+const legacyRun = runToUi(run);
+equal([legacyRun.repetition, legacyRun.randomSeed], [undefined, undefined], 'run adapter leaves absent legacy metadata unspecified');
+equal(runToUi({ ...run, status: 'Cancelled' }).state, 'Cancelled', 'a cancelled run does not become a failed run');
 await api.getCampaign('unsafe /?#');
 equal(calls.at(-1).path, '/api/v1/campaigns/unsafe%20%2F%3F%23', 'path identifiers are URI encoded');
 const unavailable = operationsApi({ request: client.request, download: client.download });
 equal(unavailable.supportsVideoMedia, false, 'missing media capability is represented honestly');
 await assert.rejects(unavailable.videoMedia(runId), /unavailable/); assertions += 1;
+equal(unavailable.runTelemetry, undefined, 'telemetry is unavailable without the authenticated media transport');
 const failed = new Error('Contract fixture transport failure');
-const failing = operationsApi({ request: async () => { throw failed; }, download: client.download });
+const failing = operationsApi({ request: async () => { throw failed; }, download: client.download, media: async () => { throw failed; } });
 await assert.rejects(failing.getRunResult(runId), reason => reason === failed); assertions += 1;
-equal(expectedEndpoints.size, 13, 'all 13 owned HTTP method/route contracts are exercised');
+await assert.rejects(failing.reevaluateRun(runId, oracleConfigId), reason => reason === failed); assertions += 1;
+await assert.rejects(failing.rerunRun(campaignId, runId), reason => reason === failed); assertions += 1;
+await assert.rejects(failing.cancelCampaign(campaignId), reason => reason === failed); assertions += 1;
+await assert.rejects(failing.runTelemetry(runId), reason => reason === failed); assertions += 1;
+equal(expectedEndpoints.size, 18, 'all 18 owned HTTP method/route contracts are exercised');
 equal(create.scenarioVersionIds, [versionId], 'factory does not mutate caller campaign data');
-console.log(`Operations contracts: ${expectedEndpoints.size}/13 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
+console.log(`Operations contracts: ${expectedEndpoints.size}/18 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
 console.log('ASX_COVERAGE:' + JSON.stringify(calls.map(call => `${call.method} ${call.path}`)));
 for (const endpoint of [...expectedEndpoints].sort()) console.log(`  ${endpoint}`);

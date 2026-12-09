@@ -29,8 +29,8 @@ Chạy project `AutoScenarioX.Api` trong repo `huylh14/AutoScenarioX` trên nhá
 | Version/diff/import/export/variant | API thật; JSON/YAML; diff giữa các version; chiến lược sinh biến thể và seed theo backend |
 | Scenario coverage | API thật `/api/v1/coverage`; phiên bản READY mới nhất hoặc mọi phiên bản READY, ma trận bản đồ/thời tiết/phân loại/event và truy xuất từng version |
 | Campaign | API thật; chọn **scenarioVersionId READY** với search/filter; SUT Behavior Agent hoặc Autopilot |
-| Prioritization | API thật; lưu thứ tự vào campaign. APFD/APFDc là **ước lượng từ đặc trưng**, không phải kết quả đo của campaign đã chạy |
-| Execution | API thật: start/rerun, poll runs, xem đầy đủ Oracle evaluation/violation, tải JSON; phát MP4 có xác thực và tải video nếu worker đã upload |
+| Prioritization | API thật, lưu thứ tự các phiên bản vào campaign trước khi bắt đầu chạy. APFD/APFDc ước lượng từ đặc trưng và chỉ số từ lịch sử Oracle có nhãn riêng. Kết quả đo của campaign nằm trong Campaign reports sau khi duyệt báo cáo |
+| Execution | API thật, tạo hàng đợi, hủy campaign, chạy lại campaign hoặc từng lượt và theo dõi tiến độ. Xem lịch sử lần thử, đánh giá và vi phạm Oracle. Có thể đánh giá lại bằng phiên bản Oracle khác, tải JSON, đọc telemetry NDJSON và xem hoặc tải video đã được worker tải lên |
 | Backend data | API thật: READY mới nhất/lịch sử, execution package, map chi tiết/spawn, template/catalog/schema, coverage, tài khoản và danh sách bảng database còn thiếu |
 | Failure insights / Review queue / Campaign reports | API thật theo campaign: group → verify → similar → explainability → generate → review; trả các run chưa giải thích được về Flow 3; đọc APFD/APFDc và các đường cong từ kết quả backend |
 | Worker API tools | API thật nâng cao: claim/running/requeue-infra, upload NDJSON và MP4 gốc, đọc kết quả/gói thực thi; không khởi động CARLA |
@@ -47,7 +47,7 @@ npm run verify:api
 npm run build
 ```
 
-`verify:api` dùng transport/file giả lập trong bộ nhớ; không ghi database, khởi động CARLA hoặc gọi backend thật. Kiểm tra gồm If-Match, multipart, bộ lọc/tag/history/template/variant, coverage và hình học bản đồ, các bước failure analysis, query/payload, file PUT, auth refresh/401, Blob video và đủ 66 operation trong snapshot.
+`verify:api` dùng transport và tệp giả lập trong bộ nhớ. Các bài kiểm tra bao phủ 88 operation trong snapshot và các tuyến thực thi bổ sung, gồm hủy campaign, chạy lại một lượt, đọc telemetry NDJSON và đánh giá lại bằng Oracle.
 
 ### Test thao tác trình duyệt cho scenario và campaign
 
@@ -65,11 +65,11 @@ Nếu máy đã có Chrome và không tải được Chromium, có thể dùng `
 Test Playwright nằm trong `tests/e2e`, chạy Chromium và tự mở Vite tại `http://127.0.0.1:4173` (cổng này cần trống). Cấu hình test dùng `api` + xác thực `Dev`; mọi request `/api/**` được chặn bằng fixture riêng cho từng test, không cần backend/CARLA và không ghi database. Không thay đổi `.env.local`.
 
 - Scenario: tìm kiếm/lọc/phân trang, tạo từ template, sửa–lưu–validate–publish READY, chặn JSON lỗi, cảnh báo validation, xung đột revision, archive/restore và tải JSON.
-- Campaign: tìm kiếm, chọn phiên bản READY qua nhiều bộ lọc, sắp thứ tự/bỏ chọn, tạo/sửa SUT, lỗi lưu và thử lại, start với run đang chờ, xác nhận/hủy rerun.
+- Campaign: chọn phiên bản READY, lưu thứ tự, cấu hình hoặc xóa seed gốc, giữ kết quả khi hủy, kiểm tra lịch sử chạy lại và đổi lượt trong lúc tải artifact.
 
 Khi test lỗi, `test-results/` giữ screenshot và trace; báo cáo HTML nằm trong `playwright-report/`. Đây là kiểm tra UI với API giả lập; không xác nhận backend hoặc worker chạy mô phỏng thật.
 
-Mọi thao tác ghi dùng cùng transport Redux Saga. Regroup thay phiên phân tích đang có; Return to Flow 3 có thể xóa telemetry/evaluation/video của các run được backend chọn; Rerun có thể thay run cũ. Giao diện giải thích tác động và yêu cầu xác nhận cho các thao tác này. Một kết quả `null` hoặc chưa đủ bước phân tích được hiển thị là chưa có dữ liệu, không thay bằng APFD/APFDc giả.
+Mọi thao tác ghi dùng cùng transport Redux Saga. Regroup thay phiên phân tích đang có. Return to Flow 3 tạo các lượt chạy mới có liên kết với lần trước và giữ bằng chứng hiện có. Giao diện giải thích tác động và yêu cầu xác nhận. APFD/APFDc thiếu dữ liệu hiển thị `—`.
 
 ### Cấu hình lượt chạy của campaign
 
@@ -82,7 +82,7 @@ Form tính tổng lượt dự kiến bằng số phiên bản scenario đã ch�
 - Số lần lặp là số nguyên từ 1 đến 20, mặc định là 1.
 - Seed bắt đầu là số nguyên từ 0. Seed tăng 1 ở mỗi lần lặp và giá trị cuối không vượt 2.147.483.647. Để trống seed sẽ dùng seed của từng scenario. PATCH gửi `baseSeed: null` để xóa seed đã lưu, bỏ qua trường này để giữ nguyên.
 - Khi mở lại form, frontend đọc cấu hình từ response campaign. Response cũ thiếu hai trường sẽ hiển thị 1 lần lặp và seed trống. Form cảnh báo khi backend trả về cấu hình khác với yêu cầu.
-- Playwright kiểm tra với API giả theo hợp đồng `iterations` và `baseSeed`. Việc lưu cấu hình và tạo đủ lượt trên API thật cần tích hợp hợp đồng đó vào backend.
+- Playwright kiểm tra việc lưu cấu hình và hiển thị các lượt chạy với API giả theo hợp đồng `iterations` và `baseSeed`.
 
 ## Chạy trên máy
 
@@ -149,9 +149,11 @@ UI → Redux Saga → teamClient → .NET API → Supabase PostgreSQL
                     Python worker ↔ CARLA 0.9.16
 ```
 
-Scenario phải được lưu, kiểm tra và publish READY trước khi chọn vào campaign. Start tạo hàng đợi để worker nhận lượt, chạy và gửi telemetry. Rerun tạo attempt mới có liên kết và giữ bằng chứng cũ.
+Scenario phải được lưu, kiểm tra và xuất bản READY trước khi chọn vào campaign. Start tạo hàng đợi để worker nhận lượt, chạy mô phỏng và tải telemetry lên. Chạy lại cả campaign hoặc một lượt đủ điều kiện sẽ tạo lần thử mới có liên kết với lượt trước, giúp người dùng tiếp tục xem kết quả và bằng chứng đã lưu.
 
-Test Engineer và Admin có thể chọn **Hủy campaign** rồi xác nhận. Backend hủy các lượt đang chờ. Lượt đã nhận hoặc đang chạy vẫn có thể hoàn tất và giữ bằng chứng. Khi backend xác nhận đã hủy, giao diện bỏ nút Start và Rerun của campaign đó.
+Test Engineer và Admin có thể chọn **Hủy campaign** rồi xác nhận. Backend hủy ngay các lượt đang chờ và yêu cầu worker dừng các lượt đã nhận hoặc đang chạy. Giao diện theo dõi các lượt này đến khi worker báo trạng thái cuối cùng. Kết quả và bằng chứng đã ghi vẫn xem được.
+
+Trong kết quả của một lượt có telemetry, Test Engineer và Admin có thể chọn một phiên bản Oracle chưa dùng cho lượt đó để đánh giá lại. Backend chấm dữ liệu đã lưu và thêm kết quả vào lịch sử đánh giá. Verdict chính vẫn lấy từ phiên bản Oracle đã ghim cho campaign. Lượt đã hủy hoặc thiếu tệp telemetry sẽ bị backend từ chối.
 
 Backend nhóm dùng canonical JSON/YAML và Python API worker. Nó không dùng endpoint OpenSCENARIO/ScenarioRunner của backend cũ. Không diễn giải các ghi chú tự do thành route/event có thể thực thi.
 

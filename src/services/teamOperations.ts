@@ -18,7 +18,7 @@ export interface TeamRun {
   category: string; mapName: string | null; weatherPreset: string | null; sortOrder: number;
   verdict: string | null; contentHash: string | null; seed: number | null;
   startedAt: string | null; finishedAt: string | null; errorMessage: string | null;
-  attempt?: number; previousRunId?: string | null; isCurrent?: boolean; workerId?: string | null;
+  iteration?: number; attempt?: number; previousRunId?: string | null; isCurrent?: boolean; workerId?: string | null;
 }
 export interface RunProgress {
   runId: string; status: string; updatedAt: string | null;
@@ -32,6 +32,7 @@ export interface OracleConfig {
 export interface RunResult {
   runId: string; campaignId: string; campaignCode: string | null; campaignName: string; scenarioId: string; scenarioVersionId: string;
   scenarioCode: string; scenarioName: string; versionNumber: number; status: string; seed: number | null;
+  iteration?: number; attempt?: number;
   startedAt: string | null; finishedAt: string | null; outcome: string | null;
   telemetryReceivedAt: string | null;
   durationS: number | null; verdict: string | null; hasVideo: boolean; infraRetryCount: number;
@@ -78,6 +79,7 @@ export function operationsApi(client: TeamApiClient) {
     startCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/start`, { method: "POST" }),
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
     cancelCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/cancel`, { method: "POST" }),
+    rerunRun: (campaignId: string, runId: string) => client.request<TeamRun>(`/api/v1/campaigns/${id(campaignId)}/runs/${id(runId)}/rerun`, { method: "POST" }),
     listRuns: (campaignId: string) => client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`),
     availableReady: (query: ReadyVersionQuery = {}) => {
       const params = new URLSearchParams();
@@ -90,6 +92,7 @@ export function operationsApi(client: TeamApiClient) {
     rank: (body: PrioritizationInput) => client.request<RankResult>("/api/v1/prioritization/rank", write("POST", body)),
     listOracleConfigs: () => client.request<OracleConfig[]>("/api/v1/oracle-configs"),
     getRunResult: (runId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/result`),
+    reevaluateRun: (runId: string, oracleConfigId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/evaluations`, write("POST", { oracleConfigId })),
     getRunProgress: (runId: string) => client.request<RunProgress>(`/api/v1/runs/${id(runId)}/progress`),
     downloadRunResult: (runId: string, fileName = `oracle-${runId}.json`) => client.download(`/api/v1/runs/${id(runId)}/result`, fileName),
     runTelemetry: client.media
@@ -130,7 +133,8 @@ export function runToUi(r: TeamRun): ScenarioRun {
   return { id: r.id, campaignId: r.campaignId, scenarioId: r.scenarioId, scenarioName: r.scenarioName,
     scenarioVersion: `v${r.versionNumber}`, state, progress: state === "Queued" || state === "Cancelled" ? 0 : state === "Assigned" ? 10 : state === "Running" ? 35 : 100,
     verdict: r.verdict === "PASS" || r.verdict === "FAIL" || r.verdict === "ERROR" ? r.verdict : undefined,
-    randomSeed: r.seed ?? undefined, startedAt: r.startedAt ?? undefined, artifacts: ["oracle-result.json"],
+    repetition: r.iteration, randomSeed: r.seed ?? undefined, workerId: r.workerId ?? undefined,
+    retryOf: r.previousRunId ?? undefined, startedAt: r.startedAt ?? undefined, artifacts: ["oracle-result.json"],
     evidence: r.errorMessage ? [{ timestamp: r.finishedAt ?? "", rule: "Execution", measured: r.status,
       threshold: "Completed", note: r.errorMessage }] : [] };
 }
