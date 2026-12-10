@@ -248,7 +248,8 @@ export function campaignRow(page: Page, name = 'Safety regression') {
 }
 
 export async function openQueue(page: Page) {
-  await openSection(page, 'Execution queue');
+  await openSection(page, 'Campaigns');
+  await campaignRow(page).getByRole('button', { name: 'Runs', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Scenario runs', exact: true })).toBeVisible();
 }
 

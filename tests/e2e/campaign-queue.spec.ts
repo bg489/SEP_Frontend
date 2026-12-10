@@ -5,6 +5,22 @@ import {
 
 test.use({ devRole: 'TEST_ENGINEER' });
 
+test('Campaigns opens run history without a second sidebar item or a preemptive queue request', async ({ workspace: page, operations }) => {
+  operations.queue();
+  const sidebar = page.locator('aside.sidebar');
+  await expect(sidebar.getByRole('button', { name: 'Execution queue', exact: true })).toHaveCount(0);
+  await expect(sidebar.getByRole('button', { name: 'Campaigns', exact: true })).toHaveCount(1);
+  await openSection(page, 'Campaigns');
+  await expect(campaignRow(page)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Scenario runs', exact: true })).toHaveCount(0);
+  expect(operations.matching('GET', `/api/v1/campaigns/${ids.campaign}/runs`)).toHaveLength(0);
+
+  await campaignRow(page).getByRole('button', { name: 'Runs', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Scenario runs', exact: true })).toBeVisible();
+  await expect(resultPanel(page)).toContainText(runIds.rain);
+  await expect(sidebar.locator('.nav-item.active')).toHaveText('Campaigns');
+});
+
 test('FE-UT-046: campaign API failure is visible and Refresh recovers the library', async ({ workspace: page, operations }) => {
   await openSection(page, 'Campaigns');
   await expect(campaignRow(page)).toBeVisible();
