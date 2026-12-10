@@ -398,7 +398,8 @@ function AppContent() {
 
   useEffect(() => subscribeToApiActivity(setApiRequestCount), []);
 
-  const navigate = (target: Page) => {
+  const navigate = (requestedPage: Page) => {
+    const target = usesTeamBackend && requestedPage === "execution" ? "campaigns" : requestedPage;
     if (!usesTeamBackend && teamUtilityPages.includes(target)) {
       notify(vi ? "Chức năng này cần chế độ API của backend nhóm." : "This feature requires team backend API mode."); return;
     }
@@ -1148,7 +1149,7 @@ function AppContent() {
             <div className="nav-group" key={group}>
               <label>{group}</label>
               {navByRole[role]
-                .filter((n) => n.group === group && (usesTeamBackend || !teamUtilityPages.includes(n.id)))
+                .filter((n) => n.group === group && (usesTeamBackend ? n.id !== "execution" : !teamUtilityPages.includes(n.id)))
                 .map((n) => (
                   <button
                     className={"nav-item " + (page === n.id ? "active" : "")}
@@ -1351,7 +1352,7 @@ function AppContent() {
                 : (vi ? "Dữ liệu được đọc và ghi qua Redux Saga tới backend AutoScenarioX mới." : "Data is read and written through Redux Saga to the new AutoScenarioX backend.")}</span>
           </div>
           {isTeamDevAuth && <div className="capability-banner mock" role="note"><strong>Development authentication</strong><span>{vi ? "Dùng bộ chọn Vai trò Dev trên thanh trên cùng để đổi quyền kiểm thử. Tài khoản Dev không kiểm tra mật khẩu; việc chọn role không thay đổi database. Dùng Supabase khi cần đăng nhập thật." : "Use the Dev role selector in the top bar to switch test permissions. The Dev account does not verify a password, and selecting a role does not change the database. Use Supabase for real sign-in."}</span></div>}
-          {usesTeamBackend && ["execution", "run-detail", "nodes"].includes(page) && <div className="capability-banner mixed" role="note"><strong>{vi ? "Thực thi qua worker bên ngoài" : "Execution uses an external worker"}</strong><span>{vi ? "Start campaign tạo hàng đợi qua API. Worker Python phải nhận run, thực thi CARLA Low và gửi telemetry; frontend hiển thị kết luận backend trả về. Công cụ Worker API cho phép kiểm tra callback thủ công, không khởi động mô phỏng." : "Start campaign creates the API queue. The Python worker must claim runs, execute CARLA at Low quality and submit telemetry; the frontend displays the verdict returned by the backend. Worker API tools inspect manual callbacks and do not launch a simulation."}</span></div>}
+          {usesTeamBackend && ["campaigns", "run-detail", "nodes"].includes(page) && <div className="capability-banner mixed" role="note"><strong>{vi ? "Thực thi qua worker bên ngoài" : "Execution uses an external worker"}</strong><span>{vi ? "Start campaign tạo hàng đợi qua API. Worker Python phải nhận run, thực thi CARLA Low và gửi telemetry; frontend hiển thị kết luận backend trả về. Công cụ Worker API cho phép kiểm tra callback thủ công, không khởi động mô phỏng." : "Start campaign creates the API queue. The Python worker must claim runs, execute CARLA at Low quality and submit telemetry; the frontend displays the verdict returned by the backend. Worker API tools inspect manual callbacks and do not launch a simulation."}</span></div>}
           {usesTeamBackend && teamScenarioPages.includes(page) && <TeamScenarioWorkspace
             service={teamScenarios} page={page} initialScenarioId={editorScenarioId} onNotify={notify} />}
           {usesTeamBackend && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace

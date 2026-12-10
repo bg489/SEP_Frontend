@@ -83,8 +83,8 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
 
   await page.reload();
   await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
-  await openSection(page, 'Execution queue');
-  await openCampaign.click();
+  await openSection(page, 'Campaigns');
+  await campaignRow(page, name).getByRole('button', { name: 'Runs', exact: true }).click();
   const runRows = await expectRankedRunRows(page);
   const thirdHighwayRun = backend.runs(backend.campaigns.get(ids.created)!).find(run => run.scenarioVersionId === highway && run.iteration === 3)!;
   await runRows.nth(2).getByRole('button', { name: 'Inspect', exact: true }).click();
