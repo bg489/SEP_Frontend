@@ -254,7 +254,7 @@ test('start a campaign and inspect queued runs without an invented verdict', asy
   const start = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith(`/campaigns/${ids.campaign}/start`));
   await row.getByRole('button', { name: 'Start', exact: true }).click();
   await start;
-  await expect(page.getByRole('heading', { name: 'Execution & evidence', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Campaign library', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Scenario runs', exact: true })).toBeVisible();
   const run = page.getByRole('row').filter({ hasText: 'Rain crossing' }).filter({ hasText: 'Pending' });
   await expect(run).toContainText('Queued');
@@ -282,5 +282,5 @@ test('rerun requires acknowledgement and closing confirmation sends no request',
   await rerun.click();
   await request;
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Execution & evidence', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Campaign library', exact: true })).toBeVisible();
 });

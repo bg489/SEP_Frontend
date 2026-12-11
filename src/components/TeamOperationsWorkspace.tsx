@@ -112,6 +112,8 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const [runSettingsWarning, setRunSettingsWarning] = useState("");
   const builderDialogRef = useModalDialog(builderOpen, 'input[name="campaignName"]');
   const [campaignForm, setForm] = useState<CampaignForm>(newForm);
+  const [runsOpen, setRunsOpen] = useState(false);
+  const runsPanelRef = useRef<HTMLElement>(null);
   const [readyPage, setReadyPage] = useState<TeamPage<ReadyVersion> | null>(null);
   const [readyCache, setReadyCache] = useState<Record<string, ReadyVersion>>({});
   const [readyLoading, setReadyLoading] = useState(false);
@@ -147,7 +149,9 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   const isWorkerPage = page === "nodes";
   const isOraclePage = page === "oracles";
   const isPriorityPage = page === "priority";
-  const isExecutionPage = ["execution", "run-detail", "failures", "review", "report"].includes(page);
+  const isCampaignPage = page === "campaigns";
+  const isExecutionPage = (isCampaignPage && runsOpen)
+    || ["execution", "run-detail", "failures", "review", "report"].includes(page);
   const iterations = Number(form.iterations);
   const baseSeed = form.baseSeed === "" ? null : Number(form.baseSeed);
   const iterationsValid = Number.isInteger(iterations) && iterations >= 1 && iterations <= MAX_ITERATIONS;
@@ -196,6 +200,12 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
   };
 
   useEffect(() => { setNotice(""); }, [page]);
+  useEffect(() => {
+    if (!isCampaignPage) setRunsOpen(false);
+  }, [isCampaignPage]);
+  useEffect(() => {
+    if (isCampaignPage && runsOpen) runsPanelRef.current?.scrollIntoView?.({ block: "start" });
+  }, [isCampaignPage, runsOpen, campaignId]);
   useLayoutEffect(() => () => { inspectionVersion.current += 1; }, [api, campaignId, page, runId]);
 
   useEffect(() => {
@@ -393,6 +403,15 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       }
     });
   };
+  const chooseCampaign = (id: string) => { setCampaignId(id); setRank(null); };
+  const openRuns = (id: string) => {
+    chooseCampaign(id);
+    if (isCampaignPage && runsOpen && campaignId === id) {
+      runsPanelRef.current?.scrollIntoView?.({ block: "start" });
+    }
+    if (isCampaignPage || !isExecutionPage) setRunsOpen(true);
+    if (!isCampaignPage && !isExecutionPage) onNavigate?.("campaigns");
+  };
   const startCampaign = (campaign: TeamCampaign, rerun = false) => {
     if (!canManage || (rerun ? !canRerunCampaign(campaign) : !canStartCampaign(campaign))) return;
     void perform(campaignExecutionKey(campaign), async () => {
@@ -401,9 +420,8 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       if (started?.id === campaign.id) {
         setCampaigns(current => current.map(item => item.id === campaign.id ? started : item));
       }
-      setCampaignId(campaign.id); setRerunTarget(null); setRerunAccepted(false); changed();
+      openRuns(campaign.id); setRerunTarget(null); setRerunAccepted(false); changed();
       announce(t("Runs queued in the database. Start the existing Python worker manually to execute them in CARLA (Low quality); see Worker setup for instructions.", "Đã xếp run vào database. Chạy worker Python hiện có thủ công để thực thi trong CARLA (chất lượng Low); xem hướng dẫn ở Cấu hình worker."));
-      onNavigate?.("execution");
     });
   };
   const confirmCancellation = async () => {
@@ -474,7 +492,6 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       }
     });
   };
-  const chooseCampaign = (id: string) => { setCampaignId(id); setRank(null); };
   const reevaluateRun = (source: RunResult, oracleConfigId: string) => action.run(reevaluationKey(source.runId), async () => {
     const inspection = inspectionVersion.current;
     const evaluated = await api.reevaluateRun(source.runId, oracleConfigId);
@@ -562,7 +579,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     {isExecutionPage && selectedRunId && (selectedRunStatus === "Claimed" || selectedRunStatus === "Running") && <RunProgressPanel client={client} runId={selectedRunId} />}
     <section className="ops-intro card">
       <div><span className="ops-eyebrow">AUTOSCENARIOX · {t("CONNECTED WORKSPACE", "KHÔNG GIAN KẾT NỐI")}</span>
-        <h2>{isWorkerPage ? t("CARLA worker", "Worker CARLA") : isOraclePage ? t("Oracle configurations", "Cấu hình Oracle") : isPriorityPage ? t("Scenario prioritization", "Ưu tiên scenario") : isExecutionPage ? t("Execution & evidence", "Thực thi & bằng chứng") : t("Test campaigns", "Chiến dịch kiểm thử")}</h2>
+        <h2>{isWorkerPage ? t("CARLA worker", "Worker CARLA") : isOraclePage ? t("Oracle configurations", "Cấu hình Oracle") : isPriorityPage ? t("Scenario prioritization", "Ưu tiên scenario") : isCampaignPage ? t("Test campaigns", "Chiến dịch kiểm thử") : t("Execution & evidence", "Thực thi & bằng chứng")}</h2>
         <p>{isWorkerPage ? t("Save a local reference profile and follow the manual worker instructions. The current backend does not expose worker management APIs.", "Lưu hồ sơ tham khảo cục bộ và làm theo hướng dẫn chạy worker thủ công. Backend hiện chưa có API quản lý worker.") : t("READY scenario versions, campaign configuration and simulation results come from the team backend.", "Phiên bản scenario READY, cấu hình campaign và kết quả mô phỏng được lấy từ backend của nhóm.")}</p>
       </div>
       <div className="ops-actions"><button className="btn btn-secondary" disabled={loading} onClick={() => { if (isWorkerPage) { const profile = loadLocalWorkerProfile(); setWorker(profile); setWorkerForm(profile); setWorkerDirty(false); setNotice(""); } else setRevision(value => value + 1); }}>{loading ? spinner : <Icon name="refresh" />}{t("Refresh", "Làm mới")}</button>
@@ -597,7 +614,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         <p className="ops-note">{t("Worker authentication currently requires backend Auth:Mode=Dev. Set ASX_DEV_ROLE=TEST_ENGINEER (or ADMIN); campaign_worker.py sends X-Asx-Dev-Role without an email/password login. Signing in to the web does not sign in the worker, which does not send Supabase Bearer tokens. The launcher starts CARLA with -quality-level=Low; browser settings do not change the worker code.", "Worker hiện yêu cầu backend Auth:Mode=Dev. Đặt ASX_DEV_ROLE=TEST_ENGINEER (hoặc ADMIN); campaign_worker.py gửi X-Asx-Dev-Role, không cần đăng nhập email/mật khẩu trong chế độ Dev. Đăng nhập web không đăng nhập cho worker; worker hiện không gửi Bearer token Supabase. Launcher khởi động CARLA với -quality-level=Low; cấu hình trình duyệt không thay đổi mã worker.")}</p>
         <pre className="ops-log">{manualWorkerCommand}</pre>
         <p className="ops-note">{t("Supported maps: Town01, Town01_Opt; Town02, Town02_Opt; Town03, Town03_Opt; Town04, Town04_Opt; Town05, Town05_Opt; Town10HD, Town10HD_Opt. The worker selects the exact map from each run's execution package, including campaigns with different maps. Plain maps and _Opt variants are distinct; a missing map is reported as an infrastructure error without substituting another map. Stored SUT and event settings still depend on recorder support; inspect the actual telemetry and terminal logs. Do not use --simulate or --fixture when collecting real CARLA evidence.", "12 map được hỗ trợ: Town01, Town01_Opt; Town02, Town02_Opt; Town03, Town03_Opt; Town04, Town04_Opt; Town05, Town05_Opt; Town10HD, Town10HD_Opt. Worker chọn đúng map từ execution package của từng run, kể cả campaign có nhiều map. Map thường và bản _Opt là hai lựa chọn riêng; thiếu map sẽ báo lỗi hạ tầng, không tự thay map khác. Cấu hình SUT và event vẫn phụ thuộc hỗ trợ của recorder; hãy xem telemetry thực tế và log terminal. Không dùng --simulate hoặc --fixture khi cần bằng chứng CARLA thực tế.")}</p>
-        {onNavigate && <div className="ops-actions"><button className="btn btn-secondary" onClick={() => onNavigate("execution")}>{t("Open execution queue", "Mở hàng đợi thực thi")}<Icon name="arrow-right" /></button></div>}
+        {onNavigate && <div className="ops-actions"><button className="btn btn-secondary" onClick={() => onNavigate("campaigns")}>{t("Open campaigns", "Mở danh sách campaign")}<Icon name="arrow-right" /></button></div>}
       </section>
     </> : isOraclePage ? <section className="card ops-panel"><h3>{t("Versioned test oracles", "Test Oracle có phiên bản")}</h3><p className="ops-note">{t("These are the actual backend thresholds. Editing oracle configurations is not exposed by the current backend API.", "Đây là ngưỡng thực tế từ backend. API backend hiện chưa hỗ trợ chỉnh sửa cấu hình Oracle.")}</p><div className="ops-oracle-grid">{oracles.map(config => <article className="ops-oracle" key={config.id}><span className="ops-status">v{config.version}</span><h4>{config.name}</h4><p>{config.description}</p><dl><div><dt>{t("Speed tolerance", "Dung sai tốc độ")}</dt><dd>{config.speedingToleranceKmh} km/h</dd></div><div><dt>{t("Minimum speeding duration", "Thời gian vượt tốc tối thiểu")}</dt><dd>{config.speedingMinDurationS} s</dd></div><div><dt>{t("Maximum standstill", "Dừng xe tối đa")}</dt><dd>{config.freezingMaxStillS} s</dd></div><div><dt>TTC</dt><dd>{config.ttcThresholdS} s</dd></div><div><dt>{t("Goal tolerance", "Dung sai đích đến")}</dt><dd>{config.routeGoalToleranceM} m</dd></div></dl><small>{safeDate(config.createdAt, locale)}<br />{config.id}</small></article>)}</div>{!loading && !oracles.length && <div className="ops-empty">{t("No oracle configuration returned by the backend. Apply the backend database migrations.", "Backend chưa có cấu hình Oracle. Cần áp dụng migration database của backend.")}</div>}</section> : <>
       <section className="ops-stats"><article className="card"><Icon name="campaigns" /><span>{t("Campaigns", "Campaign")}</span><strong>{campaigns.length}</strong></article><article className="card"><Icon name="play" /><span>{t("Running", "Đang chạy")}</span><strong>{campaigns.filter(item => item.status === "Running").length}</strong></article><article className="card"><Icon name="clock" /><span>{t("Queued", "Trong hàng đợi")}</span><strong>{campaigns.filter(item => ["Draft", "Queued"].includes(item.status)).length}</strong></article><article className="card"><Icon name="check" /><span>{t("Completed", "Hoàn tất")}</span><strong>{campaigns.filter(item => ["Completed", "NeedsReview"].includes(item.status)).length}</strong></article></section>
@@ -645,7 +662,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         </div>}
       </section> : <>
         <section className="card ops-panel"><div className="ops-panel-heading"><div><h3>{t("Campaign library", "Danh sách campaign")}</h3><p>{t("Select a campaign to inspect its versioned scenarios and runs.", "Chọn campaign để xem phiên bản scenario và các run.")}</p></div><label className="ops-search"><Icon name="search" /><input placeholder={t("Search name, code or status…", "Tìm tên, mã hoặc trạng thái…")} value={campaignFilter} onChange={event => setCampaignFilter(event.target.value)} /></label></div>
-          <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Campaign", "Campaign")}</th><th>{t("Status", "Trạng thái")}</th><th>{t("Scenarios / SUT", "Scenario / SUT")}</th><th>{t("Progress", "Tiến độ")}</th><th>{t("Estimate", "Ước lượng")}</th><th>{t("Actions", "Thao tác")}</th></tr></thead><tbody>{visibleCampaigns.map(campaign => <tr key={campaign.id} className={campaign.id === campaignId ? "selected" : ""}><td><button className="ops-text-button" onClick={() => chooseCampaign(campaign.id)}>{campaign.name}</button><small>{campaign.code} · {campaign.owner}</small></td><td><span className={`ops-status ${campaign.status === "Completed" ? "good" : ""}`}>{campaignStatusLabel(campaign)}</span></td><td>{campaign.scenarioVersionIds.length} {t("versions", "phiên bản")}<small>{campaign.sut.type} · {campaign.sut.behavior}</small></td><td><div className="ops-progress"><span style={{ width: `${Math.min(100, Math.max(0, campaign.progress))}%` }} /></div><small>{campaign.progress}% · PASS {campaign.passRate}% · {campaign.failedRuns} {t("failed", "lỗi")}</small></td><td>{campaign.estimatedDuration}<small>{t("Content-based estimate", "Ước lượng theo nội dung")}</small></td><td><div className="ops-actions"><button className="btn btn-secondary" onClick={() => { chooseCampaign(campaign.id); onNavigate?.("execution"); }}><Icon name="eye" />{t("Runs", "Run")}</button>{canManage && editable(campaign) && <button className="btn btn-secondary" onClick={() => openBuilder(campaign)}>{t("Edit", "Sửa")}</button>}{canManage && canStartCampaign(campaign) && <button className="btn btn-primary" disabled={pending(campaignExecutionKey(campaign))} onClick={() => startCampaign(campaign)}>{pending(campaignExecutionKey(campaign)) ? spinner : <Icon name="play" />}{t("Start", "Chạy")}</button>}
+          <div className="ops-table-scroll"><table className="ops-table"><thead><tr><th>{t("Campaign", "Campaign")}</th><th>{t("Status", "Trạng thái")}</th><th>{t("Scenarios / SUT", "Scenario / SUT")}</th><th>{t("Progress", "Tiến độ")}</th><th>{t("Estimate", "Ước lượng")}</th><th>{t("Actions", "Thao tác")}</th></tr></thead><tbody>{visibleCampaigns.map(campaign => <tr key={campaign.id} className={campaign.id === campaignId ? "selected" : ""}><td><button className="ops-text-button" onClick={() => chooseCampaign(campaign.id)}>{campaign.name}</button><small>{campaign.code} · {campaign.owner}</small></td><td><span className={`ops-status ${campaign.status === "Completed" ? "good" : ""}`}>{campaignStatusLabel(campaign)}</span></td><td>{campaign.scenarioVersionIds.length} {t("versions", "phiên bản")}<small>{campaign.sut.type} · {campaign.sut.behavior}</small></td><td><div className="ops-progress"><span style={{ width: `${Math.min(100, Math.max(0, campaign.progress))}%` }} /></div><small>{campaign.progress}% · PASS {campaign.passRate}% · {campaign.failedRuns} {t("failed", "lỗi")}</small></td><td>{campaign.estimatedDuration}<small>{t("Content-based estimate", "Ước lượng theo nội dung")}</small></td><td><div className="ops-actions"><button className="btn btn-secondary" onClick={() => openRuns(campaign.id)}><Icon name="eye" />{t("Runs", "Run")}</button>{canManage && editable(campaign) && <button className="btn btn-secondary" onClick={() => openBuilder(campaign)}>{t("Edit", "Sửa")}</button>}{canManage && canStartCampaign(campaign) && <button className="btn btn-primary" disabled={pending(campaignExecutionKey(campaign))} onClick={() => startCampaign(campaign)}>{pending(campaignExecutionKey(campaign)) ? spinner : <Icon name="play" />}{t("Start", "Chạy")}</button>}
           {canManage && canRerunCampaign(campaign) && <button className="btn btn-secondary" disabled={pending(campaignExecutionKey(campaign))} onClick={() => { setRerunTarget(campaign); setRerunAccepted(false); }}>{t("Rerun…", "Chạy lại…")}</button>}
           {canManage && cancellable(campaign) && <button className="btn btn-danger" disabled={pending(campaignExecutionKey(campaign))} onClick={() => { setCancelError(""); setCancelTarget(campaign); }}>{t("Cancel campaign", "Hủy campaign")}</button>}</div></td></tr>)}</tbody></table></div>{!loading && !visibleCampaigns.length && <div className="ops-empty">{campaignFilter ? t("No campaign matches your search.", "Không có campaign khớp tìm kiếm.") : t("No campaigns yet. Build a campaign from published READY scenario versions.", "Chưa có campaign. Hãy tạo từ các phiên bản scenario READY đã xuất bản.")}</div>}
         </section>
@@ -657,18 +674,17 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
             {t("This backend version does not report campaign repetitions or base seed.", "Phiên bản backend này chưa trả số lần lặp hoặc seed gốc của campaign.")}
             {canManage && selected.runCount > 0 && t(" Rerunning with retained history requires the current backend.", " Cần backend hiện hành để chạy lại campaign và giữ lịch sử.")}
           </p>}
-          {!isExecutionPage && <div className="ops-actions ops-section-space">
+          {isCampaignPage && <div className="ops-actions ops-section-space">
             {canRankCampaign ? <button className="btn btn-secondary" onClick={() => {
               setRankSource("campaign"); setRank(null); onNavigate?.("priority");
             }}><Icon name="priority" />{t("Prioritize this suite", "Ưu tiên bộ test")}</button>
               : selected.scenarioVersionIds.length > 0 && <button className="btn btn-secondary" onClick={() => {
                 analyzeSavedVersions(selected); onNavigate?.("priority");
               }}><Icon name="priority" />{t("Analyze saved version IDs", "Phân tích theo ID phiên bản đã lưu")}</button>}
-            <button className="btn btn-primary" onClick={() => onNavigate?.("execution")}><Icon name="play" />{t("Execution & results", "Thực thi & kết quả")}</button>
           </div>}
           <details className="ops-section-space"><summary>{t("Full campaign details", "Chi tiết campaign đầy đủ")}</summary><pre className="ops-json">{pretty(selected)}</pre></details>
         </section>}
-        {isExecutionPage && selected && <section className="card ops-panel">
+        {isExecutionPage && selected && <section className="card ops-panel" ref={runsPanelRef}>
           <div className="ops-panel-heading"><div><h3>{t("Scenario runs", "Các run scenario")}</h3><p>{t("The list includes previous attempts. Active runs refresh about every 15 seconds while this tab is visible.", "Danh sách gồm cả các lần thử trước. Các lượt đang hoạt động được cập nhật khoảng 15 giây một lần khi tab đang mở.")}</p></div>{onNavigate && <button className="btn btn-secondary" onClick={() => onNavigate("nodes")}><Icon name="nodes" />{t("Worker status", "Trạng thái worker")}</button>}</div>
           {hasWorkerStopPending && <p className="ops-callout" role="status">
             <strong>{t("Waiting for worker confirmation.", "Đang chờ worker xác nhận.")}</strong>{" "}

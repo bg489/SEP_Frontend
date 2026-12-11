@@ -37,9 +37,10 @@ test.beforeEach(async ({ page, backend, operations }) => {
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [baseline, alternative] }));
 });
 
-async function openCompletedRun(page: Page, section = 'Execution queue') {
+async function openCompletedRun(page: Page, section = 'Campaigns') {
   await openSection(page, section);
-  await campaignRow(page, 'Completed campaign').getByRole('button', { name: 'Completed campaign', exact: true }).click();
+  const button = section === 'Campaigns' ? 'Runs' : 'Completed campaign';
+  await campaignRow(page, 'Completed campaign').getByRole('button', { name: button, exact: true }).click();
   const result = resultPanel(page);
   await expect(result).toContainText(runIds.completed);
   return result;
