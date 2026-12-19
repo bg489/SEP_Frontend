@@ -1,6 +1,6 @@
 import { beginApiActivity } from "./apiActivity";
 import { authApiBaseUrl, isTeamDevAuth } from "./authConfig";
-import { expireTokenSession, getSessionGeneration, getTokenSession, storeTokenSession } from "./authToken";
+import { expireTokenSession, getSessionGeneration, getTokenSession, rotateTokenSession } from "./authToken";
 import { getDevRole } from "./devRole";
 
 export interface TeamValidationIssue { tier?: string; path: string; message: string }
@@ -67,8 +67,8 @@ export async function refreshTeamSession(): Promise<void> {
         throw await problemFrom(response);
       }
       const next = await response.json() as RefreshedSession;
-      if (!next.accessToken || !next.refreshToken || !Number.isFinite(next.expiresIn)) throw new TeamApiError(502, { title: "The backend returned an invalid authentication session." });
-      if (generation === getSessionGeneration()) storeTokenSession({ accessToken: next.accessToken, refreshToken: next.refreshToken, expiresAt: Date.now() + next.expiresIn * 1000 });
+      if (!next.accessToken || !next.refreshToken || !Number.isFinite(next.expiresIn) || next.expiresIn <= 0) throw new TeamApiError(502, { title: "The backend returned an invalid authentication session." });
+      rotateTokenSession({ accessToken: next.accessToken, refreshToken: next.refreshToken, expiresAt: Date.now() + next.expiresIn * 1000 }, generation);
     } finally { finish(); }
   })().finally(() => { refreshRequest = null; });
   return refreshRequest;

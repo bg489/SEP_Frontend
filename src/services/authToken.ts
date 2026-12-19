@@ -25,8 +25,17 @@ export function getTokenSession(): TokenSession | null { return session ? { ...s
 export function getSessionGeneration(): number { return generation; }
 
 export function storeTokenSession(value: TokenSession | null): void {
-  session = value ? { ...value } : null;
   generation += 1;
+  persistSession(value);
+}
+
+// Rotating credentials keeps the same signed-in identity during /auth/me.
+export function rotateTokenSession(value: TokenSession, expectedGeneration: number): void {
+  if (session && generation === expectedGeneration) persistSession(value);
+}
+
+function persistSession(value: TokenSession | null): void {
+  session = value ? { ...value } : null;
   try {
     if (value) window.sessionStorage.setItem(sessionKey, JSON.stringify(value));
     else window.sessionStorage.removeItem(sessionKey);

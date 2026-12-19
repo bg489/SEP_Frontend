@@ -23,8 +23,36 @@ describe("Account forms", () => {
     expect(Array.from((roles as HTMLSelectElement).options).map(o => o.value)).toEqual(["Scenario Engineer", "Test Engineer", "Test Reviewer"]);
     await user.type(screen.getByLabelText("Full name"), "New Reviewer"); await user.type(screen.getByLabelText("Work email"), "new@example.invalid");
     await user.type(screen.getByLabelText("Password", { exact: true }), "fixture-password"); await user.selectOptions(roles, "Test Reviewer");
+    await user.type(screen.getByLabelText("Confirm password"), "fixture-password");
     await user.click(screen.getByRole("button", { name: "Create account" }));
     expect(props.onRegister).toHaveBeenCalledWith({ name: "New Reviewer", email: "new@example.invalid", password: "fixture-password", role: "Test Reviewer" });
+  });
+  it("rejects a blank name or password mismatch and drops passwords when switching back", async () => {
+    const props = mount();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    const create = screen.getByRole("button", { name: "Create account" });
+    await user.type(screen.getByLabelText("Full name"), "   ");
+    await user.type(screen.getByLabelText("Work email"), "user@example.invalid");
+    await user.type(screen.getByLabelText("Password", { exact: true }), "fixture-password");
+    await user.type(screen.getByLabelText("Confirm password"), "wrong-password");
+    await user.click(create);
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter your full name");
+    await user.type(screen.getByLabelText("Full name"), "Reviewer");
+    await user.click(create);
+    expect(screen.getByRole("alert")).toHaveTextContent("Passwords do not match");
+    expect(props.onRegister).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Back to sign in" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Password", { exact: true })).toHaveValue("");
+    expect(screen.getByLabelText("Work email")).toHaveValue("user@example.invalid");
+  });
+  it("removes the signup link tokens and requires a normal login", () => {
+    window.history.replaceState(null, "", "/#type=signup&access_token=fixture&refresh_token=fixture");
+    const props = mount();
+    expect(window.location.hash).toBe("");
+    expect(screen.getByRole("status")).toHaveTextContent("Sign in with the email you just registered");
+    expect(props.onLogin).not.toHaveBeenCalled();
   });
   it("busy authentication disables fields and submission", () => {
     const props = mount(true); const button = screen.getByRole("button", { name: "Please wait…" }); expect(button).toBeDisabled();

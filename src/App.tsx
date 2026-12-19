@@ -49,6 +49,7 @@ import {
   logoutRequested,
   passwordResetRequested,
   resetPasswordRequested,
+  clearAuthFeedback,
   registerRequested,
   switchDevRoleRequested,
 } from "./features/auth/authSlice";
@@ -1103,6 +1104,7 @@ function AppContent() {
         busy={auth.busy}
         error={auth.error}
         notice={auth.message}
+        onClearFeedback={() => dispatch(clearAuthFeedback())}
         onLogin={(input) => dispatch(loginRequested(input))}
         onRegister={(input) => dispatch(registerRequested(input))}
         onRequestPasswordReset={(email) => dispatch(passwordResetRequested(email))}

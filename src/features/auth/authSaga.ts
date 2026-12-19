@@ -5,6 +5,7 @@ import type { DemoUser, UserRole } from "../../types";
 import { authApi, StaleAuthRequestError, type AdminUser, type AuthSession, type LoginInput, type RegisterInput, type RegistrationResult, type ResetPasswordInput, type ChangePasswordInput } from "../../services/authApi";
 import { getAccessToken, getSessionGeneration, sessionExpiredEvent, setAccessToken } from "../../services/authToken";
 import { isTeamDevAuth } from "../../services/authConfig";
+import { TeamApiError } from "../../services/teamClient";
 import { setDevRole, type DevRole } from "../../services/devRole";
 import {
   authAnonymous,
@@ -44,12 +45,25 @@ function* bootstrapAuth() {
   try {
     const user: DemoUser = yield call(authApi.currentUser);
     if (generation !== getSessionGeneration()) return;
-    yield put(authSucceeded({ user, accessToken: token }));
+    yield put(authSucceeded({ user, accessToken: getAccessToken() }));
   } catch {
     if (generation !== getSessionGeneration()) return;
     setAccessToken(null);
     yield put(authAnonymous());
   }
+}
+
+function accountError(error: unknown, fallback: string): string {
+  if (error instanceof TeamApiError) {
+    if (error.code === "EMAIL_ALREADY_REGISTERED") return "This email is already registered. Sign in or reset your password.";
+    if (error.code === "AUTH_UNAVAILABLE" || error.status === 0 || error.status >= 500) return "The sign-in service is unavailable. Please try again later.";
+    if (error.status === 429) return "Too many requests. Wait a moment before trying again.";
+    if (error.code === "INVALID_CREDENTIALS" || error.status === 401) {
+      if (/email not confirmed/i.test(error.message)) return "Confirm your email before signing in.";
+      return "Incorrect email or password.";
+    }
+  }
+  return error instanceof Error ? error.message : fallback;
 }
 
 function* signIn(action: PayloadAction<LoginInput>) {
@@ -61,7 +75,7 @@ function* signIn(action: PayloadAction<LoginInput>) {
   } catch (error) {
     if (error instanceof StaleAuthRequestError) return;
     setAccessToken(null);
-    yield put(authFailed(error instanceof Error ? error.message : "Unable to sign in."));
+    yield put(authFailed(accountError(error, "Unable to sign in.")));
   }
 }
 
@@ -73,7 +87,7 @@ function* register(action: PayloadAction<RegisterInput>) {
     else yield put(authDemoCompleted(result.message));
   } catch (error) {
     if (error instanceof StaleAuthRequestError) return;
-    yield put(authFailed(error instanceof Error ? error.message : "Unable to create account."));
+    yield put(authFailed(accountError(error, "Unable to create account.")));
   }
 }
 
