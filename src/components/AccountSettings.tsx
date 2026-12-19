@@ -51,7 +51,7 @@ export function AccountSettings() {
       </form>
       <form ref={passwordForm} className="card profile-form" aria-busy={busy} onSubmit={password}>
         <h3>{text("Change password", "Đổi mật khẩu")}</h3>
-        {isTeamDevAuth && <p>{text("Password changes require signing in with your Supabase account.", "Đổi mật khẩu yêu cầu đăng nhập bằng tài khoản Supabase.")}</p>}
+        {isTeamDevAuth && <p>{text("Sign in with a Local or Supabase account to change your password.", "Đăng nhập bằng tài khoản Local hoặc Supabase để đổi mật khẩu.")}</p>}
         <label>{text("Current password", "Mật khẩu hiện tại")}<input name="currentPassword" type="password" autoComplete="current-password" required disabled={busy || isTeamDevAuth} /></label>
         <label>{text("New password", "Mật khẩu mới")}<input name="newPassword" type="password" autoComplete="new-password" minLength={8} required disabled={busy || isTeamDevAuth} /></label>
         <label>{text("Confirm new password", "Xác nhận mật khẩu mới")}<input name="confirmPassword" type="password" autoComplete="new-password" minLength={8} required disabled={busy || isTeamDevAuth} /></label>

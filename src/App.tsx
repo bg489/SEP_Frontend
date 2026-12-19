@@ -22,7 +22,7 @@ import { WorkerProtocolPanel } from "./components/WorkerProtocolPanel";
 import { TeamFailureAnalysisWorkspace } from "./components/TeamFailureAnalysisWorkspace";
 import { TeamCoveragePanel } from "./components/TeamCoveragePanel";
 import { TeamScenarioService } from "./services/teamScenarios";
-import { moduleSource, teamAnalysisPages, teamOperationPages, teamScenarioPages, teamUtilityPages, usesTeamBackend } from "./services/backendCapabilities";
+import { teamAnalysisPages, teamOperationPages, teamScenarioPages, teamUtilityPages, usesTeamBackend } from "./services/backendCapabilities";
 import { isTeamDevAuth } from "./services/authConfig";
 import { DevRoleSelect } from "./components/DevRoleSelect";
 import { getDevRole } from "./services/devRole";
@@ -1341,18 +1341,6 @@ function AppContent() {
               <i /> Loading workspace data
             </div>
           )}
-          <div className={`capability-banner ${moduleSource(page, role)}`} role="note">
-            <strong>{moduleSource(page, role) === "mock" ? (vi ? "Dữ liệu mẫu" : "Mock data") : moduleSource(page, role) === "mixed" ? (vi ? "Nguồn dữ liệu theo chức năng" : "Data source by feature") : (vi ? "Backend nhóm · API thật" : "Team backend · Live API")}</strong>
-            <span>{moduleSource(page, role) === "mock"
-              ? (vi ? "Backend mới chưa có API cho chức năng này. Thao tác chỉ dùng dữ liệu mẫu trên trình duyệt." : "The new backend has no API for this module. Actions use browser mock data.")
-              : moduleSource(page, role) === "mixed"
-                ? page === "oracles"
-                  ? (vi ? "Cấu hình Oracle phía trên lấy từ backend. Form chỉnh sửa mẫu phía dưới chỉ lưu trong trình duyệt, không thay đổi ngưỡng đánh giá thật." : "The Oracle configurations above come from the backend. The demo editor below saves only in this browser and does not change actual evaluation thresholds.")
-                   : (vi ? "Kịch bản, coverage, chiến dịch, kết quả chạy, phân tích lỗi và quản trị lấy từ API. Tổng quan được tổng hợp từ các dữ liệu backend." : "Scenarios, coverage, campaigns, run results, failure analysis and administration use the API. Overview summaries are derived from backend records.")
-                : (vi ? "Dữ liệu được đọc và ghi qua Redux Saga tới backend AutoScenarioX mới." : "Data is read and written through Redux Saga to the new AutoScenarioX backend.")}</span>
-          </div>
-          {isTeamDevAuth && <div className="capability-banner mock" role="note"><strong>Development authentication</strong><span>{vi ? "Dùng bộ chọn Vai trò Dev trên thanh trên cùng để đổi quyền kiểm thử. Tài khoản Dev không kiểm tra mật khẩu; việc chọn role không thay đổi database. Dùng Supabase khi cần đăng nhập thật." : "Use the Dev role selector in the top bar to switch test permissions. The Dev account does not verify a password, and selecting a role does not change the database. Use Supabase for real sign-in."}</span></div>}
-          {usesTeamBackend && ["campaigns", "run-detail", "nodes"].includes(page) && <div className="capability-banner mixed" role="note"><strong>{vi ? "Thực thi qua worker bên ngoài" : "Execution uses an external worker"}</strong><span>{vi ? "Start campaign tạo hàng đợi qua API. Worker Python phải nhận run, thực thi CARLA Low và gửi telemetry; frontend hiển thị kết luận backend trả về. Công cụ Worker API cho phép kiểm tra callback thủ công, không khởi động mô phỏng." : "Start campaign creates the API queue. The Python worker must claim runs, execute CARLA at Low quality and submit telemetry; the frontend displays the verdict returned by the backend. Worker API tools inspect manual callbacks and do not launch a simulation."}</span></div>}
           {usesTeamBackend && teamScenarioPages.includes(page) && <TeamScenarioWorkspace
             service={teamScenarios} page={page} initialScenarioId={editorScenarioId} onNotify={notify} />}
           {usesTeamBackend && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
@@ -1975,7 +1963,7 @@ function pageDescription(page: Page) {
       "Order scenarios to reveal faults earlier and compare APFD effectiveness.",
     failures:
       "Review oracle evidence, recurring patterns and root-cause explanations.",
-    nodes: usesTeamBackend ? "Keep a local worker reference profile and inspect manual startup instructions." : "Monitor CARLA workers and available simulation capacity.",
+    nodes: usesTeamBackend ? "Check worker status and start the local CARLA worker when available." : "Monitor CARLA workers and available simulation capacity.",
     oracles: "Manage the safety rules used to evaluate each simulation run.",
     "scenario-editor":
       "Configure a scenario and validate it automatically before testing.",

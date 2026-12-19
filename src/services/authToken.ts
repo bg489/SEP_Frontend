@@ -1,5 +1,6 @@
-// Keep team-backend credentials separate from tokens issued by the previous API.
-const sessionKey = "autoscenariox.team-api.session";
+import { isTeamLocalAuth } from "./authConfig";
+
+const sessionKey = isTeamLocalAuth ? "autoscenariox.local-api.session" : "autoscenariox.team-api.session";
 export const sessionExpiredEvent = "autoscenariox:team-session-expired";
 
 export interface TokenSession {

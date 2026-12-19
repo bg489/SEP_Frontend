@@ -20,6 +20,38 @@
   gap: 8px;
 }
 
+.admin-worker-runtime-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.admin-worker-health {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin-worker-health::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.admin-worker-health.healthy { color: #16623c; background: #e7f7ee; border-color: #b7e3ca; }
+.admin-worker-health.offline { color: #a32d36; background: #fff0f1; border-color: #f0c6ca; }
+.admin-worker-health.untested { color: #82540d; background: #fff7e5; border-color: #ead4a3; }
+.admin-worker-health.disabled { color: #49576a; background: #eff3f7; border-color: #d6dee8; }
+
 .admin-worker-test-actions { margin-top: 12px; }
 .admin-worker-test-details { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
 .admin-worker-test-details dt { color: #596981; font-size: 12px; }

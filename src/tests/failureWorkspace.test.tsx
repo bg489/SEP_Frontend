@@ -19,7 +19,7 @@ describe("FE-UT-050 failure analysis", () => {
     const verify = await screen.findByRole("button", { name: "Verify classifications" });
     await waitFor(() => expect(screen.getByText("Evidence for campaign-a")).toBeVisible());
     if (role === "Test Reviewer" || role === "Administrator") expect(verify).toBeEnabled(); else expect(verify).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Find similar failures" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Link matching campaign runs" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Generate failure report" })).toBeDisabled();
   });
   it("a 403 verification error preserves the current workflow step", async () => {
@@ -28,7 +28,7 @@ describe("FE-UT-050 failure analysis", () => {
       return path === "/api/v1/campaigns" ? campaigns : analysis("campaign-a");
     }); mount(request); const verify = await screen.findByRole("button", { name: "Verify classifications" }); await waitFor(() => expect(verify).toBeEnabled());
     await userEvent.click(verify); expect(await screen.findByRole("alert")).toHaveTextContent("Reviewer access required");
-    expect(screen.getByRole("button", { name: "Find similar failures" })).toBeDisabled(); expect(verify).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Link matching campaign runs" })).toBeDisabled(); expect(verify).toBeEnabled();
   });
   it("FE-UT-051 regroup requires acknowledgement and Cancel sends no mutation", async () => {
     const request = vi.fn(async (path: string) => path === "/api/v1/campaigns" ? campaigns : analysis("campaign-a")); mount(request);
@@ -72,6 +72,28 @@ async function firstFault() {
 }
 
 describe("BA03 per-fault review and historical runs", () => {
+  it("links matching runs within the campaign and unlocks the explanation step", async () => {
+    const matched = { ...secondFault, rootScenarioId: fault.rootScenarioId, check: fault.check };
+    const path = "/api/v1/campaigns/campaign-a/failure-analysis/similar";
+    const request = vi.fn(async (url: string) => {
+      if (url === "/api/v1/campaigns") return campaigns;
+      if (url === path) return {
+        ...analysis("campaign-a", "similar_found"),
+        faults: [{ ...fault, status: "similar_found", runIds: [...fault.runIds, ...matched.runIds], similarRunIds: matched.runIds }],
+      };
+      return { ...analyzed("campaign-a", [fault, matched]), step: "verified" };
+    });
+    mount(request);
+    const link = await screen.findByRole("button", { name: "Link matching campaign runs" });
+    await waitFor(() => expect(link).toBeEnabled());
+    await userEvent.click(link);
+
+    expect(request).toHaveBeenCalledWith(path, { method: "POST" });
+    expect(await screen.findByText(/Fault groups: 2 → 1/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /Matching campaign run second-run/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Check explanations" })).toBeEnabled();
+  });
+
   it.each([
     ["Test Reviewer", "speeding", "Speeding"],
     ["Administrator", "collision", "Collision"],
@@ -125,26 +147,30 @@ describe("BA03 per-fault review and historical runs", () => {
     expect(group.queryByText("Saved classification")).not.toBeInTheDocument();
   });
 
-  it("shows the backend score and opens evidence for the exact historical run", async () => {
+  it("looks up historical scores and opens matching evidence after campaign matching is complete", async () => {
     const request = vi.fn(async (path: string) => {
       if (path === "/api/v1/campaigns") return campaigns;
       if (path === historyPath) return history;
       if (path === "/api/v1/runs/historical-only-run/result") {
-        return { runId: match.runId, scenarioCode: "SCN-OLD", versionNumber: 2, verdict: "FAIL", outcome: "COMPLETED", hasVideo: false, evaluations: [] };
+        return { runId: match.runId, scenarioCode: "SCN-OLD", versionNumber: 2, verdict: "FAIL", outcome: "COMPLETED", hasVideo: false, evaluations: [], telemetryReceivedAt: match.finishedAt };
       }
-      return analyzed();
+      if (path.includes("/historical-only-run/artifacts?")) return { runId: match.runId, events: [] };
+      return { ...analyzed(), step: "unexplained" };
     });
     mount(request);
     const group = await firstFault();
     const user = userEvent.setup();
+    expect(screen.getByRole("button", { name: "Link matching campaign runs" })).toBeDisabled();
     await user.click(group.getByRole("button", { name: "Find similar historical runs" }));
     expect(request).toHaveBeenCalledWith(historyPath);
     const list = within(await group.findByRole("list", { name: "Similar historical runs" }));
     expect(list.getByText("Similarity score 92%")).toBeVisible();
+    expect(list.getByText("First matching event 1.2 s")).toBeVisible();
     await user.click(list.getByRole("button", { name: "Inspect historical run" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Original Oracle evidence" }));
     expect(await dialog.findByText(/SCN-OLD · v2/)).toBeVisible();
     expect(request).toHaveBeenCalledWith("/api/v1/runs/historical-only-run/result");
+    await waitFor(() => expect(request).toHaveBeenCalledWith("/api/v1/runs/historical-only-run/artifacts?from=0&to=3.2&maxSamples=1"));
     expect(request).not.toHaveBeenCalledWith("/api/v1/runs/current-run/result");
   });
 

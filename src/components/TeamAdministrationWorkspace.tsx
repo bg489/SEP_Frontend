@@ -1,18 +1,27 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AppPage, UserRole } from "../types";
 import type { TeamApiClient, TeamPage } from "../services/teamContracts";
 import { administrationApi, managedUserRoles, type ManagedUser, type ManagedWorker, type WorkerRegistration, type AdminOracle, type OracleInput, type SystemSettings, type AuditEntry, type UserProfileInput, type AdminDashboard } from "../services/teamAdministration";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
+import { pollWhileVisible } from "../utils/pollWhileVisible";
 import { Icon } from "./Icon";
 import { TeamAdminAccountForm } from "./TeamAdminAccountForm";
 import { TeamAdminDashboard } from "./TeamAdminDashboard";
 import { TeamWorkerConnectionPanel } from "./TeamWorkerConnectionPanel";
 import { TeamWorkerConfigurationForm } from "./TeamWorkerConfigurationForm";
+import { TeamManagedWorkerPanel } from "./TeamManagedWorkerPanel";
 import { TeamOracleConfigurations } from "./TeamOracleConfigurations";
 import "./TeamAdministrationWorkspace.css";
 
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
+
+const workerHealth = new Map([
+  ["Healthy", { tone: "healthy", vi: "Đang hoạt động" }],
+  ["Offline", { tone: "offline", vi: "Mất kết nối" }],
+  ["Not tested", { tone: "untested", vi: "Chưa có heartbeat" }],
+  ["Disabled", { tone: "disabled", vi: "Đã tắt" }],
+]);
 
 function workerUpdate(input: WorkerRegistration, worker: ManagedWorker) {
   const { host, rpcPort, carlaVersion, capacity, maps } = input;
@@ -30,6 +39,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [workerLoadError, setWorkerLoadError] = useState("");
   const [message, setMessage] = useState("");
   const [users, setUsers] = useState<TeamPage<ManagedUser> | null>(null);
   const [accountForm, setAccountForm] = useState<ManagedUser | "new" | null>(null);
@@ -43,14 +53,31 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
   const [currentPage, setCurrentPage] = useState(1);
   const admin = role === "Administrator";
   const editingWorker = workers.find(worker => worker.id === editingWorkerId);
+  const orderedWorkers = [...workers].sort((first, second) =>
+    Number(second.health === "Healthy") - Number(first.health === "Healthy"));
+  const refresh = useCallback(() => setRevision(value => value + 1), []);
 
   useEffect(() => {
     if (!admin && page !== "nodes") { setLoading(false); return; }
-    let active = true;
     setLoading(true); setError("");
+    if (page === "nodes") {
+      return pollWhileVisible(async isCurrent => {
+        try {
+          const latest = await api.workers();
+          if (isCurrent()) {
+            setWorkers(latest);
+            setWorkerLoadError("");
+          }
+        } catch (cause) {
+          if (isCurrent()) setWorkerLoadError(cause instanceof Error ? cause.message : "Unable to load workers.");
+        } finally {
+          if (isCurrent()) setLoading(false);
+        }
+      }, 5000);
+    }
+    let active = true;
     const load = async () => {
       if (page === "users") { const value = await api.users(query, currentPage); if (active) setUsers(value); }
-      if (page === "nodes") { const value = await api.workers(); if (active) setWorkers(value); }
       if (page === "oracles") { const value = await api.oracles(); if (active) setOracles(value); }
       if (page === "analytics") {
         const [summary, config] = await Promise.allSettled([api.dashboard(), api.settings()]);
@@ -143,6 +170,7 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
 
       setWorkers(current => [...current.filter(worker => worker.id !== saved.id), saved]
         .sort((first, second) => first.name.localeCompare(second.name)));
+      refresh();
 
       const savedFieldsMatch = saved.host === host && saved.rpcPort === rpcPort
         && saved.carlaVersion === carlaVersion && saved.capacity === capacity;
@@ -162,11 +190,12 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
     });
   };
   const busy = loading || actions.pending;
+  const shownError = error || (page === "nodes" ? workerLoadError : "");
   if (!admin && page !== "nodes") return <div role="alert">{t("Administrator access is required.", "Chức năng này yêu cầu quyền Admin.")}</div>;
 
   return <div className="admin-live role-page-stack" aria-busy={busy}>
-    <section className="card admin-live-heading"><div><span className="section-kicker">FLOW 5 · {t("PERSISTENT ADMINISTRATION", "QUẢN TRỊ HỆ THỐNG")}</span><h3>{t("Workspace administration", "Quản trị không gian làm việc")}</h3><p>{t("Changes are authorized by the backend and read back from the database.", "Backend kiểm tra quyền và lưu thay đổi vào database.")}</p></div><button className="btn btn-light" disabled={busy} onClick={() => setRevision(value => value + 1)}><Icon name="refresh" size={15} />{t("Refresh", "Tải lại")}</button></section>
-    {error && <div className="auth-message auth-error" role="alert">{error}</div>}
+    <section className="card admin-live-heading"><div><span className="section-kicker">FLOW 5 · {t("PERSISTENT ADMINISTRATION", "QUẢN TRỊ HỆ THỐNG")}</span><h3>{t("Workspace administration", "Quản trị không gian làm việc")}</h3><p>{t("Changes are authorized by the backend and read back from the database.", "Backend kiểm tra quyền và lưu thay đổi vào database.")}</p></div><button className="btn btn-light" disabled={busy} onClick={refresh}><Icon name="refresh" size={15} />{t("Refresh", "Tải lại")}</button></section>
+    {shownError && <div className="auth-message auth-error" role="alert">{shownError}</div>}
     {message && <div className="auth-message" role="status">{message}</div>}
     {loading && <div role="status" className="loading-line"><i className="button-spinner" />{t("Loading administration data…", "Đang tải dữ liệu quản trị…")}</div>}
 
@@ -206,16 +235,22 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
     </section>}
 
     {page === "nodes" && <>
+      {(admin || role === "Test Engineer") && <TeamManagedWorkerPanel client={client} workers={workers} onStart={refresh} />}
       <section className="card admin-live-panel"><div className="admin-live-toolbar"><h3>{t("Workers and available capacity", "Worker và sức chứa")}</h3><span className="badge approved">CARLA 0.9.16 · Low</span></div>
         <div className="admin-live-scroll"><table>
           <thead><tr><th>Worker</th><th>{t("Connection", "Kết nối")}</th><th>{t("Capacity", "Sức chứa")}</th><th>{t("Heartbeat", "Nhịp kết nối")}</th>{admin && <th>{t("Action", "Thao tác")}</th>}</tr></thead>
-          <tbody>{workers.map(worker => <tr key={worker.id}>
+          <tbody>{orderedWorkers.map(worker => <tr key={worker.id}>
             <td>
               <b>{worker.name}</b><small>{worker.host}:{worker.rpcPort}</small><small>CARLA {worker.carlaVersion}</small>
               <small>{t("Configured maps", "Bản đồ đã cấu hình")}: {worker.configuredMaps?.join(", ") || t("Automatic", "Tự động")}</small>
               <small>{t("Reported maps", "Bản đồ worker báo về")}: {worker.maps.join(", ") || "—"}</small>
             </td>
-            <td>{worker.health}<small>{worker.lastError}</small></td>
+            <td>
+              <span className={`admin-worker-health ${workerHealth.get(worker.health)?.tone ?? "disabled"}`}>
+                {locale === "vi" ? workerHealth.get(worker.health)?.vi ?? worker.health : worker.health}
+              </span>
+              {worker.lastError && <small>{worker.lastError}</small>}
+            </td>
             <td>{worker.activeRuns} / {worker.capacity}<small>{worker.availableCapacity} {t("available", "chỗ trống")}</small></td>
             <td>{date(worker.lastHeartbeatAt)}</td>
             {admin && <td><div className="admin-worker-actions">
@@ -237,7 +272,6 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
       {admin && <TeamWorkerConfigurationForm key={editingWorker?.id ?? "register-worker"} worker={editingWorker}
         busy={busy} saving={actions.isPending("worker-config")} checking={actions.isPending("check-worker-config")}
         onCheck={checkWorker} onSave={saveWorker} onCancel={() => setEditingWorkerId(null)} />}
-      <section className="card admin-live-panel"><h3>{t("Run the external CARLA worker", "Chạy worker CARLA bên ngoài")}</h3><p>{t("Start the API, queue a campaign, then run this command from the backend repository. The worker switches between all twelve maps using the execution package. Every simulation uses Low quality.", "Chạy API, đưa campaign vào hàng đợi, rồi chạy lệnh sau trong repo backend. Worker chọn một trong 12 map theo execution package. Mọi mô phỏng đều dùng Low.")}</p><pre className="admin-live-code">{'.\\Start-ASX-Worker.bat --carla-root "C:\\Users\\admin\\Downloads\\CARLA_0.9.16"'}</pre><p>{t("The web page cannot launch processes on another computer. Worker health comes from its actual heartbeat.", "Trang web không tự mở tiến trình trên máy khác. Sức khỏe worker được xác định từ heartbeat thực tế.")}</p></section>
     </>}
 
     {page === "oracles" && <TeamOracleConfigurations configurations={oracles} busy={busy}
