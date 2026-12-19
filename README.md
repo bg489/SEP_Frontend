@@ -1,5 +1,26 @@
 # AutoScenarioX Frontend
 
+## Local sign-in and registration
+
+Keep the two checkouts side by side as `Frontend` and `Backend`. The existing
+.NET API needs its database connection and matching Supabase project URL.
+From `Frontend`, install dependencies with `npm ci` on first use.
+
+1. Copy `.env.example` to `.env.development.local` if that file does not exist.
+   Set `VITE_AUTH_MODE=Supabase`, `VITE_DATA_MODE=api`, leave `VITE_API_BASE_URL=`
+   empty and set `ASX_SUPABASE_ANON_KEY` to the project's public anon key.
+   Keep the local file out of Git. Never use a service role key here.
+2. In a terminal in `Frontend`, run `npm run dev:api`. This starts the existing
+   API on port 5080 with the authentication settings for this process only.
+   Stop any previous development API on the same port first.
+3. In a second terminal in `Frontend`, run `npm run dev` and open the URL
+   printed by Vite (normally http://localhost:5173).
+4. Choose **Create account**, enter a name, email and password, confirm the
+   password and select a role. If prompted, follow the email confirmation link,
+   return to the app and sign in. An administrator must grant admin access.
+
+## Previous setup notes
+
 Current Week 2 branch: `feature/week2-completion-20261119`. The matching backend
 is `huylh14/AutoScenarioX`, local checkout
 `Project\AutoScenarioX\AutoScenarioX`, active project `backend/AutoScenarioX.Api`
