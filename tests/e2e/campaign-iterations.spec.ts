@@ -71,14 +71,9 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
   await campaignRow(page, name).getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(iterations).toHaveValue('3');
   await expect(baseSeed).toHaveValue('100');
-  await expect(form.getByRole('combobox', { name: 'Strategy', exact: true })).toHaveCount(0);
+  await expect(form.getByRole('combobox', { name: 'Strategy', exact: true })).toHaveValue('random_baseline');
   await expect(form.locator('.ops-selection-row')).toHaveText([/Highway braking/, /Rain crossing/]);
-  await form.getByLabel('Description', { exact: true }).fill('Retain the saved ranking');
-  const edit = page.waitForRequest(request => request.method() === 'PATCH' && new URL(request.url()).pathname === createdPath);
-  await saveCampaign.click();
-  expect((await edit).postDataJSON()).not.toHaveProperty('strategy');
-  await expect(form).toHaveCount(0);
-  expect(backend.campaigns.get(ids.created)?.strategy).toBe('random_baseline');
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   const start = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === `${createdPath}/start`);
   await campaignRow(page, name).getByRole('button', { name: 'Start', exact: true }).click();

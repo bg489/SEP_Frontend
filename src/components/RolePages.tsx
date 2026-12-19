@@ -175,7 +175,7 @@ export function RoleWelcome({
       },
       {
         title: "Simulation nodes",
-        detail: isMockMode ? "Monitor CARLA capacity" : "Worker status and startup",
+        detail: isMockMode ? "Monitor CARLA capacity" : "Local worker reference profile",
         page: "nodes",
         icon: "nodes",
       },

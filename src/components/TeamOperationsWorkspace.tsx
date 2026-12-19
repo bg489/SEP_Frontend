@@ -24,7 +24,7 @@ type Props = {
 };
 type Strategy = { id: string; label: string; description: string };
 type CampaignForm = {
-  id: string; name: string; description: string;
+  id: string; name: string; description: string; strategy: string;
   sutType: string; sutBehavior: string; sutCarlaVersion: string; oracleConfigId: string;
   iterations: string; baseSeed: string; originalIterations: number; originalBaseSeed: number | null;
   scenarioVersionIds: string[]; suiteLocked: boolean;
@@ -32,7 +32,7 @@ type CampaignForm = {
 const MAX_ITERATIONS = 20;
 const MAX_SEED = 2147483647;
 const newForm = (): CampaignForm => ({
-  id: "", name: "", description: "",
+  id: "", name: "", description: "", strategy: "proposed_failure_history",
   sutType: "behavior_agent", sutBehavior: "normal", sutCarlaVersion: "0.9.16", oracleConfigId: "",
   iterations: "1", baseSeed: "", originalIterations: 1, originalBaseSeed: null,
   scenarioVersionIds: [], suiteLocked: false,
@@ -333,7 +333,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     setError(""); setNotice(""); setReadyPageNumber(1); setReadyQuery(""); setReadyMap(""); setReadyCategory(""); setReadyScenarioId("");
     setRunSettingsWarning("");
     setForm(campaign ? {
-      id: campaign.id, name: campaign.name, description: campaign.description ?? "",
+      id: campaign.id, name: campaign.name, description: campaign.description ?? "", strategy: campaign.strategy,
       sutType: campaign.sut.type, sutBehavior: campaign.sut.behavior, sutCarlaVersion: campaign.sut.carlaVersion,
       oracleConfigId: campaign.oracleConfigId ?? "",
       iterations: String(campaign.iterations ?? 1), baseSeed: String(campaign.baseSeed ?? ""),
@@ -370,7 +370,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     if (!canSaveCampaign) return;
     void perform("save-campaign", async () => {
       const payload = {
-        name: form.name.trim(), description: form.description,
+        name: form.name.trim(), description: form.description, strategy: form.strategy,
         sutType: form.sutType, sutBehavior: form.sutBehavior, sutCarlaVersion: form.sutCarlaVersion.trim(),
         oracleConfigId: !form.suiteLocked && form.oracleConfigId ? form.oracleConfigId : undefined,
       };
@@ -421,11 +421,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         setCampaigns(current => current.map(item => item.id === campaign.id ? started : item));
       }
       openRuns(campaign.id); setRerunTarget(null); setRerunAccepted(false); changed();
-      const workerPage = role === "Administrator" ? t("Simulation nodes", "Máy mô phỏng") : t("Worker setup", "Cấu hình worker");
-      announce(t(
-        `Runs queued in the database. Open ${workerPage} to check the worker and select Start local worker if available.`,
-        `Đã đưa các lượt chạy vào hàng đợi. Mở ${workerPage} để xem trạng thái và chọn Khởi động worker cục bộ nếu có.`,
-      ));
+      announce(t("Runs queued in the database. Start the existing Python worker manually to execute them in CARLA (Low quality); see Worker setup for instructions.", "Đã xếp run vào database. Chạy worker Python hiện có thủ công để thực thi trong CARLA (chất lượng Low); xem hướng dẫn ở Cấu hình worker."));
     });
   };
   const confirmCancellation = async () => {
@@ -757,13 +753,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
     <footer className="ops-footer"><span>AutoScenarioX · {t("Team backend", "Backend của nhóm")}</span><span>{updatedAt && `${t("Updated", "Cập nhật")} ${safeDate(updatedAt, locale)}`}</span></footer>
 
     {builderOpen && <dialog ref={builderDialogRef} className="modal-backdrop ops-modal-backdrop create-dialog-backdrop" aria-labelledby="campaign-builder-title" onCancel={event => { event.preventDefault(); if (!pending("save-campaign")) setBuilderOpen(false); }}><form className="modal ops-builder" onSubmit={saveCampaign} aria-busy={pending("save-campaign")} aria-label={t("Campaign builder", "Tạo campaign")}><div className="modal-head"><div><h2 id="campaign-builder-title">{form.id ? t("Edit campaign", "Chỉnh sửa campaign") : t("Build a campaign", "Tạo campaign")}</h2><p>{form.suiteLocked ? t("Runs already exist. Update campaign metadata and SUT settings; the scenario list is locked by the backend.", "Campaign đã có run. Cập nhật thông tin và SUT; backend đã khóa danh sách scenario.") : t("Choose published READY versions and save the SUT configuration to the backend.", "Chọn phiên bản READY đã xuất bản và lưu cấu hình SUT vào backend.")}</p></div><button type="button" className="icon-button" aria-label={t("Close", "Đóng")} disabled={pending("save-campaign")} onClick={() => setBuilderOpen(false)}><Icon name="close" /></button></div>
-      <div className="ops-form-grid">
-        <label className="ops-span-2">{t("Campaign name", "Tên campaign")}<input name="campaignName" disabled={pending("save-campaign")} required minLength={3} maxLength={120} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} /></label>
-        <label className="ops-span-2">{t("Description", "Mô tả")}<textarea disabled={pending("save-campaign")} rows={2} value={form.description} onChange={event => setForm(current => ({ ...current, description: event.target.value }))} /></label>
-        <label>{t("SUT agent", "Tác nhân SUT")}<select disabled={pending("save-campaign")} value={form.sutType} onChange={event => setForm(current => ({ ...current, sutType: event.target.value }))}><option value="behavior_agent">Behavior Agent</option><option value="autopilot">Traffic Manager Autopilot</option></select></label>
-        <label>{t("Driving behavior", "Hành vi lái xe")}<select value={form.sutBehavior} onChange={event => setForm(current => ({ ...current, sutBehavior: event.target.value }))} disabled={pending("save-campaign") || form.sutType === "autopilot"}><option value="cautious">{t("Cautious", "Thận trọng")}</option><option value="normal">{t("Normal", "Bình thường")}</option><option value="aggressive">{t("Aggressive", "Quyết liệt")}</option></select></label>
-        <label className="ops-span-2">{t("SUT CARLA version", "Phiên bản CARLA của SUT")}<input disabled={pending("save-campaign")} required maxLength={32} value={form.sutCarlaVersion} onChange={event => setForm(current => ({ ...current, sutCarlaVersion: event.target.value }))} /><small>{t("Stored on the campaign. The existing recorder requires a matching CARLA installation and currently targets 0.9.16.", "Được lưu vào campaign. Recorder cần bản cài CARLA tương ứng và hiện hướng tới 0.9.16.")}</small></label>
-      </div><p className="ops-note"> {t("The worker executes the selected Ego controller with Low graphics quality.", "Worker thực thi bộ điều khiển Ego đã chọn với chất lượng đồ họa Low.")}</p>
+      <div className="ops-form-grid"><label>{t("Campaign name", "Tên campaign")}<input name="campaignName" disabled={pending("save-campaign")} required minLength={3} maxLength={120} value={form.name} onChange={event => setForm(current => ({ ...current, name: event.target.value }))} /></label><label>{t("Strategy", "Chiến lược")}<select disabled={pending("save-campaign")} value={form.strategy} onChange={event => setForm(current => ({ ...current, strategy: event.target.value }))}>{strategies.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label><label className="ops-span-2">{t("Description", "Mô tả")}<textarea disabled={pending("save-campaign")} rows={2} value={form.description} onChange={event => setForm(current => ({ ...current, description: event.target.value }))} /></label><label>{t("SUT agent", "Tác nhân SUT")}<select disabled={pending("save-campaign")} value={form.sutType} onChange={event => setForm(current => ({ ...current, sutType: event.target.value }))}><option value="behavior_agent">Behavior Agent</option><option value="autopilot">Traffic Manager Autopilot</option></select></label><label>{t("Driving behavior", "Hành vi lái xe")}<select value={form.sutBehavior} onChange={event => setForm(current => ({ ...current, sutBehavior: event.target.value }))} disabled={pending("save-campaign") || form.sutType === "autopilot"}><option value="cautious">{t("Cautious", "Thận trọng")}</option><option value="normal">{t("Normal", "Bình thường")}</option><option value="aggressive">{t("Aggressive", "Quyết liệt")}</option></select></label><label className="ops-span-2">{t("SUT CARLA version", "Phiên bản CARLA của SUT")}<input disabled={pending("save-campaign")} required maxLength={32} value={form.sutCarlaVersion} onChange={event => setForm(current => ({ ...current, sutCarlaVersion: event.target.value }))} /><small>{t("Stored on the campaign. The existing recorder requires a matching CARLA installation and currently targets 0.9.16.", "Được lưu vào campaign. Recorder cần bản cài CARLA tương ứng và hiện hướng tới 0.9.16.")}</small></label></div><p className="ops-note"> {t("The worker executes the selected Ego controller with Low graphics quality.", "Worker thực thi bộ điều khiển Ego đã chọn với chất lượng đồ họa Low.")}</p>
       <div className="ops-form-grid">
         <div>
           <label>{t("Repetitions", "Số lần lặp")}

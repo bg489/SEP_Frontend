@@ -11,13 +11,6 @@ const session = () => ({ accessToken: "access", refreshToken: "refresh", expires
 beforeEach(() => { request.mockReset(); setAccessToken(null); });
 
 describe("account API contract", () => {
-  it("sends only the captured bearer token when revoking a Local session", async () => {
-    await authApi.logoutLocal("local-token");
-    expect(request).toHaveBeenCalledWith("/api/v1/auth/logout", {
-      method: "POST", headers: { Authorization: "Bearer local-token" },
-    }, false);
-  });
-
   it("FE-UT-007 login sends normalized input and stores only a valid backend session", async () => {
     request.mockResolvedValue(session());
     const result = await authApi.login({ email: " user@example.com ", password: "unchanged password" });

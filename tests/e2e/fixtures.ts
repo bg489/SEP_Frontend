@@ -142,10 +142,7 @@ class BrowserApi {
       if (path === '/api/v1/tags') return reply([{ name: 'rain', scenarioCount: 1, activeScenarioCount: 1 }]);
       if (path === '/api/v1/prioritization/strategies') return reply([{ id: 'proposed_failure_history', label: 'Failure history', description: 'Failure history strategy' }, { id: 'random_baseline', label: 'Random baseline', description: 'Seeded random order' }]);
       if (path === '/api/v1/oracle-configs') return reply([]);
-      if (path === '/api/v1/workers' && method === 'GET') return reply([]);
-      if (path === '/api/v1/workers/local-runtime') {
-        return reply({ state: "Unavailable", workerId: null, startedAt: null, message: null });
-      }
+    if (path === '/api/v1/workers' && method === 'GET') return reply([]);
     if (/^\/api\/v1\/runs\/[^/]+\/progress$/.test(path) && method === 'GET') return reply({ runId: path.split('/')[4], status: 'Running', updatedAt: null, progress: null });
       if (path === '/api/v1/scenarios') {
         const items = [...this.scenarios.values()].filter(item =>

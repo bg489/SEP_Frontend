@@ -1,16 +1,9 @@
 import { StrictMode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AuthScreen } from "../components/AuthScreen";
 import { LocaleContext } from "../localeContext";
-
-const flags = vi.hoisted(() => ({ local: false }));
-vi.mock("../services/authConfig", async (original) => ({
-  ...await original<typeof import("../services/authConfig")>(),
-  get isTeamLocalAuth() { return flags.local; },
-}));
-afterEach(() => { flags.local = false; });
 
 function mount(busy = false) {
   const props = { busy, error: null, notice: null, onLogin: vi.fn(), onRegister: vi.fn(), onRequestPasswordReset: vi.fn(), onResetPassword: vi.fn() };
@@ -18,19 +11,6 @@ function mount(busy = false) {
   return props;
 }
 describe("Account forms", () => {
-  it("uses email and password in Local mode and leaves cloud recovery unavailable", async () => {
-    flags.local = true;
-    window.history.replaceState(null, "", "/#type=recovery&access_token=fixture-cloud-token");
-    mount();
-    expect(window.location.hash).toBe("");
-    expect(screen.getByRole("button", { name: /^Sign in$/ })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: /Forgot password/i })).not.toBeInTheDocument();
-    expect(screen.getByText(/local installation/)).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Create account" }));
-    expect(screen.getByText(/as soon as your account is created/)).toBeVisible();
-    expect(screen.queryByRole("option", { name: "Administrator" })).not.toBeInTheDocument();
-  });
-
   it("FE-UT-055 repeated submits dispatch only one request before loading renders", () => {
     const props = mount(); const button = screen.getByRole("button", { name: /^Sign in$/ }); const form = button.closest("form")!;
     fireEvent.change(screen.getByLabelText("Work email"), { target: { value: "USER@example.invalid" } }); fireEvent.change(screen.getByLabelText("Password", { exact: true }), { target: { value: "fixture-password" } });

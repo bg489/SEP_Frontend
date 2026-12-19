@@ -64,12 +64,6 @@ async function anonymousAuthRequest<T>(path: string, init: RequestInit): Promise
 }
 
 export const authApi = {
-  async logoutLocal(accessToken: string): Promise<void> {
-    await requestTeamApi<void>("/api/v1/auth/logout", {
-      method: "POST", headers: { Authorization: `Bearer ${accessToken}` },
-    }, false);
-  },
-
   async login(input: LoginInput): Promise<AuthSession> {
     if (isTeamDevAuth) {
       const role = getDevRole();

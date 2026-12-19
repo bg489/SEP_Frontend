@@ -3,7 +3,7 @@ import { Icon } from "./Icon";
 import { LanguageSwitcher } from "../i18n";
 import { useLocale } from "../localeContext";
 import type { LoginInput, RegisterInput, RegistrationRole, ResetPasswordInput } from "../services/authApi";
-import { isTeamDevAuth, isTeamLocalAuth } from "../services/authConfig";
+import { isTeamDevAuth } from "../services/authConfig";
 import { DevRoleSelect } from "./DevRoleSelect";
 import { getDevRole, setDevRole } from "../services/devRole";
 
@@ -41,7 +41,7 @@ export function AuthScreen({
   onResetPassword,
 }: AuthScreenProps) {
   const [recoveryToken] = useState(readRecoveryToken);
-  const [mode, setMode] = useState<AuthMode>(() => recoveryToken && !isTeamLocalAuth ? "reset" : "login");
+  const [mode, setMode] = useState<AuthMode>(() => recoveryToken ? "reset" : "login");
   const [formError, setFormError] = useState("");
   const [devRole, setDevRoleValue] = useState(getDevRole);
   const submitted = useRef(false);
@@ -215,13 +215,9 @@ export function AuthScreen({
               {mode === "login"
                 ? developmentLogin
                   ? text("Use the development account configured on the team backend. This mode does not verify a password.", "Sử dụng tài khoản phát triển được cấu hình ở backend nhóm. Chế độ này không kiểm tra mật khẩu.")
-                  : isTeamLocalAuth
-                    ? text("Sign in with the account you created on this local installation.", "Đăng nhập bằng tài khoản đã tạo trên bản cài đặt cục bộ này.")
-                    : text("Sign in with a Supabase account that has access to AutoScenarioX.", "Đăng nhập bằng tài khoản Supabase được cấp quyền vào AutoScenarioX.")
+                  : text("Sign in with a Supabase account that has access to AutoScenarioX.", "Đăng nhập bằng tài khoản Supabase được cấp quyền vào AutoScenarioX.")
                 : mode === "register"
-                  ? isTeamLocalAuth
-                    ? text("Choose your workspace role. You can sign in as soon as your account is created.", "Chọn vai trò làm việc. Bạn có thể đăng nhập ngay sau khi tạo tài khoản.")
-                    : text("Choose your workspace role. You may need to confirm your email before signing in.", "Chọn vai trò làm việc. Bạn có thể cần xác nhận email trước khi đăng nhập.")
+                  ? text("Choose your workspace role. You may need to confirm your email before signing in.", "Chọn vai trò làm việc. Bạn có thể cần xác nhận email trước khi đăng nhập.")
                   : mode === "reset" ? text("Use this recovery link to set a new password.", "Sử dụng liên kết khôi phục này để đặt mật khẩu mới.") : text("Enter your email to request a password recovery link.", "Nhập email để nhận liên kết đặt lại mật khẩu.")}
             </p>
           </div>
@@ -278,7 +274,7 @@ export function AuthScreen({
             {text("Confirm new password", "Xác nhận mật khẩu mới")}
             <div className="auth-input"><Icon name="shield" size={16} /><input name="passwordConfirm" type="password" autoComplete="new-password" minLength={8} required disabled={busy} /></div>
           </label>}
-          {mode === "login" && !isTeamLocalAuth && (
+          {mode === "login" && (
             <button
               className="auth-forgot"
               type="button"
@@ -305,7 +301,7 @@ export function AuthScreen({
           {developmentLogin && <DevRoleSelect value={devRole} disabled={busy} onChange={role => { setDevRole(role); setDevRoleValue(role); }} />}
           {developmentLogin && <div className="auth-role-note" role="status">
             <Icon name="warning" size={15} />
-            {text("Dev mode uses the backend development account with the temporary role selected above. It does not verify a password. Use Local or Supabase mode to sign in with a password.", "Chế độ Dev dùng tài khoản phát triển của backend với role tạm thời chọn phía trên. Chế độ này không kiểm tra mật khẩu. Chọn chế độ Local hoặc Supabase để đăng nhập bằng mật khẩu.")}
+            {text("Dev mode uses the backend development account with the temporary role selected above. It does not verify a password. Use Supabase mode for real sign-in.", "Chế độ Dev dùng tài khoản phát triển của backend với role tạm thời chọn phía trên. Chế độ này không kiểm tra mật khẩu. Dùng Supabase khi cần đăng nhập thật.")}
           </div>}
           {mode === "register" && (
             <div className="auth-role-note">

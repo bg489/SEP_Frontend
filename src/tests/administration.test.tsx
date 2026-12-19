@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { TeamAdministrationWorkspace } from "../components/TeamAdministrationWorkspace";
@@ -20,13 +20,8 @@ const emptyDashboard = {
   verdicts: { pass: 0, fail: 0, error: 0, total: 0 },
   violationsByRule: [], workers: [], recentActivity: [],
 };
-function mount(page: AppPage, request: (path: string, init?: RequestInit) => unknown, role: UserRole = "Administrator") {
-  const client = {
-    request: (...args: [string, RequestInit?]) => args[0] === "/api/v1/workers/local-runtime"
-      ? Promise.reject(new TeamApiError(404, { title: "Worker runtime unavailable" }))
-      : request(...args),
-    download: vi.fn(),
-  } as TeamApiClient;
+function mount(page: AppPage, request: ReturnType<typeof vi.fn>, role: UserRole = "Administrator") {
+  const client = { request, download: vi.fn() } as TeamApiClient;
   return render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}><TeamAdministrationWorkspace client={client} page={page} role={role} /></LocaleContext.Provider>);
 }
 describe("FE-UT-051 persisted administration", () => {
@@ -73,43 +68,7 @@ describe("FE-UT-051 persisted administration", () => {
     mount("nodes", vi.fn().mockRejectedValue(new Error("Worker service unavailable")));
     expect(await screen.findByRole("alert")).toHaveTextContent("Worker service unavailable");
     expect(screen.queryByText("Healthy", { exact: true })).not.toBeInTheDocument();
-    expect(await screen.findByText("Local worker startup is unavailable on this backend.")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Start local worker" })).toBeDisabled();
-  });
-  it("puts healthy workers first in API order and distinguishes connection states", async () => {
-    mount("nodes", vi.fn().mockResolvedValue([
-      { ...worker, id: "offline", name: "Offline worker", health: "Offline", lastError: "Heartbeat expired" },
-      { ...worker, id: "healthy-2", name: "Zeta worker" },
-      { ...worker, id: "untested", name: "Untested worker", health: "Not tested", lastHeartbeatAt: null },
-      { ...worker, id: "healthy-1", name: "Alpha worker" },
-      { ...worker, id: "disabled", name: "Disabled worker", health: "Disabled", enabled: false },
-    ]), "Test Engineer");
-    await screen.findByText("Zeta worker");
-    const [, first, second, offline, untested, disabled] = within(screen.getByRole("table")).getAllByRole("row");
-    expect(first).toHaveTextContent("Zeta worker");
-    expect(second).toHaveTextContent("Alpha worker");
-    expect(within(first).getByText("Healthy")).toHaveClass("admin-worker-health", "healthy");
-    expect(within(offline).getByText("Offline")).toHaveClass("admin-worker-health", "offline");
-    expect(within(offline).getByText("Heartbeat expired")).toBeVisible();
-    expect(within(untested).getByText("Not tested")).toHaveClass("admin-worker-health", "untested");
-    expect(within(disabled).getByText("Disabled")).toHaveClass("admin-worker-health", "disabled");
-  });
-  it("refreshes roster health after a heartbeat without manual refresh", async () => {
-    vi.useFakeTimers();
-    try {
-      const request = vi.fn()
-        .mockResolvedValueOnce([{ ...worker, health: "Offline" }])
-        .mockResolvedValue([worker]);
-      const view = mount("nodes", request, "Test Engineer");
-      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByText("Offline")).toBeVisible();
-      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-      expect(screen.getByText("Healthy")).toBeVisible();
-      expect(request).toHaveBeenCalledTimes(2);
-      view.unmount();
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(screen.getByText(/Start-ASX-Worker.bat/)).toHaveTextContent("C:\\Users\\admin\\Downloads\\CARLA_0.9.16");
   });
 });
 

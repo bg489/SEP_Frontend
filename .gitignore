@@ -15,7 +15,6 @@ test-results/
 coverage/
 reports/
 .vitest/
-/.env
 *.local
 
 # Editor directories and files

@@ -4,7 +4,7 @@ import type { PayloadAction } from "@reduxjs/toolkit";
 import type { DemoUser, UserRole } from "../../types";
 import { authApi, StaleAuthRequestError, type AdminUser, type AuthSession, type LoginInput, type RegisterInput, type RegistrationResult, type ResetPasswordInput, type ChangePasswordInput } from "../../services/authApi";
 import { getAccessToken, getSessionGeneration, sessionExpiredEvent, setAccessToken } from "../../services/authToken";
-import { isTeamDevAuth, isTeamLocalAuth } from "../../services/authConfig";
+import { isTeamDevAuth } from "../../services/authConfig";
 import { setDevRole, type DevRole } from "../../services/devRole";
 import {
   authAnonymous,
@@ -133,20 +133,10 @@ function* requestPasswordReset(action: PayloadAction<string>) {
   }
 }
 
-function* revokeLocalSession(accessToken: string) {
-  try {
-    yield call(authApi.logoutLocal, accessToken);
-  } catch {
-    // Local browser sign-out still completes if the API cannot be reached.
-  }
-}
-
 function* signOut() {
-  const accessToken = getAccessToken();
   setAccessToken(null);
   localStorage.removeItem("asx-session");
   yield put(signedOut());
-  if (isTeamLocalAuth && accessToken) yield fork(revokeLocalSession, accessToken);
 }
 
 function* watchExpiredSessions() {

@@ -45,7 +45,7 @@ export const teamBackendApi: AutoScenarioApi = {
   backendDownload: downloadTeamArtifact,
   backendMedia: readTeamMedia,
   async backendRefreshSession() {
-    if (isTeamDevAuth) throw new Error("The Dev sign-in does not use a refresh token.");
+    if (isTeamDevAuth) throw new Error("Dev mode has no Supabase token to refresh.");
     await refreshTeamSession();
   },
   listScenarios: allUiScenarios,

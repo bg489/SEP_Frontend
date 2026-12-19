@@ -1,23 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 const key = "autoscenariox.team-api.session";
-afterEach(() => vi.unstubAllEnvs());
 describe("Stored authentication", () => {
-  it("keeps Local and Supabase tokens separate when switching modes", async () => {
-    const cloud = JSON.stringify({ accessToken: "cloud-token" });
-    sessionStorage.setItem(key, cloud);
-    vi.stubEnv("VITE_AUTH_MODE", "Local");
-    vi.resetModules();
-    const localTokens = await import("../services/authToken");
-    expect(localTokens.getAccessToken()).toBeNull();
-    localTokens.setAccessToken("local-token");
-    expect(sessionStorage.getItem(key)).toBe(cloud);
-
-    vi.stubEnv("VITE_AUTH_MODE", "Supabase");
-    vi.resetModules();
-    const cloudTokens = await import("../services/authToken");
-    expect(cloudTokens.getAccessToken()).toBe("cloud-token");
-  });
-
   it.each(["not JSON", '{"accessToken":"  "}', '{"accessToken":123}'])("FE-UT-008 restores %s as an anonymous session", async raw => {
     sessionStorage.setItem(key, raw); vi.resetModules(); const tokens = await import("../services/authToken"); expect(tokens.getTokenSession()).toBeNull();
   });

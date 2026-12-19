@@ -7,35 +7,16 @@ import { authApi, type AuthSession } from "../services/authApi";
 import { expireTokenSession, getAccessToken, setAccessToken } from "../services/authToken";
 import { bootstrapAuthRequested, loginRequested, logoutRequested, registerRequested, profileUpdateRequested, passwordResetRequested } from "../features/auth/authSlice";
 
-const flags = vi.hoisted(() => ({ local: false }));
-vi.mock("../services/authConfig", async (original) => ({
-  ...await original<typeof import("../services/authConfig")>(),
-  get isTeamLocalAuth() { return flags.local; },
-}));
-
 const session: AuthSession = { user: { name: "Tester", email: "tester@example.invalid", role: "Test Engineer" }, accessToken: "fixture-token" };
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { promise, resolve }; };
 const tasks: Task[] = [];
-afterEach(async () => { for (const task of tasks.splice(0)) { task.cancel(); await task.toPromise(); } setAccessToken(null); flags.local = false; });
+afterEach(async () => { for (const task of tasks.splice(0)) { task.cancel(); await task.toPromise(); } setAccessToken(null); });
 function harness() {
   const channel = stdChannel(); const actions: UnknownAction[] = [];
   tasks.push(runSaga({ channel, dispatch: action => { if (action && typeof action === "object" && "type" in action) actions.push(action as UnknownAction); } }, authSaga));
   return { send: (action: UnknownAction) => channel.put(action), actions };
 }
 describe("Authentication Saga", () => {
-  it("signs out immediately and sends the previous Local token for server revocation", () => {
-    flags.local = true;
-    const pending = deferred<void>();
-    const revoke = vi.spyOn(authApi, "logoutLocal").mockReturnValue(pending.promise);
-    setAccessToken("local-token");
-    const { send, actions } = harness();
-    send(logoutRequested());
-    expect(getAccessToken()).toBeNull();
-    expect(actions.some(action => action.type === "auth/signedOut")).toBe(true);
-    expect(revoke).toHaveBeenCalledWith("local-token");
-    pending.resolve();
-  });
-
   it("FE-UT-015 bootstrap handles absent and rejected stored identities", async () => {
     const { send, actions } = harness(); send(bootstrapAuthRequested());
     await waitFor(() => expect(actions.some(a => a.type === "auth/authAnonymous")).toBe(true));
