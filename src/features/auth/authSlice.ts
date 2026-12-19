@@ -37,6 +37,10 @@ const authSlice = createSlice({
     bootstrapAuthRequested(state) {
       state.status = "checking";
     },
+    clearAuthFeedback(state) {
+      state.error = null;
+      state.message = null;
+    },
     authAnonymous(state) {
       state.status = "anonymous";
       state.user = null;
@@ -173,6 +177,7 @@ export const {
   adminUsersLoaded,
   adminUsersRequested,
   bootstrapAuthRequested,
+  clearAuthFeedback,
   loginRequested,
   logoutRequested,
   passwordResetRequested,
