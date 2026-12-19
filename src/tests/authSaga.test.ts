@@ -4,7 +4,7 @@ import { waitFor } from "@testing-library/react";
 import type { UnknownAction } from "redux";
 import { authSaga } from "../features/auth/authSaga";
 import { authApi, type AuthSession } from "../services/authApi";
-import { expireTokenSession, getAccessToken, setAccessToken } from "../services/authToken";
+import { expireTokenSession, getAccessToken, setAccessToken, storeTokenSession } from "../services/authToken";
 import { bootstrapAuthRequested, loginRequested, logoutRequested, registerRequested, profileUpdateRequested, passwordResetRequested } from "../features/auth/authSlice";
 
 const session: AuthSession = { user: { name: "Tester", email: "tester@example.invalid", role: "Test Engineer" }, accessToken: "fixture-token" };
@@ -17,6 +17,22 @@ function harness() {
   return { send: (action: UnknownAction) => channel.put(action), actions };
 }
 describe("Authentication Saga", () => {
+  it("finishes restoring a session even when /me needs a token refresh", async () => {
+    storeTokenSession({ accessToken: "expired", refreshToken: "old", expiresAt: 1 });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ accessToken: "new", refreshToken: "rotated", expiresIn: 3600 }))
+      .mockResolvedValueOnce(Response.json({ id: "test", displayName: "Tester", email: session.user.email, role: "TEST_ENGINEER", isActive: true }));
+    vi.stubGlobal("fetch", fetcher);
+    const { send, actions } = harness();
+    send(bootstrapAuthRequested());
+    await waitFor(() => expect(actions).toContainEqual({ type: "auth/authSucceeded", payload: { user: session.user, accessToken: "new" } }));
+    expect(fetcher.mock.calls[0][0]).toBe("/api/v1/auth/refresh");
+    expect(fetcher.mock.calls[1][0]).toBe("/api/v1/auth/me");
+    expect(new Headers(fetcher.mock.calls[1][1].headers).get("Authorization")).toBe("Bearer new");
+    expect(getAccessToken()).toBe("new");
+    send(logoutRequested());
+    expect(getAccessToken()).toBeNull();
+  });
   it("FE-UT-015 bootstrap handles absent and rejected stored identities", async () => {
     const { send, actions } = harness(); send(bootstrapAuthRequested());
     await waitFor(() => expect(actions.some(a => a.type === "auth/authAnonymous")).toBe(true));

@@ -44,7 +44,7 @@ function* bootstrapAuth() {
   try {
     const user: DemoUser = yield call(authApi.currentUser);
     if (generation !== getSessionGeneration()) return;
-    yield put(authSucceeded({ user, accessToken: token }));
+    yield put(authSucceeded({ user, accessToken: getAccessToken() }));
   } catch {
     if (generation !== getSessionGeneration()) return;
     setAccessToken(null);
