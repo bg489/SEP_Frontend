@@ -421,7 +421,11 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
         setCampaigns(current => current.map(item => item.id === campaign.id ? started : item));
       }
       openRuns(campaign.id); setRerunTarget(null); setRerunAccepted(false); changed();
-      announce(t("Runs queued in the database. Start the existing Python worker manually to execute them in CARLA (Low quality); see Worker setup for instructions.", "Đã xếp run vào database. Chạy worker Python hiện có thủ công để thực thi trong CARLA (chất lượng Low); xem hướng dẫn ở Cấu hình worker."));
+      const workerPage = role === "Administrator" ? t("Simulation nodes", "Máy mô phỏng") : t("Worker setup", "Cấu hình worker");
+      announce(t(
+        `Runs queued in the database. Open ${workerPage} to check the worker and select Start local worker if available.`,
+        `Đã đưa các lượt chạy vào hàng đợi. Mở ${workerPage} để xem trạng thái và chọn Khởi động worker cục bộ nếu có.`,
+      ));
     });
   };
   const confirmCancellation = async () => {

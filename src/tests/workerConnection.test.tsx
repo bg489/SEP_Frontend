@@ -1,7 +1,8 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { TeamAdministrationWorkspace } from "../components/TeamAdministrationWorkspace";
+import { TeamManagedWorkerPanel } from "../components/TeamManagedWorkerPanel";
 import { LocaleContext } from "../localeContext";
 import type { ManagedWorker, WorkerConnectionTest } from "../services/teamAdministration";
 import { TeamApiError } from "../services/teamClient";
@@ -23,8 +24,13 @@ const unavailable = () => new TeamApiError(404, { detail: "No connection test ha
 const workerPath = "/api/v1/workers";
 const probePath = (id: string) => `${workerPath}/${id}/connection-tests`;
 
-function mount(request: ReturnType<typeof vi.fn>, role: UserRole = "Administrator") {
-  const client = { request, download: vi.fn() } as TeamApiClient;
+function mount(request: (path: string, init?: RequestInit) => unknown, role: UserRole = "Administrator") {
+  const client = {
+    request: (...args: [string, RequestInit?]) => args[0] === "/api/v1/workers/local-runtime"
+      ? Promise.reject(new TeamApiError(404, { title: "Worker runtime unavailable" }))
+      : request(...args),
+    download: vi.fn(),
+  } as TeamApiClient;
   return render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
     <TeamAdministrationWorkspace client={client} page="nodes" role={role} />
   </LocaleContext.Provider>);
@@ -118,5 +124,44 @@ describe("BA06 worker connection tests", () => {
     expect(await screen.findByText(first.name)).toBeVisible();
     expect(screen.queryByRole("region", { name: "Worker connection test" })).not.toBeInTheDocument();
     expect(request.mock.calls).toEqual([[workerPath]]);
+  });
+});
+
+describe("managed local worker", () => {
+  it("sends a single start request and waits for the registered worker to be running", async () => {
+    vi.useFakeTimers();
+    try {
+      const stopped = { state: "Stopped", workerId: null, startedAt: null, message: null };
+      const starting = { ...stopped, state: "Starting", startedAt: "2026-12-11T01:00:00Z" };
+      const running = { ...starting, state: "Running", workerId: first.id };
+      const request = vi.fn()
+        .mockResolvedValueOnce(stopped)
+        .mockResolvedValueOnce(starting)
+        .mockResolvedValue(running);
+      const onStart = vi.fn();
+      const client = { request, download: vi.fn() } as TeamApiClient;
+      const view = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+        <TeamManagedWorkerPanel client={client} workers={[first]} onStart={onStart} />
+      </LocaleContext.Provider>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByRole("status")).toHaveTextContent("Stopped");
+      const start = screen.getByRole("button", { name: "Start local worker" });
+      await act(async () => {
+        fireEvent.click(start);
+        fireEvent.click(start);
+      });
+      expect(request.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([
+        ["/api/v1/workers/local-runtime/start", { method: "POST" }],
+      ]);
+      expect(screen.getByRole("status")).toHaveTextContent("Starting");
+      expect(start).toBeDisabled();
+      expect(onStart).toHaveBeenCalledOnce();
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.getByRole("status")).toHaveTextContent("Running");
+      expect(screen.getByText(/Active runs 1 \/ 2/)).toBeVisible();
+      view.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

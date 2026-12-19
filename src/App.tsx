@@ -1975,7 +1975,7 @@ function pageDescription(page: Page) {
       "Order scenarios to reveal faults earlier and compare APFD effectiveness.",
     failures:
       "Review oracle evidence, recurring patterns and root-cause explanations.",
-    nodes: usesTeamBackend ? "Keep a local worker reference profile and inspect manual startup instructions." : "Monitor CARLA workers and available simulation capacity.",
+    nodes: usesTeamBackend ? "Check worker status and start the local CARLA worker when available." : "Monitor CARLA workers and available simulation capacity.",
     oracles: "Manage the safety rules used to evaluate each simulation run.",
     "scenario-editor":
       "Configure a scenario and validate it automatically before testing.",
