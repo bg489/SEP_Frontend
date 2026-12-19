@@ -62,7 +62,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
   const number = (value: number | null | undefined, digits = 4) => typeof value === "number" && Number.isFinite(value)
     ? value.toLocaleString(locale === "vi" ? "vi-VN" : "en-GB", { maximumFractionDigits: digits }) : "—";
   const stepLabels: Record<string, string> = {
-    grouped: t("Grouped", "Đã gom lỗi"), verified: t("Verified", "Đã kiểm chứng"), similar_found: t("Similar faults linked", "Đã liên kết lỗi tương tự"),
+    grouped: t("Grouped", "Đã gom lỗi"), verified: t("Verified", "Đã kiểm chứng"), similar_found: t("Campaign matching complete", "Đã đối chiếu lượt trong campaign"),
     unexplained: t("Additional evidence required", "Cần thêm bằng chứng"), awaiting_flow3: t("Awaiting re-execution", "Chờ thực thi lại"),
     explainable: t("Explainable", "Đủ căn cứ giải thích"), report_draft: t("Report ready for review", "Báo cáo chờ xem xét"),
     needs_more: t("Review needs more work", "Báo cáo cần bổ sung"), evaluated: t("Completed and evaluated", "Đã hoàn thành và đánh giá"), returned_to_flow3: t("Returned to execution", "Đã đưa về thực thi"),
@@ -138,7 +138,13 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
         : await api[action](target);
       if (mounted.current && generation === scope.current) {
         setAnalysis(result); setEvaluation(result.effectiveness); setNote(result.reviewNote ?? ""); setConfirmGrouping(false); setAccepted(false);
-        setNotice(result.summary); onNotify?.(result.summary);
+        const message = action === "similar"
+          ? t(
+            `Campaign matching complete. Fault groups: ${analysis?.faults.length ?? 0} → ${result.faults.length}. Check explanations is ready.`,
+            `Đã đối chiếu các lượt trong campaign. Số nhóm lỗi: ${analysis?.faults.length ?? 0} → ${result.faults.length}. Có thể kiểm tra giải thích.`,
+          )
+          : result.summary;
+        setNotice(message); onNotify?.(message);
         if (result.step === "evaluated") setView("effectiveness");
       }
       await onChanged?.();
@@ -197,8 +203,8 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
     {campaignId && !analysisLoading && <>
       <section className="card fa-panel"><div className="fa-heading"><div><h3>{t("Analysis workflow", "Luồng phân tích")}</h3><p>{analysis ? analysis.summary : t("This campaign has no analysis yet. Group faults after every execution has finished.", "Campaign chưa có phân tích. Bắt đầu gom lỗi khi mọi lượt thực thi đã kết thúc.")}</p></div><span className={`fa-status ${analysis?.step === "evaluated" ? "good" : ""}`}>{analysis ? stepLabels[analysis.step] ?? analysis.step : t("Not started", "Chưa bắt đầu")}</span></div><div className="fa-actions">
         <button className="btn btn-primary" disabled={!allowed("group")} onClick={() => { if (analysis) { setConfirmGrouping(true); setAccepted(false); } else void mutate("group"); }}>{pending === "group" && spinner}{analysis ? t("Regroup faults", "Gom lỗi lại") : t("Group faults", "Gom lỗi")}</button>
-        {actionButton("verify", t("Verify classifications", "Kiểm chứng phân loại"))}{actionButton("similar", t("Find similar failures", "Tìm lỗi tương tự"))}{actionButton("explainability", t("Check explanations", "Kiểm tra khả năng giải thích"))}{actionButton("generate", t("Generate failure report", "Tạo báo cáo lỗi"))}
-      </div><p className="fa-help">{t("Actions unlock in the order required by the backend. ERROR runs are excluded from the judged suite; warning checks remain separate from failing checks. Returning runs to execution requires an external CARLA worker.", "Các thao tác mở theo thứ tự backend yêu cầu. Lượt ERROR được loại khỏi tập đã chấm; cảnh báo được tách riêng khỏi lỗi FAIL. Những lượt đưa về thực thi cần worker CARLA bên ngoài.")}</p>
+        {actionButton("verify", t("Verify classifications", "Kiểm chứng phân loại"))}{actionButton("similar", t("Link matching campaign runs", "Liên kết lượt trùng lỗi trong campaign"))}{actionButton("explainability", t("Check explanations", "Kiểm tra khả năng giải thích"))}{actionButton("generate", t("Generate failure report", "Tạo báo cáo lỗi"))}
+      </div><p className="fa-help">{t("Link matching campaign runs combines faults that share a root scenario and Oracle rule. For earlier runs with similarity scores, open a fault and select Find similar historical runs.", "Nút liên kết lượt trong campaign gom các lỗi có cùng scenario gốc và quy tắc Oracle. Để xem điểm tương tự của các lượt trước đây, mở một lỗi và chọn Tìm lượt tương tự trong lịch sử.")}</p>
       {analysis && <><dl className="fa-identifiers"><div><dt>{t("Analysis ID", "ID phân tích")}</dt><dd>{analysis.analysisId}</dd></div><div><dt>{t("Backend step", "Bước backend")}</dt><dd>{analysis.step}</dd></div></dl><div className="fa-stats">{[[t("Judged runs", "Lượt đã chấm"), analysis.runsJudged], ["PASS", analysis.passCount], ["FAIL", analysis.failCount], [t("ERROR excluded", "ERROR đã loại"), analysis.errorExcluded], [t("Without evaluation", "Chưa có đánh giá"), analysis.pendingCount], [t("Fault groups", "Nhóm lỗi"), analysis.faults.length]].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{value}</strong></div>)}</div></>}
       </section>
       {analysis && <>
@@ -224,7 +230,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
                 <div className="fa-run-links">{fault.runIds.map(runId => <div key={runId} className="fa-run-entry">
                   <button type="button" className="fa-run-link" onClick={() => inspectFault(fault, runId)}>
                     {runId === fault.firstDetectedRunId ? t("First detection", "Phát hiện đầu")
-                      : fault.similarRunIds?.includes(runId) ? t("Similar run", "Lượt tương tự") : t("Linked run", "Lượt liên kết")}
+                      : fault.similarRunIds?.includes(runId) ? t("Matching campaign run", "Lượt trùng lỗi trong campaign") : t("Linked run", "Lượt liên kết")}
                     {" "}<code>{runId}</code><Icon name="eye" size={13}/>
                   </button>
                   {requestedRuns[runId] && <p className="fa-help">{t("New attempt", "Lần thử mới")} <code>{requestedRuns[runId]}</code></p>}
@@ -236,7 +242,7 @@ export function TeamFailureAnalysisWorkspace({ client, role, initialView = "anal
                 </div>)}</div>
                 {fault.needsAdditionalVerification && <p className="fa-help fa-attention">{t("The backend requires additional verification for this group. Inspect the run evidence before requesting re-execution.", "Backend yêu cầu kiểm chứng thêm nhóm này. Xem bằng chứng lượt chạy trước khi yêu cầu thực thi lại.")}</p>}
                 <TeamFaultReview api={api} campaignId={campaignId} fault={fault} canReview={canReview && loadedScope === `${role}:${campaignId}`}
-                  busy={busy} onClassify={classifyFault} onInspectRun={inspectRun}/>
+                  busy={busy} onClassify={classifyFault} onInspectRun={setEvidenceTarget}/>
               </article>)}
             </div>
             {!analysis.faults.length && <p className="fa-empty">{t("No fault groups in this analysis. Continue the workflow to review the report and inspect effectiveness availability.", "Phân tích này không có nhóm lỗi. Tiếp tục luồng để xem xét báo cáo và kiểm tra khả năng đánh giá hiệu quả.")}</p>}

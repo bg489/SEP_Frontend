@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
 import type { failureAnalysisApi, FaultGroup, PriorRunsResponse } from "../services/teamFailureAnalysis";
+import type { FailureEvidenceTarget } from "./TeamFailureEvidence";
 
 const classifications: Record<string, [string, string]> = {
   collision: ["Collision", "Va chạm"],
@@ -22,11 +23,12 @@ type FaultReviewProps = {
   canReview: boolean;
   busy: boolean;
   onClassify: (faultId: string, classification: string, note: string | null, showError: (message: string) => void) => void;
-  onInspectRun: (runId: string) => void;
+  onInspectRun: (target: FailureEvidenceTarget) => void;
 };
 
 export function TeamFaultReview({ api, campaignId, fault, canReview, busy, onClassify, onInspectRun }: FaultReviewProps) {
   const { locale } = useLocale();
+  const timeLocale = locale === "vi" ? "vi-VN" : "en-GB";
   const label = (en: string, vi: string) => locale === "vi" ? vi : en;
   const classificationLabel = (value: string) => classifications[value]?.[locale === "vi" ? 1 : 0] ?? value;
   const { faultId, classification, classificationNote, classifiedAt, classifiedBy } = fault;
@@ -66,7 +68,7 @@ export function TeamFaultReview({ api, campaignId, fault, canReview, busy, onCla
 
   const formatDate = (value: string) => {
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(locale === "vi" ? "vi-VN" : "en-GB");
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString(timeLocale);
   };
 
   return <div className="fa-fault-review">
@@ -110,17 +112,21 @@ export function TeamFaultReview({ api, campaignId, fault, canReview, busy, onCla
       {actions.pending && <p className="fa-help" role="status">{label("Finding similar historical runs…", "Đang tìm lượt tương tự trong lịch sử…")}</p>}
       {historyError && <p className="fa-message error" role="alert">{historyError}</p>}
       {history && (history.runs.length ? <ul className="fa-prior-runs" aria-label={label("Similar historical runs", "Lượt tương tự trong lịch sử")}>
-        {history.runs.map(run => <li key={run.runId}>
-          <div>
-            <strong>{label("Similarity score", "Điểm tương tự")} {Number.isFinite(run.score)
-              ? run.score.toLocaleString(locale === "vi" ? "vi-VN" : "en-GB", { style: "percent", maximumFractionDigits: 2 }) : "—"}</strong>
-            {run.finishedAt && <time dateTime={run.finishedAt}>{formatDate(run.finishedAt)}</time>}
-            <code>{run.runId}</code>
-          </div>
-          <button className="btn btn-light" type="button" onClick={() => onInspectRun(run.runId)}>
-            {label("Inspect historical run", "Xem lượt chạy trong lịch sử")}
-          </button>
-        </li>)}
+        {history.runs.map(run => {
+          const firstEvent = run.eventTimes?.find(time => Number.isFinite(time) && time >= 0);
+          return <li key={run.runId}>
+            <div>
+              <strong>{label("Similarity score", "Điểm tương tự")} {Number.isFinite(run.score)
+                ? run.score.toLocaleString(timeLocale, { style: "percent", maximumFractionDigits: 2 }) : "—"}</strong>
+              {firstEvent !== undefined && <span>{label("First matching event", "Sự kiện tương ứng đầu tiên")} {firstEvent.toLocaleString(timeLocale, { maximumFractionDigits: 3 })} s</span>}
+              {run.finishedAt && <time dateTime={run.finishedAt}>{formatDate(run.finishedAt)}</time>}
+              <code>{run.runId}</code>
+            </div>
+            <button className="btn btn-light" type="button" onClick={() => onInspectRun({ runId: run.runId, check: history.check, timeS: firstEvent })}>
+              {label("Inspect historical run", "Xem lượt chạy trong lịch sử")}
+            </button>
+          </li>;
+        })}
       </ul> : <p className="fa-help" role="status">{label("No similar runs were found in the history.", "Không tìm thấy lượt tương tự trong lịch sử.")}</p>)}
     </>}
   </div>;
