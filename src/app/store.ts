@@ -9,6 +9,8 @@ const sagaMiddleware = createSagaMiddleware();
 
 export const store = configureStore({
   reducer: { auth: authReducer },
+  // Auth actions can carry passwords or bearer tokens.
+  devTools: { actionsDenylist: ["^auth/(loginRequested|registerRequested|resetPasswordRequested|changePasswordRequested|authSucceeded)$"] },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({ serializableCheck: false }).concat(sagaMiddleware),
 });

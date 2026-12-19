@@ -215,7 +215,7 @@ export function AuthScreen({
               {mode === "login"
                 ? developmentLogin
                   ? text("Use the development account configured on the team backend. This mode does not verify a password.", "Sử dụng tài khoản phát triển được cấu hình ở backend nhóm. Chế độ này không kiểm tra mật khẩu.")
-                  : text("Sign in with a Supabase account that has access to AutoScenarioX.", "Đăng nhập bằng tài khoản Supabase được cấp quyền vào AutoScenarioX.")
+                  : text("Enter your AutoScenarioX email and password.", "Nhập email và mật khẩu AutoScenarioX của bạn.")
                 : mode === "register"
                   ? text("Choose your workspace role. You may need to confirm your email before signing in.", "Chọn vai trò làm việc. Bạn có thể cần xác nhận email trước khi đăng nhập.")
                   : mode === "reset" ? text("Use this recovery link to set a new password.", "Sử dụng liên kết khôi phục này để đặt mật khẩu mới.") : text("Enter your email to request a password recovery link.", "Nhập email để nhận liên kết đặt lại mật khẩu.")}

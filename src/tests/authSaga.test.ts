@@ -33,6 +33,17 @@ describe("Authentication Saga", () => {
     send(logoutRequested());
     expect(getAccessToken()).toBeNull();
   });
+  it.each([
+    [401, "INVALID_CREDENTIALS", "Invalid login credentials", "Incorrect email or password."],
+    [401, "INVALID_CREDENTIALS", "Email not confirmed", "Confirm your email before signing in."],
+    [429, "RATE_LIMIT", "Slow down", "Too many requests. Wait a moment before trying again."],
+  ])("reports %s %s without creating a session", async (status, code, detail, message) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ code, detail }, { status })));
+    const { send, actions } = harness();
+    send(loginRequested({ email: session.user.email, password: "fixture" }));
+    await waitFor(() => expect(actions).toContainEqual({ type: "auth/authFailed", payload: message }));
+    expect(getAccessToken()).toBeNull();
+  });
   it("FE-UT-015 bootstrap handles absent and rejected stored identities", async () => {
     const { send, actions } = harness(); send(bootstrapAuthRequested());
     await waitFor(() => expect(actions.some(a => a.type === "auth/authAnonymous")).toBe(true));
