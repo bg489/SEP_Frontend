@@ -23,3 +23,254 @@
 .team-scenario-workspace .modal [aria-invalid="true"] { border-color: #ad3e4b; }
 .team-import-issues { margin: 6px 0 0; padding-inline-start: 16px; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
 .team-import-reference { display: block; margin-top: 6px; font-size: 12px; color: #52627a; overflow-wrap: anywhere; }
+
+.scenario-management-shell,
+.team-scenario-workspace {
+  --scenario-accent: #32664e;
+  --scenario-accent-hover: #25523e;
+  --scenario-ink: #244437;
+  --scenario-muted: #536b61;
+  --scenario-line: #d9e7de;
+  --scenario-surface: #f4f9f5;
+  --scenario-selected: #e6f3e9;
+  --scenario-focus: #5f9677;
+}
+
+.scenario-management-shell .main-column { background: #f7faf7; }
+.scenario-management-shell .brand-mark {
+  background: linear-gradient(135deg, #5d9b78, var(--scenario-accent));
+  box-shadow: 0 5px 16px #2f694e66;
+}
+.scenario-management-shell .brand strong span { color: #9ccbb3; }
+.scenario-management-shell .sidebar .nav-item.active {
+  color: #d4f0df;
+  background: #263b37;
+  box-shadow: inset 3px 0 #86baa1;
+}
+.scenario-management-shell .sidebar .nav-item.active svg { color: #9ccbb3; }
+.scenario-management-shell .page-heading h1 { color: var(--scenario-ink); }
+.scenario-management-shell .page-heading p { color: var(--scenario-muted); }
+.scenario-management-shell .capability-banner,
+.scenario-management-shell .capability-banner.mock {
+  background: var(--scenario-surface);
+  border-color: var(--scenario-line);
+  border-left-color: var(--scenario-focus);
+  color: var(--scenario-muted);
+}
+.scenario-management-shell .capability-banner strong,
+.scenario-management-shell .dev-role-compact label { color: var(--scenario-ink); }
+.scenario-management-shell .dev-role-select select {
+  border-color: var(--scenario-line);
+  background: var(--scenario-surface);
+}
+.scenario-management-shell .dev-role-select select:focus-visible { outline-color: var(--scenario-focus); }
+.scenario-management-shell .language-switch button.active {
+  background: var(--scenario-selected);
+  color: var(--scenario-ink);
+}
+
+.scenario-management-nav {
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--scenario-line);
+}
+.scenario-management-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.scenario-management-tabs button {
+  min-height: 38px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--scenario-muted);
+  padding: 8px 13px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.scenario-management-tabs button:hover,
+.scenario-management-tabs button[aria-current="page"] {
+  border-color: var(--scenario-line);
+  background: var(--scenario-selected);
+  color: var(--scenario-ink);
+}
+.scenario-management-tabs button[aria-current="page"] { font-weight: 700; }
+
+.scenario-management-shell .btn-primary,
+.team-scenario-workspace .btn-primary {
+  background: var(--scenario-accent);
+  border-color: var(--scenario-accent);
+  color: #fff;
+  box-shadow: none;
+}
+.scenario-management-shell .btn-primary:not(:disabled):hover,
+.team-scenario-workspace .btn-primary:not(:disabled):hover {
+  background: var(--scenario-accent-hover);
+  border-color: var(--scenario-accent-hover);
+}
+.scenario-management-shell button:focus-visible,
+.team-scenario-workspace :is(button, input, select, textarea, summary):focus-visible,
+.team-scenario-workspace :is(input, select, textarea):focus {
+  outline: 2px solid var(--scenario-focus);
+  outline-offset: 2px;
+}
+.team-scenario-workspace :is(input[type="checkbox"], input[type="radio"]) {
+  accent-color: var(--scenario-accent);
+}
+
+.team-scenario-toolbar {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(180px, 2fr) minmax(max-content, 1fr);
+  align-items: end;
+  gap: 16px;
+}
+.team-create-scenario {
+  min-height: 42px;
+  justify-self: start;
+  font-size: 13px;
+}
+.team-scenario-toolbar :is(.team-scenario-search, .team-scenario-status-filter) { min-width: 0; }
+.team-scenario-search > span { position: relative; display: block; }
+.team-scenario-search svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  transform: translateY(-50%);
+  color: var(--scenario-muted);
+  pointer-events: none;
+}
+.team-scenario-workspace .team-scenario-search input { padding-left: 36px; }
+.team-scenario-toolbar .team-scenario-status-filter {
+  width: min(100%, 180px);
+  justify-self: end;
+}
+.team-scenario-toolbar :is(input, select) { min-height: 42px; font-size: 13px; }
+.team-repository-options {
+  min-width: 0;
+  margin-top: 16px;
+  border-top: 1px solid var(--scenario-line);
+  padding-top: 12px;
+}
+.team-repository-options > summary {
+  width: fit-content;
+  margin-bottom: 4px;
+  color: var(--scenario-accent-hover);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.team-repository-options[open] > summary { margin-bottom: 12px; }
+.team-repository-options .team-repository-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+
+.team-scenario-workspace :is(.team-repository, .team-definition, .team-scenario-tool) {
+  border-color: var(--scenario-line);
+}
+.team-scenario-tool { min-width: 0; padding: 24px; }
+.team-scenario-card {
+  align-content: start;
+  gap: 10px;
+  min-height: 148px;
+  padding: 16px;
+  border-color: var(--scenario-line);
+  color: var(--scenario-ink);
+}
+.team-scenario-card:not(:disabled):hover,
+.team-scenario-card.selected {
+  border-color: var(--scenario-focus);
+  box-shadow: 0 3px 12px #2f694e13;
+}
+.team-scenario-card.selected { background: var(--scenario-surface); }
+.team-scenario-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  min-width: 0;
+}
+.team-scenario-card b { font-size: 15px; line-height: 1.35; }
+.team-scenario-card .team-scenario-description {
+  color: var(--scenario-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.team-scenario-card .team-scenario-card-meta {
+  color: var(--scenario-muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.team-scenario-card .team-scenario-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 20px;
+  font-weight: 700;
+  font-size: 11px;
+}
+.team-scenario-state.is-ready { background: #e2f0e6; color: #255a3d; }
+.team-scenario-state.is-draft { background: #ffead6; color: #904619; }
+.team-scenario-state.is-neutral { background: #edf0ef; color: #4e605a; }
+
+.team-scenario-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+  color: var(--scenario-muted);
+  font-size: 12px;
+}
+.team-scenario-page-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.team-scenario-page-buttons .btn { min-width: 36px; min-height: 36px; padding-inline: 9px; font-size: 12px; }
+.team-scenario-pagination .btn[aria-current="page"] {
+  background: var(--scenario-selected);
+  border-color: var(--scenario-focus);
+  color: var(--scenario-accent-hover);
+}
+
+.team-scenario-workspace :is(.team-repository-options, .team-tag-chip, .team-template-option) {
+  border-color: var(--scenario-line);
+}
+.team-scenario-workspace .team-tag-chip:has(input:checked),
+.team-scenario-workspace .team-template-option.selected,
+.team-scenario-workspace .team-schema-nav button.active,
+.team-scenario-workspace .tm-actions button.active {
+  background: var(--scenario-selected);
+  border-color: var(--scenario-focus);
+  color: var(--scenario-ink);
+}
+.team-scenario-workspace :is(.team-subpanel, .team-history-event, .team-schema-item, .tm-heading, .tm-relative) {
+  background: var(--scenario-surface);
+}
+.team-scenario-workspace .team-tabs button.active { border-bottom-color: var(--scenario-accent); }
+.team-scenario-workspace .team-loading .button-spinner { border-top-color: var(--scenario-accent); }
+.team-scenario-workspace .tm-relative button { background: var(--scenario-accent); border-color: var(--scenario-accent); }
+.team-scenario-workspace .tm-route-line { stroke: var(--scenario-accent); }
+.team-scenario-workspace .tm-spawn g:hover polygon { fill: var(--scenario-accent); }
+
+@media (max-width: 650px) {
+  .team-scenario-toolbar { grid-template-columns: 1fr; gap: 12px; }
+  .team-scenario-toolbar .team-scenario-status-filter { width: 100%; justify-self: stretch; }
+  .team-scenario-tool { padding: 16px; }
+  .scenario-management-tabs button { padding-inline: 10px; font-size: 12px; }
+}
+
+.team-publish-actions {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 12px 0;
+  border-block: 1px solid var(--scenario-line, #d9e7de);
+}
+.team-publish-actions .team-help { margin: 0; }

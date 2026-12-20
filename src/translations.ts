@@ -221,6 +221,7 @@ const entries: [string, string][] = [
   ["Manage workspace members and role assignments.", "Quản lý thành viên và phân quyền trong không gian làm việc."],
   ["Manage your workspace identity and notification preferences.", "Quản lý hồ sơ và tùy chọn thông báo của bạn."],
 
+  ["Scenario Management", "Quản lý kịch bản"],
   ["Scenario library", "Thư viện kịch bản"],
   ["Scenario editor", "Trình chỉnh sửa kịch bản"],
   ["Import scenarios", "Nhập kịch bản"],

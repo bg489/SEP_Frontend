@@ -79,6 +79,8 @@ import type {
 } from "./types";
 
 type Page = AppPage;
+const scenarioManagementTitle = "Scenario Management";
+const scenarioManagementTabs = ["scenarios", "import", "compare"] as const;
 const sagaTeamClient = { request: api.backendRequest, download: api.backendDownload, media: api.backendMedia };
 const teamScenarios = new TeamScenarioService(sagaTeamClient);
 const rolePages: Record<UserRole, Page[]> = {
@@ -137,20 +139,8 @@ const navByRole: Record<
     { id: "coverage", label: "Scenario coverage", icon: "map", group: "WORKSPACE" },
     {
       id: "scenarios",
-      label: "Scenario library",
+      label: scenarioManagementTitle,
       icon: "scenarios",
-      group: "DESIGN",
-    },
-    {
-      id: "import",
-      label: "Import scenarios",
-      icon: "upload",
-      group: "DESIGN",
-    },
-    {
-      id: "compare",
-      label: "Compare scenarios",
-      icon: "priority",
       group: "DESIGN",
     },
     {
@@ -233,7 +223,7 @@ const navByRole: Record<
     { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
     { id: "backend-data", label: "Backend data", icon: "activity", group: "WORKSPACE" },
     { id: "coverage", label: "Scenario coverage", icon: "map", group: "WORKSPACE" },
-    { id: "scenarios", label: "Scenario library", icon: "scenarios", group: "DESIGN" },
+    { id: "scenarios", label: scenarioManagementTitle, icon: "scenarios", group: "DESIGN" },
     { id: "campaigns", label: "Campaigns", icon: "campaigns", group: "TESTING" },
     { id: "priority", label: "Prioritization", icon: "priority", group: "TESTING" },
     { id: "execution", label: "Execution queue", icon: "play", group: "TESTING" },
@@ -334,6 +324,10 @@ function AppContent() {
   const user = auth.user;
   const [profilePreview, setProfilePreview] = useState<DemoUser | null>(null);
   const [page, setPage] = useState<Page>("overview");
+  const isScenarioManagement = teamScenarioPages.includes(page);
+  const activeNavPage = isScenarioManagement ? "scenarios" : page;
+  const activeScenarioTab = page === "scenario-editor" ? "scenarios" : page;
+  const pageTitle = isScenarioManagement ? scenarioManagementTitle : titles[page];
   const [overview, setOverview] = useState<OverviewData>(mockOverview);
   const [teamOverview, setTeamOverview] = useState<{ account: string; data: OverviewData } | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
@@ -1114,7 +1108,7 @@ function AppContent() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={isScenarioManagement ? "app-shell scenario-management-shell" : "app-shell"}>
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">
@@ -1154,7 +1148,7 @@ function AppContent() {
                 .filter((n) => n.group === group && (usesTeamBackend ? n.id !== "execution" : !teamUtilityPages.includes(n.id)))
                 .map((n) => (
                   <button
-                    className={"nav-item " + (page === n.id ? "active" : "")}
+                    className={"nav-item " + (activeNavPage === n.id ? "active" : "")}
                     key={n.id}
                     onClick={() => {
                       navigate(n.id);
@@ -1224,9 +1218,9 @@ function AppContent() {
                       : "Workspace"}
             </span>
             <i>/</i>
-            <b>{titles[page]}</b>
+            <b>{pageTitle}</b>
           </div>
-          {role === "Scenario Engineer" && (
+          {role === "Scenario Engineer" && !isScenarioManagement && (
             <form className="top-search" onSubmit={submitSearch}>
               <Icon name="search" size={16} />
               <input
@@ -1288,7 +1282,7 @@ function AppContent() {
         <main className="page-wrap">
           <div className="page-heading">
             <div>
-              <div className="eyebrow">
+              {!isScenarioManagement && <div className="eyebrow">
                 <i /> AUTOSCENARIOX <span>·</span>{" "}
                 {page === "overview" ||
                 page === "scenarios" ||
@@ -1309,8 +1303,8 @@ function AppContent() {
                       : page === "profile"
                         ? "ACCOUNT"
                         : "ADMINISTRATION"}
-              </div>
-              <h1>{titles[page]}</h1>
+              </div>}
+              <h1>{pageTitle}</h1>
               <p>{pageDescription(page)}</p>
             </div>
             <div className="page-actions">{usesTeamBackend && page === "overview" && (
@@ -1355,8 +1349,17 @@ function AppContent() {
           </div>
           {isTeamDevAuth && <div className="capability-banner mock" role="note"><strong>Development authentication</strong><span>{vi ? "Dùng bộ chọn Vai trò Dev trên thanh trên cùng để đổi quyền kiểm thử. Tài khoản Dev không kiểm tra mật khẩu; việc chọn role không thay đổi database. Dùng Supabase khi cần đăng nhập thật." : "Use the Dev role selector in the top bar to switch test permissions. The Dev account does not verify a password, and selecting a role does not change the database. Use Supabase for real sign-in."}</span></div>}
           {usesTeamBackend && ["campaigns", "run-detail", "nodes"].includes(page) && <div className="capability-banner mixed" role="note"><strong>{vi ? "Thực thi qua worker bên ngoài" : "Execution uses an external worker"}</strong><span>{vi ? "Start campaign tạo hàng đợi qua API. Worker Python phải nhận run, thực thi CARLA Low và gửi telemetry; frontend hiển thị kết luận backend trả về. Công cụ Worker API cho phép kiểm tra callback thủ công, không khởi động mô phỏng." : "Start campaign creates the API queue. The Python worker must claim runs, execute CARLA at Low quality and submit telemetry; the frontend displays the verdict returned by the backend. Worker API tools inspect manual callbacks and do not launch a simulation."}</span></div>}
-          {usesTeamBackend && teamScenarioPages.includes(page) && <TeamScenarioWorkspace
-            service={teamScenarios} page={page} initialScenarioId={editorScenarioId} onNotify={notify} />}
+          {isScenarioManagement && <nav className="scenario-management-nav" aria-label={vi ? "Quản lý kịch bản" : scenarioManagementTitle}>
+            <div className="scenario-management-tabs">
+              {scenarioManagementTabs.map(tab => (
+                <button type="button" key={tab} aria-current={activeScenarioTab === tab ? "page" : undefined} onClick={() => navigate(tab)}>
+                  {titles[tab]}
+                </button>
+              ))}
+            </div>
+          </nav>}
+          {usesTeamBackend && isScenarioManagement && <TeamScenarioWorkspace
+            service={teamScenarios} page={page} initialScenarioId={page === "scenario-editor" ? editorScenarioId : undefined} onNotify={notify} />}
           {usesTeamBackend && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
             client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onNotify={notify} />}
           {usesTeamBackend && page === "backend-data" && <BackendDataWorkspace client={sagaTeamClient} role={role} onRefreshSession={async () => { await api.backendRefreshSession(); dispatch(bootstrapAuthRequested()); }} />}

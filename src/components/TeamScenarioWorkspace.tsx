@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useLocale } from "../localeContext";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useModalDialog } from "../hooks/useModalDialog";
+import { carlaVehicles } from "../data/carlaVehicles";
 import type {
   TeamCatalog, TeamDiff, TeamDraft, TeamExecutionPackage, TeamImportRecord, TeamImportResult, TeamMap,
   TeamObject, TeamPage, TeamScenarioDetail, TeamScenarioRow, TeamValidation,
@@ -10,10 +11,15 @@ import type {
 } from "../services/teamContracts";
 import { teamObject } from "../services/teamContracts";
 import { TeamScenarioService } from "../services/teamScenarios";
+import { TeamApiError } from "../services/teamClient";
 import { importFailure, type ImportFailure, type ImportField } from "../services/teamScenarioImportError";
 import { parameterRangeValues, schemaUpdate } from "../services/teamSchemaEditor";
+import { weatherValidationIssues } from "../services/teamScenarioWeather";
+import { scenarioTimeHasError } from "../services/teamScenarioTime";
+import { TeamScenarioConditions } from "./TeamScenarioConditions";
 import { TeamSchemaEditor } from "./TeamSchemaEditor";
 import { TeamMapView } from "./TeamMapView";
+import { Icon } from "./Icon";
 import type { AppPage } from "../types";
 import "./TeamScenarioWorkspace.css";
 
@@ -24,6 +30,27 @@ type Props = {
   onChanged?: () => void | Promise<void>;
   onNotify?: (message: string) => void;
 };
+type ScenarioFilter = "" | "READY" | "DRAFT" | "ARCHIVED";
+const defaultMap = "Town03";
+const defaultEgo = "vehicle.tesla.model3";
+
+function scenarioState(item: TeamScenarioRow) {
+  if (item.status === "ARCHIVED") return ["Archived", "Đã lưu trữ", "is-neutral"] as const;
+  if (item.hasDraft) return ["Draft", "Bản nháp", "is-draft"] as const;
+  if (item.latestVersionStatus === "READY") return ["Ready", "Sẵn sàng", "is-ready"] as const;
+  if (item.latestVersionStatus === "DEPRECATED") return ["Deprecated", "Đã ngừng dùng", "is-neutral"] as const;
+  return ["Unpublished", "Chưa xuất bản", "is-neutral"] as const;
+}
+
+function visiblePages(page: number, total: number) {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const from = Math.max(2, Math.min(page - 1, total - 4));
+  const to = Math.min(total - 1, Math.max(page + 1, 5));
+  return [1, ...(from > 2 ? ["start"] : []),
+    ...Array.from({ length: to - from + 1 }, (_, index) => from + index),
+    ...(to < total - 1 ? ["end"] : []), total];
+}
+
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 const parseObject = (text: string): TeamObject => {
   const value: unknown = JSON.parse(text);
@@ -49,9 +76,12 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   const [knownTags, setKnownTags] = useState<TeamTag[]>([]);
   const [tagText, setTagText] = useState("");
   const [templates, setTemplates] = useState<TeamScenarioTemplate[]>([]);
+  const [templateQuery, setTemplateQuery] = useState("");
   const [createTemplate, setCreateTemplate] = useState("");
   const [createName, setCreateName] = useState("");
   const [createCategory, setCreateCategory] = useState("free_driving");
+  const [createMap, setCreateMap] = useState("");
+  const [createEgo, setCreateEgo] = useState("");
   const [fullSchema, setFullSchema] = useState<TeamObject | null>(null);
   const [schemaLoading, setSchemaLoading] = useState(true);
   const [history, setHistory] = useState<TeamPage<TeamScenarioHistoryEvent> | null>(null);
@@ -59,8 +89,7 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   const [historyPageSize, setHistoryPageSize] = useState(20);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [mapScope, setMapScope] = useState<"route" | "actors" | "events">("route");
-  const [status, setStatus] = useState("ACTIVE");
-  const [draftFilter, setDraftFilter] = useState("");
+  const [status, setStatus] = useState<ScenarioFilter>("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
   const [revision, setRevision] = useState(0);
@@ -68,6 +97,7 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   const [detail, setDetail] = useState<TeamScenarioDetail | null>(null);
   const [draft, setDraft] = useState<TeamDraft | null>(null);
   const [text, setText] = useState("");
+  const [conditionsValid, setConditionsValid] = useState(true);
   const [dirty, setDirty] = useState(false);
   const [versions, setVersions] = useState<TeamVersion[]>([]);
   const [versionNumber, setVersionNumber] = useState(1);
@@ -85,6 +115,7 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const createDialogRef = useModalDialog(createOpen, 'input[name="name"]');
@@ -103,6 +134,18 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   const [diffFrom, setDiffFrom] = useState(1);
   const [diffTo, setDiffTo] = useState(2);
   const content = useMemo(() => { try { return parseObject(text); } catch { return null; } }, [text]);
+  const conditionsBlocked = !conditionsValid || Boolean(content && (weatherValidationIssues(content).length || scenarioTimeHasError(content)));
+  const conditionsError = t("Correct the highlighted weather or time fields before saving.", "Hãy sửa các ô thời tiết hoặc thời gian được đánh dấu trước khi lưu.");
+  const isImportPage = workspacePage === "import";
+  const isComparePage = workspacePage === "compare";
+  const selectedTemplate = templates.find(item => item.key === createTemplate);
+  const matchingTemplates = templates.filter(item =>
+    `${item.title} ${item.summary} ${item.mapName} ${item.category}`.toLowerCase().includes(templateQuery.trim().toLowerCase()));
+  const availableMaps = maps.length ? maps.map(item => item.mapName) : [defaultMap];
+  const selectedMap = selectedTemplate?.mapName || createMap
+    || (availableMaps.includes(defaultMap) ? defaultMap : availableMaps[0]);
+  const selectedEgo = createEgo || (selectedTemplate ? "" : defaultEgo);
+  const totalPages = Math.max(1, repository?.totalPages ?? 1);
   const busy = actions.pending || detailLoading;
   const requestError = error && <div className="team-message team-error" role="alert"><b>{t("Request needs attention", "Yêu cầu cần xử lý")}</b><span>{error}</span><small>{t("Your unsaved JSON is preserved. For a revision conflict, copy your changes before reloading the latest draft.", "JSON chưa lưu vẫn được giữ. Nếu xung đột phiên bản, hãy sao chép thay đổi trước khi tải lại bản nháp mới nhất.")}</small></div>;
 
@@ -156,16 +199,32 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
     if (initialScenarioId) setSelectedId(initialScenarioId);
   }, [workspacePage, initialScenarioId]);
   useEffect(() => {
+    if (isImportPage) return;
     let disposed = false;
+    setListLoading(true);
+    setListError("");
     const timeout = window.setTimeout(() => {
-      setListLoading(true);
-      service.search({ q: query, category, map: mapFilter, weather: weatherFilter, eventType: eventFilter, tag: tagFilter, status, hasDraft: draftFilter === "" ? undefined : draftFilter === "yes", page, pageSize })
-        .then(result => { if (!disposed) setRepository(result); })
-        .catch(caught => { if (!disposed) setError(caught instanceof Error ? caught.message : String(caught)); })
+      service.search({
+        q: query, category, map: mapFilter, weather: weatherFilter, eventType: eventFilter, tag: tagFilter,
+        status: status === "ARCHIVED" ? "ARCHIVED" : "ACTIVE",
+        hasDraft: status === "DRAFT" ? true : status === "READY" ? false : undefined,
+        latestVersionStatus: status === "READY" ? "READY" : undefined,
+        page, pageSize,
+      })
+        .then(result => {
+          if (disposed) return;
+          if (page > Math.max(1, result.totalPages)) setPage(Math.max(1, result.totalPages));
+          setRepository(result);
+        })
+        .catch(caught => {
+          if (disposed) return;
+          setRepository(null);
+          setListError(caught instanceof Error ? caught.message : String(caught));
+        })
         .finally(() => { if (!disposed) setListLoading(false); });
     }, 200);
     return () => { disposed = true; window.clearTimeout(timeout); };
-  }, [service, query, category, mapFilter, weatherFilter, eventFilter, tagFilter, status, draftFilter, page, pageSize, revision]);
+  }, [service, isImportPage, query, category, mapFilter, weatherFilter, eventFilter, tagFilter, status, page, pageSize, revision]);
   useEffect(() => {
     if (!selectedId) { setDetail(null); setDraft(null); return; }
     let disposed = false;
@@ -198,22 +257,83 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
 
   const profileEditable = !!detail && detail.status !== "ARCHIVED" && !busy;
   const editable = !!draft && profileEditable;
+  const isCurrentValidation = !!report && !!draft
+    && report.scenarioId === draft.scenarioId && report.id === draft.lastValidationReportId;
+  const readyToPublish = isCurrentValidation && !dirty && !conditionsBlocked
+    && !!report?.isValid && report.duplicateOfVersionNumber == null
+    && (!report.warnings.length || acknowledgeWarnings);
   function edit(next: TeamObject) { setText(pretty(next)); setDirty(true); setReport(null); setAcknowledgeWarnings(false); }
   async function saveCurrent(): Promise<TeamDraft> {
     if (!detail || !draft) throw new Error(t("Create a draft first.", "Hãy tạo bản nháp trước."));
     const nextContent = parseObject(text);
+    if (!conditionsValid || weatherValidationIssues(nextContent).length || scenarioTimeHasError(nextContent)) {
+      throw new Error(conditionsError);
+    }
     if (!dirty) return draft;
     const saved = await service.saveDraft(detail.id, nextContent, draft.rowVersion);
     setDraft(saved); setText(pretty(saved.content)); setDirty(false); setReport(null);
     return saved;
   }
+  async function saveAndValidate() {
+    if (!detail) return;
+    setReport(null);
+    setAcknowledgeWarnings(false);
+    const saved = await saveCurrent();
+    await changed();
+
+    const next = await service.validate(detail.id);
+    const checked = await service.draft(detail.id);
+    if (checked.rowVersion !== saved.rowVersion || checked.baseVersionId !== saved.baseVersionId
+      || pretty(checked.content) !== pretty(saved.content) || checked.lastValidationReportId !== next.id
+      || next.scenarioId !== detail.id) {
+      throw new Error(t("The draft changed during validation. Reload it and validate again.",
+        "Bản nháp đã thay đổi trong lúc kiểm tra. Hãy tải lại và kiểm tra lại."));
+    }
+    setDraft(checked);
+    setReport(next);
+  }
+
+  async function publishCurrent() {
+    if (!detail || !report || !readyToPublish) return;
+    try {
+      const next = await service.publish(detail.id, changeNote || undefined, report.id);
+      setDraft(null);
+      setReport(null);
+      setAcknowledgeWarnings(false);
+      setText(pretty(next.content ?? {}));
+      setDirty(false);
+      setChangeNote("");
+      setDetail({ ...detail, hasDraft: false, latestVersion: next.summary, latestContent: next.content });
+      setVersions(current => [next.summary, ...current.filter(version => version.id !== next.summary.id)]);
+      setVersionNumber(next.summary.versionNumber);
+      setDiffFrom(versions[0]?.versionNumber ?? next.summary.versionNumber);
+      setDiffTo(next.summary.versionNumber);
+      await changed();
+      announce("Immutable READY version published.", "Đã xuất bản phiên bản READY bất biến.");
+    } catch (reason) {
+      if (reason instanceof TeamApiError && (reason.status === 409 || reason.status === 404
+        || reason.code === "VALIDATION_REQUIRED" || reason.code === "CONTENT_CHANGED_SINCE_VALIDATION")) {
+        setReport(null);
+        setAcknowledgeWarnings(false);
+      }
+      throw reason;
+    }
+  }
+
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget);
     if (dirty && !window.confirm(t("Discard unsaved editor changes and open the new scenario?", "Bỏ thay đổi chưa lưu và mở kịch bản mới?"))) return;
     await perform("create", async () => {
-      const item = await service.createProfile(String(data.get("name") ?? "").trim(), String(data.get("description") ?? "").trim(), String(data.get("category") ?? "free_driving"), createTemplate || undefined);
+      const item = await service.createProfile(
+        String(data.get("name") ?? "").trim(),
+        String(data.get("description") ?? "").trim(),
+        String(data.get("category") ?? "free_driving"),
+        createTemplate || undefined,
+        { mapName: selectedTemplate ? undefined : selectedMap, egoBlueprint: selectedEgo || undefined },
+      );
       setSelectedId(item.id); setCreateOpen(false); setTab("definition"); await changed();
-      announce("Scenario created with a draft template. Configure the route and actors before publishing.", "Đã tạo kịch bản cùng bản nháp mẫu. Hãy cấu hình tuyến đường và actor trước khi xuất bản.");
+      setCreateName(""); setCreateCategory("free_driving"); setCreateTemplate(""); setCreateMap(""); setCreateEgo(""); setTemplateQuery("");
+      announce("Draft created. Configure its route and validate it before publishing.", "Đã tạo bản nháp. Hãy vẽ tuyến đường và kiểm tra trước khi xuất bản.");
     });
   }
   async function importScenario(event: FormEvent<HTMLFormElement>) {
@@ -310,11 +430,19 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
   );
 
   return <div className="team-scenario-workspace">
-    <section className="card team-workspace-intro">
-      <div><small className="section-kicker">{t("SCENARIO MANAGEMENT", "QUẢN LÝ KỊCH BẢN")} · /api/v1</small><h2>{workspacePage === "compare" ? t("Scenario version comparison", "So sánh phiên bản kịch bản") : workspacePage === "import" ? t("Import canonical scenarios", "Nhập kịch bản theo schema") : workspacePage === "scenario-editor" ? t("Scenario authoring", "Soạn kịch bản") : t("Canonical scenario workspace", "Không gian cấu hình kịch bản")}</h2>
-        <p>{t("Draft → schema, business and CARLA validation → immutable READY version. Every edit retains the full backend JSON contract.", "Bản nháp → kiểm tra cấu trúc, nghiệp vụ và CARLA → phiên bản READY bất biến. Mọi chỉnh sửa giữ nguyên hợp đồng JSON đầy đủ của backend.")}</p></div>
-      <div className="team-actions">{button("schema", "View scenario schema", "Xem schema kịch bản", async () => setSchemaResult(await service.schema()))}<button className="btn btn-light" disabled={busy} onClick={() => changeImportOpen(true)}>{t("Import file", "Nhập tệp")}</button><button className="btn btn-primary" disabled={busy} onClick={() => { setError(""); setCreateOpen(true); }}>{t("New scenario", "Tạo kịch bản")}</button></div>
-    </section>
+    {isImportPage && <section className="card team-scenario-tool">
+      <div>
+        <h2>{t("Import scenarios", "Nhập kịch bản")}</h2>
+        <p>{t("Open a JSON, YAML or OpenSCENARIO file as a draft.", "Mở tệp JSON, YAML hoặc OpenSCENARIO dưới dạng bản nháp.")}</p>
+      </div>
+      <button type="button" className="btn btn-primary" disabled={busy} onClick={() => changeImportOpen(true)}>{t("Import file", "Nhập tệp")}</button>
+    </section>}
+    {isComparePage && <section className="card team-scenario-tool">
+      <div>
+        <h2>{t("Compare scenario versions", "So sánh phiên bản kịch bản")}</h2>
+        <p>{t("Select a scenario below, then choose the two versions to compare.", "Chọn kịch bản bên dưới rồi chọn hai phiên bản cần so sánh.")}</p>
+      </div>
+    </section>}
     {!createOpen && !importOpen && !cloneOpen && requestError}
     {notice && <div className="team-message team-success" role="status">{notice}</div>}
     {schemaResult && <details className="card team-result" open><summary>{t("Backend scenario JSON Schema", "JSON Schema kịch bản từ backend")} · {catalog?.schemaVersion}</summary><p className="team-help">{t("The full JSON editor accepts every field defined here. Saving keeps the entire document; validation reports point to JSON paths that need changes.", "Trình soạn JSON đầy đủ hỗ trợ mọi trường định nghĩa tại đây. Lưu giữ nguyên tài liệu; báo cáo kiểm tra chỉ ra đường dẫn JSON cần sửa.")}</p><pre>{pretty(schemaResult)}</pre><button className="btn btn-light" onClick={() => setSchemaResult(null)}>{t("Close schema", "Đóng schema")}</button></details>}
@@ -327,28 +455,64 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
       {importResult.report.warnings.map((issue,index) => <p className="team-warning-text" key={index}>{issue.path} · {issue.message}</p>)}
       <pre>{pretty({ mapped: importResult.report.mapped, ignored: importResult.report.ignored, defaulted: importResult.report.defaulted })}</pre>
     </details>}
-    <section className="card team-repository">
+    {!isImportPage && <section className="card team-repository" aria-label={t("Scenario library", "Thư viện kịch bản")}>
+      <div className="team-scenario-toolbar">
+        <button type="button" className="btn btn-primary team-create-scenario" disabled={busy} onClick={() => { setError(""); setCreateOpen(true); }}>
+          <Icon name="plus" size={17} />{t("Create Scenario", "Tạo kịch bản")}
+        </button>
+        <label className="team-scenario-search">
+          {t("Search", "Tìm kiếm")}
+          <span><Icon name="search" size={17} /><input type="search" value={query} maxLength={100} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder={t("Search by name or code", "Tìm theo tên hoặc mã")} /></span>
+        </label>
+        <label className="team-scenario-status-filter">
+          {t("Status", "Trạng thái")}
+          <select value={status} onChange={event => { setStatus(event.target.value as ScenarioFilter); setPage(1); }}>
+            <option value="">{t("All active", "Đang hoạt động")}</option>
+            <option value="READY">{t("Ready", "Sẵn sàng")}</option>
+            <option value="DRAFT">{t("Draft", "Bản nháp")}</option>
+            <option value="ARCHIVED">{t("Archived", "Đã lưu trữ")}</option>
+          </select>
+        </label>
+      </div>
+      <details className="team-repository-options">
+      <summary>{t("More filters", "Bộ lọc nâng cao")}</summary>
       <div className="team-repository-filters">
-        <label>{t("Search name or code", "Tìm tên hoặc mã")}<input value={query} maxLength={100} onChange={event => { setQuery(event.target.value); setPage(1); }} placeholder="SCN-00001" /></label>
         <label>{t("Category", "Phân loại")}<select value={category} onChange={event => { setCategory(event.target.value); setPage(1); }}><option value="">{t("All categories", "Tất cả phân loại")}</option>{catalog?.categories.map(item => <option key={item} value={item}>{item}</option>)}</select></label>
         <label>{t("Map", "Bản đồ")}<select value={mapFilter} onChange={event => { setMapFilter(event.target.value); setPage(1); }}><option value="">{t("All maps", "Tất cả bản đồ")}</option>{maps.map(item => <option key={item.mapName}>{item.mapName}</option>)}</select></label>
         <label>{t("Weather", "Thời tiết")}<select value={weatherFilter} onChange={event => { setWeatherFilter(event.target.value); setPage(1); }}><option value="">{t("All weather", "Tất cả thời tiết")}</option>{catalog?.weatherPresets.map(item => <option key={item}>{item}</option>)}</select></label>
         <label>{t("Event type", "Loại event")}<select value={eventFilter} onChange={event => { setEventFilter(event.target.value); setPage(1); }}><option value="">{t("All events", "Tất cả event")}</option>{catalog?.eventTypes.map(item => <option key={item}>{item}</option>)}</select></label>
-        <label>{t("Lifecycle", "Vòng đời")}<select value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}><option value="ACTIVE">ACTIVE</option><option value="ARCHIVED">ARCHIVED</option></select></label>
-        <label>{t("Draft", "Bản nháp")}<select value={draftFilter} onChange={event => { setDraftFilter(event.target.value); setPage(1); }}><option value="">{t("All", "Tất cả")}</option><option value="yes">{t("Has draft", "Có bản nháp")}</option><option value="no">{t("Published only", "Chỉ đã xuất bản")}</option></select></label>
         <label>{t("Items per page", "Số mục mỗi trang")}<select value={pageSize} onChange={event => { setPageSize(Number(event.target.value)); setPage(1); }}>{[12, 24, 50, 100].map(size => <option key={size} value={size}>{size}</option>)}</select></label>
       </div>
       <div className="team-tag-filter"><b>{t("Tags · must match all selected", "Tag · phải có đủ các tag đã chọn")}</b>{knownTags.map(tag => <label className="team-tag-chip" key={tag.name}><input type="checkbox" checked={tagFilter.includes(tag.name)} onChange={event => { setTagFilter(current => event.target.checked ? [...current, tag.name] : current.filter(item => item !== tag.name)); setPage(1); }} />{tag.name}<small>{tag.activeScenarioCount}</small></label>)}{tagFilter.length > 0 && <button type="button" className="btn btn-light" onClick={() => { setTagFilter([]); setPage(1); }}>{t("Clear tags", "Bỏ lọc tag")}</button>}{!knownTags.length && <span>{t("No repository tags yet.", "Kho chưa có tag.")}</span>}</div>
+      {button("schema", "View scenario schema", "Xem schema kịch bản", async () => setSchemaResult(await service.schema()))}
+      </details>
+      {listError && <div className="team-message team-error" role="alert"><span>{listError}</span><button type="button" className="btn btn-light" onClick={() => setRevision(value => value + 1)}>{t("Retry", "Thử lại")}</button></div>}
       <div className="team-scenario-cards" aria-busy={listLoading}>
         {listLoading && <p className="team-loading" role="status"><i className="button-spinner" />{t("Loading repository…", "Đang tải kho kịch bản…")}</p>}
-        {!listLoading && !repository?.items.length && <p>{t("No scenarios match these filters.", "Không có kịch bản phù hợp bộ lọc.")}</p>}
-        {repository?.items.map(item => <button key={item.id} className={`team-scenario-card ${selectedId === item.id ? "selected" : ""}`} disabled={busy} onClick={() => selectScenario(item.id)}>
-          <small>{item.code} · {item.category}</small><b>{item.name}</b><span>{item.mapName ?? t("Configure map", "Chưa cấu hình map")} · {item.weatherPreset ?? "—"}</span>
-          <span className="team-card-status">{item.latestVersionNumber ? `${item.latestVersionStatus} v${item.latestVersionNumber}` : t("Not published", "Chưa xuất bản")}{item.hasDraft ? t(" · Draft changes", " · Có bản nháp") : ""}</span><span>{item.tags?.join(" · ")}</span>
-        </button>)}
+        {!listLoading && !listError && !repository?.items.length && <p className="team-loading">{t("No scenarios match these filters.", "Không có kịch bản phù hợp bộ lọc.")}</p>}
+        {!listLoading && repository?.items.map(item => {
+          const [label, translated, tone] = scenarioState(item);
+          return <button type="button" key={item.id} className={`team-scenario-card ${selectedId === item.id ? "selected" : ""}`} aria-pressed={selectedId === item.id} disabled={busy} onClick={() => selectScenario(item.id)}>
+            <span className="team-scenario-card-top"><small>{item.code}</small><span className={`team-scenario-state ${tone}`}>{t(label, translated)}</span></span>
+            <b>{item.name}</b>
+            <span className="team-scenario-description">{item.description?.trim() || t("No description", "Chưa có mô tả")}</span>
+            <span className="team-scenario-card-meta">
+              {[item.category, item.mapName, item.latestVersionNumber ? `v${item.latestVersionNumber}` : null].filter(Boolean).join(" · ")}
+            </span>
+          </button>;
+        })}
       </div>
-      <div className="team-pagination"><span>{repository?.totalCount ?? 0} {t("scenarios", "kịch bản")}</span><button className="btn btn-light" disabled={listLoading || page <= 1} onClick={() => setPage(value => value - 1)}>{t("Previous", "Trước")}</button><span>{page} / {Math.max(1, repository?.totalPages ?? 1)}</span><button className="btn btn-light" disabled={listLoading || page >= (repository?.totalPages ?? 1)} onClick={() => setPage(value => value + 1)}>{t("Next", "Sau")}</button></div>
-    </section>
+      {repository && <nav className="team-pagination team-scenario-pagination" aria-label={t("Scenario pages", "Các trang kịch bản")}>
+        <span>{repository.totalCount} {t("scenarios", "kịch bản")}</span>
+        <div className="team-scenario-page-buttons">
+          <button type="button" className="btn btn-light" disabled={listLoading || page <= 1} onClick={() => setPage(value => value - 1)}>{t("Previous", "Trước")}</button>
+          {visiblePages(page, totalPages).map(number => typeof number === "number"
+            ? <button type="button" className="btn btn-light" key={number} aria-label={t(`Go to page ${number}`, `Đến trang ${number}`)} aria-current={number === page ? "page" : undefined} disabled={listLoading} onClick={() => setPage(number)}>{number}</button>
+            : <span key={number} aria-hidden="true">…</span>)}
+          <button type="button" className="btn btn-light" disabled={listLoading || page >= totalPages} onClick={() => setPage(value => value + 1)}>{t("Next", "Sau")}</button>
+        </div>
+      </nav>}
+    </section>}
     {detailLoading && <section className="card team-loading"><i className="button-spinner" />{t("Loading scenario and draft…", "Đang tải kịch bản và bản nháp…")}</section>}
     {detail && !detailLoading && <section className="card team-definition">
       <div className="team-definition-heading"><div><small className="section-kicker">{detail.code} · {detail.status}</small><h3>{detail.name}</h3><p>{detail.description}</p></div><span className={`badge ${draft ? "draft" : "approved"}`}>{draft ? `DRAFT · revision ${draft.rowVersion}${dirty ? " *" : ""}` : detail.latestVersion ? `v${detail.latestVersion.versionNumber} · ${detail.latestVersion.status}` : "DRAFT"}</span></div>
@@ -373,22 +537,37 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
           {Object.keys(teamObject(content.parameters)).length > 0 && <details className="team-subpanel" open><summary>{t("Quick setup · key test parameters", "Cấu hình nhanh · tham số kiểm thử chính")}</summary><div className="team-form-grid">{Object.entries(teamObject(content.parameters)).map(([name, raw]) => { const definition = teamObject(raw); return <label key={name}>{name} {typeof definition.unit === "string" ? `(${definition.unit})` : ""}<input type="number" min={Number(definition.min)} max={Number(definition.max)} step={definition.type === "integer" ? 1 : typeof definition.step === "number" ? definition.step : "any"} value={typeof definition.value === "number" ? definition.value : ""} disabled={!editable} onChange={event => { if (event.target.value !== "") edit(schemaUpdate(content, ["parameters", name, "value"], Number(event.target.value))); }} /><small>{String(definition.description ?? "")} · {String(definition.min)} → {String(definition.max)}</small></label>; })}</div><p className="team-help">{t("These values resolve the fields linked with $param. Edit ranges and links in Reusable numeric parameters below.", "Các giá trị này áp dụng cho ô liên kết bằng $param. Chỉnh miền giá trị và liên kết ở Tham số số tái sử dụng bên dưới.")}</p></details>}
           <details className="team-subpanel" open><summary>{t("Interactive map and scenario geometry", "Bản đồ tương tác và hình học kịch bản")}</summary>
             <label>{t("Position selection scope", "Nhóm vị trí cần chọn")}<select value={mapScope} disabled={!editable} onChange={event => setMapScope(event.target.value as "route" | "actors" | "events")}><option value="route">{t("Route", "Tuyến đường")}</option><option value="actors">{t("Actors", "Actor")}</option><option value="events">{t("Events", "Event")}</option></select></label>
-            <TeamMapView client={service.client} content={content} readOnly={!editable} pick={editable ? { scope: mapScope, onPick: (path, value) => edit(schemaUpdate(content, path, value)) } : undefined} />
+            <TeamMapView key={`${detail.id}:${String(teamObject(content.map).name ?? "")}`} client={service.client}
+              content={content} readOnly={!editable} trajectory={{ maps, onChange: edit }}
+              pick={editable ? { scope: mapScope, onPick: (path, value) => edit(schemaUpdate(content, path, value)) } : undefined} />
           </details>
+          <TeamScenarioConditions key={detail.id} content={content} presets={catalog?.weatherPresets} readOnly={!editable}
+            onChange={edit} client={service.client} onValidityChange={setConditionsValid} />
           {schemaLoading ? <p className="team-loading"><i className="button-spinner" />{t("Loading backend schema…", "Đang tải schema backend…")}</p> : fullSchema ? <TeamSchemaEditor schema={fullSchema} content={content} maps={maps} disabled={!editable} report={report} onChange={edit} focusTarget={schemaFocus} /> : <div className="team-message team-error"><span>{t("The guided editor requires the backend schema. Your full JSON remains available below.", "Trình cấu hình cần schema backend. JSON đầy đủ vẫn được giữ bên dưới.")}</span>{button("reload-schema", "Retry schema", "Tải lại schema", async () => setFullSchema(await service.schema()))}</div>}
         </>}
         <label className="team-json-label">{t("Full canonical scenario JSON", "JSON đầy đủ của kịch bản")}<textarea className="team-json-editor" value={text} spellCheck={false} readOnly={!editable} onChange={event => { setText(event.target.value); setDirty(true); setReport(null); setAcknowledgeWarnings(false); }} rows={24} /></label>
         {!content && <p className="team-error-text">{t("JSON is incomplete or invalid. Fix its syntax before saving; your text is preserved.", "JSON chưa hoàn chỉnh hoặc sai cú pháp. Sửa cú pháp trước khi lưu; nội dung vẫn được giữ.")}</p>}
+        {editable && conditionsBlocked && <p className="team-error-text" role="status">{conditionsError}</p>}
         {draft && <label className="team-publication-note">{t("Publication change note", "Ghi chú phiên bản xuất bản")}<input maxLength={1000} value={changeNote} disabled={busy} onChange={event => setChangeNote(event.target.value)} placeholder={t("Describe what changed in this version", "Mô tả thay đổi trong phiên bản này")} /></label>}
+        {draft && <section className="team-publish-actions" aria-label={t("Draft publication", "Xuất bản bản nháp")}>
+          <div className="team-actions">
+            {button("validate", "Save & Validate", "Lưu và kiểm tra", saveAndValidate, !editable || !content || conditionsBlocked, true)}
+            {button("publish", "Publish", "Xuất bản", publishCurrent, !editable || !readyToPublish)}
+          </div>
+          {!report && <p className="team-help" role="status">{dirty
+            ? t("Save & Validate your changes before publishing.", "Hãy lưu và kiểm tra thay đổi trước khi xuất bản.")
+            : t("Validate this draft before publishing.", "Hãy kiểm tra bản nháp trước khi xuất bản.")}</p>}
+        </section>}
         <div className="team-actions">
-          {button("save", "Save draft", "Lưu bản nháp", async () => { await saveCurrent(); await changed(); announce("Draft saved with revision control.", "Đã lưu bản nháp có kiểm soát phiên bản."); }, !editable || !content, true)}
-          {button("validate", "Save and validate", "Lưu và kiểm tra", async () => { await saveCurrent(); const next = await service.validate(detail.id); setReport(next); setAcknowledgeWarnings(false); await changed(); }, !editable || !content)}
-          {button("publish", "Publish READY version", "Xuất bản phiên bản READY", async () => { const next = await service.publish(detail.id, changeNote || undefined); setDraft(null); setText(pretty(next.content ?? {})); setDirty(false); setChangeNote(""); await loadSelected(detail.id); await changed(); announce("Immutable READY version published.", "Đã xuất bản phiên bản READY bất biến."); }, !editable || dirty || !report?.isValid || report.duplicateOfVersionNumber != null || !!report.warnings.length && !acknowledgeWarnings)}
+          {draft && button("save", "Save draft", "Lưu bản nháp", async () => { await saveCurrent(); await changed(); announce("Draft saved with revision control.", "Đã lưu bản nháp có kiểm soát phiên bản."); }, !editable || !content || conditionsBlocked)}
           {button("export-json", "Export JSON", "Xuất JSON", async () => { if (draft) { if (dirty) throw new Error(t("Save your draft before exporting.", "Lưu bản nháp trước khi xuất tệp.")); await service.exportDraft(detail.id, "json"); } else if (detail.latestVersion) await service.exportVersion(detail.id, detail.latestVersion.versionNumber, "json"); }, !draft && !detail.latestVersion)}
           {button("export-yaml", "Export YAML", "Xuất YAML", async () => { if (draft) { if (dirty) throw new Error(t("Save your draft before exporting.", "Lưu bản nháp trước khi xuất tệp.")); await service.exportDraft(detail.id, "yaml"); } else if (detail.latestVersion) await service.exportVersion(detail.id, detail.latestVersion.versionNumber, "yaml"); }, !draft && !detail.latestVersion)}
           {draft && button("discard", "Discard saved draft", "Xóa bản nháp đã lưu", async () => { if (!window.confirm(t("Delete the saved draft and all unsaved edits? Published versions remain intact.", "Xóa bản nháp đã lưu và mọi thay đổi chưa lưu? Các phiên bản đã xuất bản vẫn giữ nguyên."))) return; await service.discardDraft(detail.id); await loadSelected(detail.id); await changed(); })}
         </div>
-        {report && <div className={`team-validation ${report.isValid ? "valid" : "invalid"}`} role="status"><h4>{report.isValid ? t("Validation passed", "Đã qua kiểm tra") : t("Configuration needs changes", "Cấu hình cần sửa")}</h4><p>{t("Stopped at", "Tầng dừng")}: {report.stoppedAt ?? "—"} · {report.validatorVersion} · {report.contentHash}</p>
+        {report && <div className={`team-validation ${report.isValid ? "valid" : "invalid"}`} role="status"><h4>{readyToPublish ? t("Ready to publish", "Sẵn sàng xuất bản")
+            : !report.isValid ? t("Configuration needs changes", "Cấu hình cần sửa")
+            : report.duplicateOfVersionNumber != null ? t("Duplicate version", "Trùng phiên bản")
+            : t("Review validation warnings", "Xem lại cảnh báo")}</h4>
           {report.duplicateOfVersionNumber != null && <p className="team-error-text">{t("Execution content duplicates version", "Nội dung thực thi trùng phiên bản")} {report.duplicateOfVersionNumber}. {t("Reuse that version or change an execution field.", "Dùng lại phiên bản đó hoặc thay đổi cấu hình thực thi.")}</p>}
           {report.errors.map((issue,index) => <p className="team-error-text" key={`e${index}`}><button type="button" className="team-issue-link" onClick={() => setSchemaFocus(current => ({ path: issue.path, nonce: (current?.nonce ?? 0) + 1 }))}><code>{issue.path}</code></button> · {issue.tier} · {issue.message}</p>)}
           {report.warnings.map((issue,index) => <p className="team-warning-text" key={`w${index}`}><button type="button" className="team-issue-link" onClick={() => setSchemaFocus(current => ({ path: issue.path, nonce: (current?.nonce ?? 0) + 1 }))}><code>{issue.path}</code></button> · {issue.message}</p>)}
@@ -420,8 +599,44 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
       {tab === "history" && <div aria-busy={historyLoading}><div className="team-actions"><label>{t("History page size", "Số thao tác mỗi trang")}<select value={historyPageSize} disabled={historyLoading} onChange={event => { setHistoryPageSize(Number(event.target.value)); setHistoryPage(1); }}>{[10,20,50,100].map(size => <option key={size}>{size}</option>)}</select></label>{button("history-reload", "Refresh history", "Làm mới lịch sử", async () => setHistory(await service.history(detail.id, historyPage, historyPageSize)))}</div>{historyLoading && <p className="team-loading"><i className="button-spinner" />{t("Loading history…", "Đang tải lịch sử…")}</p>}{history?.items.map(item => <article className="team-history-event" key={item.id}><div><b>{item.action} · {item.entityType}</b><time>{new Date(item.at).toLocaleString(locale === "vi" ? "vi-VN" : "en-US")}</time></div><p>{item.actor.displayName}{item.actor.email ? ` · ${item.actor.email}` : ""}{item.versionNumber !== null ? ` · v${item.versionNumber}` : ""}</p>{item.relatedScenario && <button className="btn btn-light" disabled={busy} onClick={() => selectScenario(item.relatedScenario!.id)}>{item.relatedScenario.code} · {item.relatedScenario.name}</button>}<details><summary>{t("Event details", "Chi tiết thao tác")}</summary><pre className="team-mini-json">{pretty(item.details)}</pre></details></article>)}{!historyLoading && !history?.items.length && <p>{t("No recorded activity.", "Chưa có thao tác được ghi.")}</p>}<div className="team-pagination"><span>{history?.totalCount ?? 0} {t("events", "thao tác")}</span><button className="btn btn-light" disabled={historyLoading || historyPage <= 1} onClick={() => setHistoryPage(value => value - 1)}>{t("Previous", "Trước")}</button><span>{historyPage} / {Math.max(1,history?.totalPages ?? 1)}</span><button className="btn btn-light" disabled={historyLoading || historyPage >= (history?.totalPages ?? 1)} onClick={() => setHistoryPage(value => value + 1)}>{t("Next", "Sau")}</button></div></div>}
     </section>}
     {createOpen && <dialog ref={createDialogRef} className="modal-backdrop create-dialog-backdrop" aria-labelledby="create-scenario-title" onCancel={event => { event.preventDefault(); if (!busy) setCreateOpen(false); }}><form className="modal team-create-modal" aria-labelledby="create-scenario-title" aria-busy={actions.isPending("create")} onSubmit={event => void create(event)}>
-      <div className="modal-head"><div><h2 id="create-scenario-title">{t("Create scenario draft", "Tạo bản nháp kịch bản")}</h2><p>{t("Start from a backend situation template or a blank draft, then configure the map and actors.", "Bắt đầu từ mẫu tình huống backend hoặc bản nháp trống, sau đó cấu hình bản đồ và actor.")}</p></div><button type="button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setCreateOpen(false)}>×</button></div>
-      <fieldset className="team-template-picker" disabled={busy}><legend>{t("Starting situation", "Tình huống khởi đầu")}</legend><label className="team-template-option"><input type="radio" name="template" value="" checked={!createTemplate} onChange={() => setCreateTemplate("")} /><span><b>{t("Blank draft", "Bản nháp trống")}</b><small>{t("Configure a new scenario from its minimal definition.", "Tự cấu hình kịch bản từ định nghĩa tối thiểu.")}</small></span></label>{templates.map(template => <label className={`team-template-option${createTemplate === template.key ? " selected" : ""}`} key={template.key}><input type="radio" name="template" value={template.key} checked={createTemplate === template.key} onChange={() => { const previous = templates.find(item => item.key === createTemplate); if (!createName.trim() || createName === previous?.title) setCreateName(template.title); setCreateTemplate(template.key); setCreateCategory(template.category); }} /><span><b>{template.title}</b><small>{template.summary}</small><small>{template.mapName} · {template.category} · {template.eventTypes.join(", ") || t("No scripted event", "Không có event kịch bản")}</small>{template.reference && <small>{template.reference}</small>}</span></label>)}</fieldset>
+      <div className="modal-head"><div><h2 id="create-scenario-title">{t("Create scenario draft", "Tạo bản nháp kịch bản")}</h2><p>{t("Choose a vehicle and map, or start from a sample scenario.", "Chọn xe và bản đồ hoặc bắt đầu từ kịch bản mẫu.")}</p></div><button type="button" aria-label={t("Close", "Đóng")} disabled={busy} onClick={() => setCreateOpen(false)}>×</button></div>
+      <div className="team-form-grid">
+        <label>{t("Ego vehicle", "Xe chính")}
+          <select value={selectedEgo} onChange={event => setCreateEgo(event.target.value)} disabled={busy}>
+            {selectedTemplate && <option value="">{t("Use template vehicle", "Dùng xe của mẫu")}</option>}
+            {carlaVehicles.map(vehicle => <option key={vehicle.blueprint} value={vehicle.blueprint}>{vehicle.label}</option>)}
+          </select>
+        </label>
+        <label>{t("Map", "Bản đồ")}
+          <select value={selectedMap} onChange={event => setCreateMap(event.target.value)} disabled={busy || Boolean(selectedTemplate)} aria-describedby={selectedTemplate ? "scenario-template-map-note" : undefined}>
+            {(selectedTemplate ? [selectedTemplate.mapName] : availableMaps).map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+          {selectedTemplate && <small id="scenario-template-map-note">{t("The template uses this map for its route.", "Mẫu dùng bản đồ này cho tuyến đường có sẵn.")}</small>}
+        </label>
+      </div>
+      <fieldset className="team-template-picker" disabled={busy}>
+        <legend>{t("Starting situation", "Tình huống khởi đầu")}</legend>
+        <label>{t("Search templates", "Tìm kịch bản mẫu")}
+          <input type="search" value={templateQuery} onChange={event => setTemplateQuery(event.target.value)} />
+        </label>
+        <label className="team-template-option">
+          <input type="radio" name="template" value="" checked={!createTemplate} onChange={() => setCreateTemplate("")} />
+          <span><b>{t("Blank draft", "Bản nháp trống")}</b><small>{t("Configure a new scenario from its minimal definition.", "Tự cấu hình kịch bản từ định nghĩa tối thiểu.")}</small></span>
+        </label>
+        {matchingTemplates.map(template => <label className={`team-template-option${createTemplate === template.key ? " selected" : ""}`} key={template.key}>
+          <input type="radio" name="template" value={template.key} checked={createTemplate === template.key} onChange={() => {
+            if (!createName.trim() || createName === selectedTemplate?.title) setCreateName(template.title);
+            setCreateTemplate(template.key);
+            setCreateCategory(template.category);
+          }} />
+          <span>
+            <b>{template.title}</b><small>{template.summary}</small>
+            <small>{template.mapName} · {template.category} · {template.eventTypes.join(", ") || t("No scripted event", "Không có event kịch bản")}</small>
+            {template.reference && <small>{template.reference}</small>}
+          </span>
+        </label>)}
+        {templateQuery.trim() && !matchingTemplates.length && <small>{t("No templates match your search.", "Không có kịch bản mẫu phù hợp.")}</small>}
+      </fieldset>
       <label>{t("Name", "Tên")}<input name="name" value={createName} onChange={event => setCreateName(event.target.value)} minLength={3} maxLength={120} required disabled={busy} /></label><label>{t("Description", "Mô tả")}<textarea name="description" maxLength={2000} disabled={busy} /></label><label>{t("Category", "Phân loại")}<select name="category" value={createCategory} onChange={event => setCreateCategory(event.target.value)} disabled={busy}>{(catalog?.categories ?? ["free_driving"]).map(item => <option key={item}>{item}</option>)}</select></label>{requestError}<div className="modal-actions"><button type="button" className="btn btn-light" disabled={busy} onClick={() => setCreateOpen(false)}>{t("Cancel", "Hủy")}</button><button className="btn btn-primary" disabled={busy}>{actions.isPending("create") && <i className="button-spinner" />}{t("Create draft", "Tạo bản nháp")}</button></div>
     </form></dialog>}
     {importOpen && <dialog ref={importDialogRef} className="modal-backdrop create-dialog-backdrop" aria-labelledby="import-scenario-title" onCancel={event => { event.preventDefault(); if (!busy) changeImportOpen(false); }}><form className="modal" aria-busy={actions.isPending("import")} onChange={clearImportError} onSubmit={event => void importScenario(event)}>

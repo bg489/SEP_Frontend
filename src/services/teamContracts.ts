@@ -11,6 +11,7 @@ export interface TeamApiClient {
 export interface TeamPage<T> { items: T[]; page: number; pageSize: number; totalCount: number; totalPages: number }
 export interface TeamScenarioRow {
   id: string; code: string; name: string; category: string; status: string;
+  description?: string | null;
   latestVersionNumber: number; latestVersionStatus: string | null;
   mapName: string | null; weatherPreset: string | null; eventTypes: string[];
   hasDraft: boolean; tags: string[]; updatedAt: string;

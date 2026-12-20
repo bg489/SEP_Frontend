@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect, ids, content } from './fixtures';
 
 test.beforeEach(async ({ workspace: page }) => {
-  await page.locator('aside').getByRole('button', { name: 'Scenario library', exact: true }).click();
+  await page.locator('aside').getByRole('button', { name: 'Scenario Management', exact: true }).click();
   await expect(page.locator('.team-scenario-cards')).toHaveAttribute('aria-busy', 'false');
 });
 
@@ -20,7 +20,7 @@ for (const [format, filename, source] of [
       return route.fulfill({ status: 201, json: { importRecordId: 'import-1', format, originalFileName: filename, originalHash: 'source-hash',
         scenario, report: { mapped: ['map'], ignored: [], defaulted: [], warnings: [] } } });
     });
-    await page.getByRole('button', { name: 'Import file', exact: true }).click();
+    await page.getByRole('button', { name: 'Import scenarios', exact: true }).click();
     const form = page.getByRole('dialog', { name: 'Import scenario', exact: true });
     await form.getByRole('combobox', { name: 'Format', exact: true }).selectOption(format);
     await form.getByLabel('Scenario file', { exact: true }).setInputFiles({ name: filename, mimeType: 'application/octet-stream', buffer: Buffer.from(source) });
@@ -82,7 +82,7 @@ test('BA01 shows field-specific 400 and 422 errors with references and preserves
     } });
   });
 
-  await page.getByRole('button', { name: 'Import file', exact: true }).click();
+  await page.getByRole('button', { name: 'Import scenarios', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Import scenario' });
   const format = dialog.getByRole('combobox', { name: 'Format', exact: true });
   const file = dialog.getByLabel('Scenario file', { exact: true });
@@ -152,7 +152,10 @@ test('FE-UI-016 version diff, tags and paginated history use the selected scenar
   await page.getByRole('button', { name: 'Save tags', exact: true }).click();
   await expect(page.locator('.team-success')).toHaveText('Repository tags saved.');
   expect(backend.scenarios.get(ids.rain)!.tags).toEqual(['night', 'rain']);
-  await page.getByRole('button', { name: 'Versions and handoff', exact: true }).click();
+  const scenarioManagement = page.getByRole('navigation', { name: 'Scenario Management', exact: true });
+  await expect(page.locator('aside').getByRole('button', { name: 'Compare scenarios', exact: true })).toHaveCount(0);
+  await scenarioManagement.getByRole('button', { name: 'Compare scenarios', exact: true }).click();
+  await expect(scenarioManagement.getByRole('button', { name: 'Compare scenarios', exact: true })).toHaveAttribute('aria-current', 'page');
   await page.getByRole('combobox', { name: 'Read a historical definition', exact: true }).selectOption('1');
   await page.getByRole('button', { name: 'View original JSON', exact: true }).click();
   await expect(page.locator('.team-result').filter({ hasText: 'Immutable version definition' })).toContainText('v1');

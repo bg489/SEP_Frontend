@@ -149,6 +149,7 @@ class BrowserApi {
           (!params.get('q') || `${item.name} ${item.code}`.toLowerCase().includes(params.get('q')!.toLowerCase())) &&
           (!params.get('category') || item.category === params.get('category')) &&
           (!params.get('status') || item.status === params.get('status')) &&
+          (!params.get('latestVersionStatus') || item.latestVersion?.status === params.get('latestVersionStatus')) &&
           (!params.get('map') || item.latestVersion?.mapName === params.get('map')) &&
           (!params.get('weather') || item.latestVersion?.weatherPreset === params.get('weather')) &&
           (!params.has('hasDraft') || item.hasDraft === (params.get('hasDraft') === 'true')) &&
@@ -169,7 +170,13 @@ class BrowserApi {
       const input = request.postDataJSON();
       const item = { ...scenario(50, input.name, false), description: input.description, category: input.category };
       this.scenarios.set(item.id, item);
-      this.drafts.set(item.id, { ...structuredClone(this.drafts.get(ids.draft)!), scenarioId: item.id });
+      const draft = { ...structuredClone(this.drafts.get(ids.draft)!), scenarioId: item.id };
+      const draftContent = draft.content;
+      if (draftContent && input.mapName) draftContent.map = { name: input.mapName };
+      if (draftContent && input.egoBlueprint) {
+        draftContent.ego_vehicle = { blueprint: input.egoBlueprint, target_speed_kmh: 30 };
+      }
+      this.drafts.set(item.id, draft);
       return reply(item, 201);
     }
     const scenarioMatch = path.match(/^\/api\/v1\/scenarios\/([^/]+)(.*)$/);
@@ -180,10 +187,14 @@ class BrowserApi {
         if (!suffix && method === 'PATCH') { Object.assign(item, request.postDataJSON()); return reply(item); }
         if (suffix === '/draft' && method === 'GET') return reply(this.drafts.get(id));
         if (suffix === '/draft' && method === 'PUT') {
-          const saved = { ...this.drafts.get(id)!, rowVersion: this.drafts.get(id)!.rowVersion + 1, content: request.postDataJSON().content };
+          const saved = { ...this.drafts.get(id)!, rowVersion: this.drafts.get(id)!.rowVersion + 1, lastValidationReportId: null, content: request.postDataJSON().content };
           this.drafts.set(id, saved); return reply(saved);
         }
-        if (suffix === '/draft/validate' && method === 'POST') return reply({ ...this.validation, scenarioId: id });
+        if (suffix === '/draft/validate' && method === 'POST') {
+          const draft = this.drafts.get(id)!;
+          this.drafts.set(id, { ...draft, lastValidationReportId: this.validation.id });
+          return reply({ ...this.validation, scenarioId: id });
+        }
         if (suffix === '/versions' && method === 'GET') return reply(item.latestVersion ? [item.latestVersion] : []);
         if (suffix === '/versions' && method === 'POST') {
           const version = { ...scenario(50, item.name).latestVersion!, changeNote: request.postDataJSON().changeNote };

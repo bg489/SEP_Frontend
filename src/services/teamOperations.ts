@@ -28,6 +28,7 @@ export interface OracleConfig {
   id: string; version: number; name: string; description: string | null;
   speedingToleranceKmh: number; speedingMinDurationS: number; freezingMaxStillS: number;
   ttcThresholdS: number; routeGoalToleranceM: number; createdAt: string;
+  disabledChecks?: readonly string[];
 }
 export interface RunResult {
   runId: string; campaignId: string; campaignCode: string | null; campaignName: string; scenarioId: string; scenarioVersionId: string;

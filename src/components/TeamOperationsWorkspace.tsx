@@ -786,7 +786,7 @@ export function TeamOperationsWorkspace({ client, page, role, onNavigate, onChan
       <label className="ops-oracle-select">{t("Oracle configuration", "Cấu hình Oracle")}
         <select disabled={form.suiteLocked || pending("save-campaign") || pending("oracle-options")} value={form.oracleConfigId}
           onChange={event => setForm(current => ({ ...current, oracleConfigId: event.target.value }))}>
-          {!form.id && <option value="">{t("Use active default", "Dùng mặc định đang hoạt động")}</option>}
+          {!form.id && <option value="">{t("Use scenario preference or default", "Dùng Oracle của kịch bản hoặc mặc định")}</option>}
           {form.id && !form.oracleConfigId && <option value="">{t("Keep assigned configuration", "Giữ cấu hình đã gán")}</option>}
           {form.oracleConfigId && !oracles.some(config => config.id === form.oracleConfigId) && <option value={form.oracleConfigId}>{form.oracleConfigId}</option>}
           {oracles.map(config => <option key={config.id} value={config.id}>{config.name} · v{config.version}</option>)}
