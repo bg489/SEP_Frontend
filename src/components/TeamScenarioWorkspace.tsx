@@ -16,6 +16,7 @@ import { importFailure, type ImportFailure, type ImportField } from "../services
 import { parameterRangeValues, schemaUpdate } from "../services/teamSchemaEditor";
 import { weatherValidationIssues } from "../services/teamScenarioWeather";
 import { scenarioTimeHasError } from "../services/teamScenarioTime";
+import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { TeamScenarioConditions } from "./TeamScenarioConditions";
 import { TeamSchemaEditor } from "./TeamSchemaEditor";
 import { TeamMapView } from "./TeamMapView";
@@ -60,6 +61,7 @@ const parseObject = (text: string): TeamObject => {
 /** Uses the canonical schema rather than flattening away routes, actors or events. */
 export function TeamScenarioWorkspace({ service, page: workspacePage = "scenarios", initialScenarioId, onChanged, onNotify }: Props) {
   const { locale } = useLocale();
+  const oracleState = useScenarioOracle(service.client);
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const actions = useAsyncAction();
   const actionLock = useRef(false);
@@ -542,7 +544,7 @@ export function TeamScenarioWorkspace({ service, page: workspacePage = "scenario
               pick={editable ? { scope: mapScope, onPick: (path, value) => edit(schemaUpdate(content, path, value)) } : undefined} />
           </details>
           <TeamScenarioConditions key={detail.id} content={content} presets={catalog?.weatherPresets} readOnly={!editable}
-            onChange={edit} client={service.client} onValidityChange={setConditionsValid} />
+            onChange={edit} oracleState={oracleState} onValidityChange={setConditionsValid} />
           {schemaLoading ? <p className="team-loading"><i className="button-spinner" />{t("Loading backend schema…", "Đang tải schema backend…")}</p> : fullSchema ? <TeamSchemaEditor schema={fullSchema} content={content} maps={maps} disabled={!editable} report={report} onChange={edit} focusTarget={schemaFocus} /> : <div className="team-message team-error"><span>{t("The guided editor requires the backend schema. Your full JSON remains available below.", "Trình cấu hình cần schema backend. JSON đầy đủ vẫn được giữ bên dưới.")}</span>{button("reload-schema", "Retry schema", "Tải lại schema", async () => setFullSchema(await service.schema()))}</div>}
         </>}
         <label className="team-json-label">{t("Full canonical scenario JSON", "JSON đầy đủ của kịch bản")}<textarea className="team-json-editor" value={text} spellCheck={false} readOnly={!editable} onChange={event => { setText(event.target.value); setDirty(true); setReport(null); setAcknowledgeWarnings(false); }} rows={24} /></label>

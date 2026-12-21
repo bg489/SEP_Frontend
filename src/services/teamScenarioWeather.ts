@@ -58,15 +58,38 @@ export function weatherPresetDefaults(preset: WeatherPreset): Record<WeatherKey,
   return Object.fromEntries(weatherFields.map((field, index) => [field.key, presetValues[preset][index]])) as Record<WeatherKey, number>;
 }
 
+export function weatherPresetOptions(preset: WeatherPreset, presets?: readonly string[]): WeatherPreset[] {
+  const available = presets?.length ? presets.filter(isWeatherPreset) : knownWeatherPresets;
+  return [...new Set([...available, preset])];
+}
+
+// Overrides are sparse. Compare the effective settings, including the preset's
+// automatic sun direction when the azimuth input is blank.
+export function matchingWeatherPreset(weather: TeamObject, options: readonly WeatherPreset[]): WeatherPreset | undefined {
+  const base = isWeatherPreset(weather.preset) ? weather.preset : defaultWeatherPreset;
+  return options.find(option => weatherFields.every(({ key }, index) => {
+    const value = key in weather ? weather[key] : presetValues[base][index];
+    return value === presetValues[option][index];
+  }));
+}
+
 export function applyWeatherPreset(content: TeamObject, preset: WeatherPreset): TeamObject {
   const weather = { ...teamObject(content.weather) };
   for (const { key } of weatherFields) delete weather[key];
   return { ...content, weather: { ...weather, preset } };
 }
 
-export function setWeatherValue(content: TeamObject, field: WeatherField, value: number | undefined): TeamObject {
+export function normalizeScenarioWeather(content: TeamObject, presets?: readonly string[]): TeamObject {
+  const weather = teamObject(content.weather);
+  if (!weatherFields.some(({ key }) => key in weather) || weatherValidationIssues(content).length) return content;
+  const base = isWeatherPreset(weather.preset) ? weather.preset : defaultWeatherPreset;
+  const match = matchingWeatherPreset(weather, weatherPresetOptions(base, presets));
+  return match ? applyWeatherPreset(content, match) : content;
+}
+
+export function setWeatherValue(content: TeamObject, field: WeatherField, value: number | undefined, presets?: readonly string[]): TeamObject {
   const weather = { ...teamObject(content.weather) };
   if (value === undefined) delete weather[field.key];
   else weather[field.key] = value;
-  return { ...content, weather };
+  return normalizeScenarioWeather({ ...content, weather }, presets);
 }

@@ -1,94 +1,119 @@
 .team-conditions {
-  display: grid;
-  gap: 12px;
+  --condition-accent: var(--scenario-accent, #32664e);
+  --condition-ink: var(--scenario-ink, #244437);
+  --condition-muted: var(--scenario-muted, #536b61);
+  --condition-line: var(--scenario-line, #d9e7de);
+  container: conditions / inline-size;
   min-width: 0;
-  margin: 14px 0;
-  color: #33434b;
+  margin-block: 16px;
+  color: var(--condition-ink);
 }
 
 .team-condition-switch {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(180px, 1.2fr);
-  gap: 10px;
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .team-condition-switch button {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  padding: 12px 14px;
-  border: 1px solid var(--scenario-line, #dce7e2);
-  border-radius: 10px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 1px solid var(--condition-line);
+  border-radius: 9px;
   background: #fff;
-  color: #34483f;
+  color: var(--condition-muted);
+  font-size: 14px;
   font-weight: 650;
   cursor: pointer;
 }
-
+.team-condition-switch button:hover {
+  background: var(--scenario-surface, #f4f9f5);
+  color: var(--condition-accent);
+}
 .team-condition-switch button[aria-pressed="true"] {
-  border-color: var(--scenario-green, #08634e);
-  background: #edf7f3;
-  color: #15523f;
+  border-color: var(--condition-accent);
+  background: var(--condition-accent);
+  color: #fff;
+}
+.team-condition-switch button[data-error="true"]::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ba3434;
+  box-shadow: 0 0 0 2px #fff;
 }
 
+.team-conditions label { color: var(--condition-ink); font-size: 13px; font-weight: 600; }
+.team-conditions :is(input:not([type="checkbox"]), select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--condition-line);
+  padding: 7px 10px;
+  background: #fff;
+  color: var(--condition-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+.team-conditions :is(input:not([type="checkbox"]), select):focus {
+  border-color: var(--condition-accent);
+  outline: 2px solid var(--scenario-focus, #5f9677);
+  outline-offset: 1px;
+}
+.team-conditions input { font-variant-numeric: tabular-nums; text-align: center; }
+.team-conditions input::placeholder { color: var(--condition-muted); font-size: 12px; }
+.team-conditions input[aria-invalid="true"] { border-color: #b33032; background: #fff7f7; }
+.team-conditions .team-weather-error { color: #982c30; font-size: 12px; font-weight: 600; grid-column: 1 / -1; }
 .team-condition-time {
   display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--scenario-line, #dce7e2);
-  border-radius: 10px;
-  background: #fff;
-}
-.team-condition-time-heading {
-  display: flex;
-  flex-wrap: wrap;
+  grid-template-columns: auto minmax(0, 194px);
   align-items: center;
-  gap: 5px;
-  color: #34483f;
+  min-height: 40px;
+  gap: 4px 10px;
+  margin-inline-start: auto;
 }
-.team-condition-time-heading small { margin-inline-start: auto; color: #526461; font-size: 11px; }
-.team-condition-time-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
-.team-conditions .team-condition-time-fields :is(input, select) { padding: 7px 8px; font-size: 12px; }
-.team-condition-time-fields input[aria-invalid="true"] { border-color: #b33032; background: #fff7f7; }
-
-@media (max-width: 560px) {
-  .team-condition-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .team-condition-time { grid-column: 1 / -1; }
-}
+.team-condition-time-heading { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.team-condition-time-fields { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(96px, 1.25fr); gap: 5px; }
 
 .team-condition-content {
   display: grid;
-  gap: 14px;
+  gap: 12px;
   min-width: 0;
-  padding: clamp(12px, 2.5vw, 20px);
-  border: 1px solid var(--scenario-line, #dce7e2);
+  padding: clamp(12px, 2cqi, 20px);
+  border: 1px solid var(--condition-line);
   border-radius: 12px;
   background: #fff;
 }
-
-.team-condition-intro { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 18px; }
-.team-condition-intro label { width: min(100%, 260px); }
-.team-condition-intro p, .team-condition-note { margin: 0; color: #526461; font-size: 13px; }
-
-.team-weather-figure { margin: 0; min-width: 0; }
-.team-weather-figure figcaption { padding: 5px 0 0; color: #526461; font-size: 12px; }
+.team-weather-panel {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(20px, 4cqi, 56px);
+  row-gap: 12px;
+}
+.team-condition-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); align-items: center; gap: 14px; }
+.team-condition-intro label, .team-oracle-version { display: grid; gap: 6px; min-width: 0; }
 .team-weather-preview {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  width: 100%;
-  min-height: 110px;
-  height: clamp(118px, 22vw, 200px);
-  border-radius: 10px;
+  height: 100%;
+  min-height: 68px;
+  border-radius: 9px;
   background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom) 62%, var(--weather-land) 62%);
 }
-
 .team-weather-preview > span { position: absolute; display: block; }
 .team-weather-sun {
   top: var(--weather-sun-y);
   left: var(--weather-sun-x);
-  width: 22px;
+  width: 14px;
   aspect-ratio: 1;
   border-radius: 50%;
   transform: translate(-50%, -50%);
@@ -134,16 +159,55 @@
   transform: rotate(var(--weather-wind));
   opacity: var(--weather-rain);
   background:
-    repeating-linear-gradient(90deg, transparent 0 29px, #d9e7fb75 29px 30px, transparent 30px 69px);
-  mask-image: repeating-linear-gradient(180deg, transparent 0 23px, #000 27px 34px, transparent 38px 51px);
+    repeating-linear-gradient(90deg, transparent 0 9px, #d9e7fb90 9px 10px, transparent 10px 18px);
+  mask-image: repeating-linear-gradient(180deg, transparent 0 6px, #000 8px 14px, transparent 16px 23px);
 }
 
-.team-weather-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
-.team-weather-field { min-width: 0; display: grid; align-content: start; gap: 5px; }
-.team-weather-field > div { display: flex; align-items: baseline; gap: 4px 9px; justify-content: space-between; flex-wrap: wrap; }
-.team-weather-field > div small { color: #526461; white-space: nowrap; }
-.team-weather-field input[aria-invalid="true"] { border-color: #b33032; background: #fff7f7; }
-.team-weather-error { color: #982c30; font-weight: 600; }
-.team-oracle-summary { display: grid; gap: 12px; }
-.team-oracle-summary > label { width: min(100%, 360px); }
-.team-oracle-summary p { margin: 0; }
+
+.team-weather-fields { display: grid; gap: 10px; min-width: 0; }
+.team-weather-fields:last-child { grid-column: 2; grid-row: 1 / 3; align-content: space-between; }
+.team-weather-field {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) clamp(98px, 11cqi, 148px) 76px;
+  gap: 5px 12px;
+  min-width: 0;
+}
+.team-weather-field label { line-height: 1.35; }
+.team-weather-field > small:not(.team-weather-error) {
+  color: var(--condition-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.team-oracle-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 16px 28px;
+}
+.team-oracle-version span { font-size: 12px; color: var(--condition-muted); }
+.team-oracle-version strong { font-size: 16px; overflow-wrap: anywhere; }
+.team-oracle-estimate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.team-oracle-estimate p { flex: 1 1 220px; margin: 0; font-size: 13px; line-height: 1.5; }
+.team-condition-note { margin: 0; color: var(--condition-muted); font-size: 12px; line-height: 1.5; }
+
+@container conditions (max-width: 720px) {
+  .team-weather-panel, .team-oracle-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .team-weather-fields:last-child { grid-column: auto; grid-row: auto; }
+}
+@container conditions (max-width: 590px) {
+  .team-condition-switch button { flex: 1 1 0; padding: 8px; }
+  .team-condition-time { flex-basis: 100%; justify-content: space-between; }
+}
+@container conditions (max-width: 380px) {
+  .team-condition-intro { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .team-weather-field { grid-template-columns: minmax(0, 1fr) 98px; gap: 2px 8px; }
+  .team-weather-field input { grid-column: 2; grid-row: 1 / 3; }
+  .team-weather-field > small:not(.team-weather-error) { text-align: left; }
+  .team-condition-time { grid-template-columns: auto minmax(0, 1fr); }
+  .team-condition-time-heading svg { display: none; }
+  .team-condition-time-fields { grid-template-columns: minmax(0, 1fr) 96px; }
+}
