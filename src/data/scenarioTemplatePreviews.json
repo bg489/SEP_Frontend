@@ -1,0 +1,805 @@
+{
+  "pedestrian_crossing": {
+    "map": {
+      "name": "Town05"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 203
+      },
+      "goal": {
+        "spawn_point_index": 87
+      },
+      "speed_limit_kmh": 60,
+      "goal_tolerance_m": 5
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      },
+      "target_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      }
+    },
+    "actors": [
+      {
+        "id": "ped_01",
+        "type": "pedestrian",
+        "blueprint": "walker.pedestrian.0001",
+        "spawn": {
+          "x": -40.5,
+          "y": -73.61,
+          "z": 1,
+          "yaw": 180
+        },
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 10
+      },
+      "pedestrians": {
+        "count": 5,
+        "crossing_probability": 0.1
+      }
+    },
+    "execution": {
+      "seed": 25,
+      "timeout_s": 60
+    },
+    "events": [
+      {
+        "id": "ev_ped_cross",
+        "type": "pedestrian_crossing",
+        "trigger": {
+          "type": "ego_distance_to_actor",
+          "actor_ref": "ped_01",
+          "distance_m": 60
+        },
+        "actor_ref": "ped_01",
+        "params": {
+          "speed_ms": {
+            "$param": "pedestrian_speed_ms"
+          },
+          "direction": "right_to_left",
+          "sync": {
+            "point": {
+              "x": -44.3,
+              "y": -73.61,
+              "z": 0.5
+            },
+            "offset_s": {
+              "$param": "arrival_offset_s"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "ego_speed_kmh": {
+        "value": 40
+      },
+      "arrival_offset_s": {
+        "value": 0
+      },
+      "pedestrian_speed_ms": {
+        "value": 1.4
+      }
+    }
+  },
+  "cut_in_brake": {
+    "map": {
+      "name": "Town04"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 7
+      },
+      "goal": {
+        "spawn_point_index": 45
+      },
+      "speed_limit_kmh": 90,
+      "goal_tolerance_m": 10
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": 70
+    },
+    "actors": [
+      {
+        "id": "npc_cutter",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 6
+        },
+        "initial_speed_kmh": 80,
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 15,
+        "speed_difference_percent": -10,
+        "distance_to_leading_m": 3
+      }
+    },
+    "execution": {
+      "seed": 7,
+      "timeout_s": 90
+    },
+    "events": [
+      {
+        "id": "ev_cut_in",
+        "type": "vehicle_cut_in",
+        "trigger": {
+          "type": "ego_distance_to_location",
+          "location": {
+            "spawn_point_index": 205
+          },
+          "distance_m": 45
+        },
+        "actor_ref": "npc_cutter",
+        "params": {
+          "side": "left",
+          "cut_in_gap_m": {
+            "$param": "cut_in_gap_m"
+          },
+          "lane_change_duration_s": 2
+        }
+      },
+      {
+        "id": "ev_brake",
+        "type": "lead_vehicle_brake",
+        "trigger": {
+          "type": "after_event",
+          "event_ref": "ev_cut_in",
+          "delay_s": 2
+        },
+        "actor_ref": "npc_cutter",
+        "params": {
+          "deceleration_ms2": {
+            "$param": "brake_decel"
+          },
+          "target_speed_kmh": 0
+        }
+      }
+    ],
+    "parameters": {
+      "cut_in_gap_m": {
+        "value": 12
+      },
+      "brake_decel": {
+        "value": 6
+      }
+    }
+  },
+  "lead_vehicle_brake": {
+    "map": {
+      "name": "Town04"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 75
+      },
+      "goal": {
+        "spawn_point_index": 296
+      },
+      "speed_limit_kmh": 130,
+      "goal_tolerance_m": 10
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": {
+        "$param": "test_speed_kmh"
+      },
+      "target_speed_kmh": {
+        "$param": "test_speed_kmh"
+      }
+    },
+    "actors": [
+      {
+        "id": "lead_car",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 100
+        },
+        "initial_speed_kmh": {
+          "$param": "test_speed_kmh"
+        },
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 10
+      }
+    },
+    "execution": {
+      "seed": 41,
+      "timeout_s": 120
+    },
+    "events": [
+      {
+        "id": "ev_lead_brake",
+        "type": "lead_vehicle_brake",
+        "trigger": {
+          "type": "ego_distance_to_location",
+          "location": {
+            "spawn_point_index": 134
+          },
+          "distance_m": 20
+        },
+        "actor_ref": "lead_car",
+        "params": {
+          "deceleration_ms2": {
+            "$param": "brake_decel"
+          },
+          "target_speed_kmh": 0,
+          "time_gap_s": {
+            "$param": "time_gap_s"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "test_speed_kmh": {
+        "value": 50
+      },
+      "time_gap_s": {
+        "value": 1
+      },
+      "brake_decel": {
+        "value": 4
+      }
+    }
+  },
+  "stopped_vehicle": {
+    "map": {
+      "name": "Town04"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 75
+      },
+      "goal": {
+        "spawn_point_index": 296
+      },
+      "speed_limit_kmh": 90,
+      "goal_tolerance_m": 10
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      },
+      "target_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      }
+    },
+    "actors": [
+      {
+        "id": "stopped_car",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 92
+        },
+        "behavior": "idle"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": {
+          "$param": "npc_count"
+        }
+      }
+    },
+    "execution": {
+      "seed": 42,
+      "timeout_s": 150
+    },
+    "events": [],
+    "parameters": {
+      "ego_speed_kmh": {
+        "value": 60
+      },
+      "npc_count": {
+        "value": 0
+      }
+    }
+  },
+  "slow_vehicle": {
+    "map": {
+      "name": "Town04"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 75
+      },
+      "goal": {
+        "spawn_point_index": 296
+      },
+      "speed_limit_kmh": 90,
+      "goal_tolerance_m": 10
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      },
+      "target_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      }
+    },
+    "actors": [
+      {
+        "id": "slow_car",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 92
+        },
+        "initial_speed_kmh": 20,
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 0
+      }
+    },
+    "execution": {
+      "seed": 43,
+      "timeout_s": 120
+    },
+    "events": [],
+    "parameters": {
+      "ego_speed_kmh": {
+        "value": 50
+      }
+    }
+  },
+  "red_light": {
+    "map": {
+      "name": "Town03"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 10
+      },
+      "goal": {
+        "spawn_point_index": 128
+      },
+      "speed_limit_kmh": 30,
+      "goal_tolerance_m": 5
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero"
+    },
+    "actors": [],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 15
+      }
+    },
+    "execution": {
+      "seed": 51,
+      "timeout_s": 75
+    },
+    "events": [
+      {
+        "id": "ev_red_light",
+        "type": "traffic_light_override",
+        "trigger": {
+          "type": "ego_distance_to_location",
+          "location": {
+            "x": -78.3,
+            "y": -126.66,
+            "z": 0.35
+          },
+          "distance_m": {
+            "$param": "red_distance_m"
+          }
+        },
+        "params": {
+          "target": "next_on_route",
+          "state": "red",
+          "duration_s": {
+            "$param": "red_duration_s"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "red_distance_m": {
+        "value": 20
+      },
+      "red_duration_s": {
+        "value": 30
+      }
+    }
+  },
+  "crossing_vehicle": {
+    "map": {
+      "name": "Town05"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 32
+      },
+      "goal": {
+        "spawn_point_index": 36
+      },
+      "speed_limit_kmh": 60,
+      "goal_tolerance_m": 5
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      },
+      "target_speed_kmh": {
+        "$param": "ego_speed_kmh"
+      }
+    },
+    "actors": [
+      {
+        "id": "cross_car",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 188
+        },
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 0
+      }
+    },
+    "execution": {
+      "seed": 52,
+      "timeout_s": 60
+    },
+    "events": [
+      {
+        "id": "ev_cross",
+        "type": "vehicle_crossing",
+        "trigger": {
+          "type": "ego_distance_to_location",
+          "location": {
+            "x": -195.1,
+            "y": 6.6,
+            "z": 0.6
+          },
+          "distance_m": 50
+        },
+        "actor_ref": "cross_car",
+        "params": {
+          "destination": {
+            "spawn_point_index": 128
+          },
+          "speed_kmh": {
+            "$param": "crossing_speed_kmh"
+          },
+          "ignore_traffic_lights": true,
+          "sync": {
+            "point": {
+              "x": -195.1,
+              "y": 6.6,
+              "z": 0.6
+            },
+            "offset_s": {
+              "$param": "arrival_offset_s"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "ego_speed_kmh": {
+        "value": 30
+      },
+      "arrival_offset_s": {
+        "value": 0
+      },
+      "crossing_speed_kmh": {
+        "value": 30
+      }
+    }
+  },
+  "left_turn_oncoming": {
+    "map": {
+      "name": "Town05"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 138
+      },
+      "goal": {
+        "spawn_point_index": 36
+      },
+      "speed_limit_kmh": 40,
+      "goal_tolerance_m": 5
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": 30
+    },
+    "actors": [
+      {
+        "id": "oncoming_car",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 190
+        },
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 0
+      }
+    },
+    "execution": {
+      "seed": 53,
+      "timeout_s": 60
+    },
+    "events": [
+      {
+        "id": "ev_oncoming",
+        "type": "vehicle_crossing",
+        "trigger": {
+          "type": "ego_distance_to_location",
+          "location": {
+            "x": -195.1,
+            "y": 3,
+            "z": 0.3
+          },
+          "distance_m": 50
+        },
+        "actor_ref": "oncoming_car",
+        "params": {
+          "destination": {
+            "spawn_point_index": 127
+          },
+          "speed_kmh": {
+            "$param": "oncoming_speed_kmh"
+          },
+          "ignore_traffic_lights": false,
+          "sync": {
+            "point": {
+              "x": -193.5,
+              "y": 3,
+              "z": 0.3
+            },
+            "offset_s": {
+              "$param": "arrival_offset_s"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "arrival_offset_s": {
+        "value": 0
+      },
+      "oncoming_speed_kmh": {
+        "value": 40
+      }
+    }
+  },
+  "turning_into_path": {
+    "map": {
+      "name": "Town10HD"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 101
+      },
+      "goal": {
+        "spawn_point_index": 52
+      },
+      "speed_limit_kmh": 50,
+      "goal_tolerance_m": 5
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": 20
+    },
+    "actors": [
+      {
+        "id": "turning_car",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 95
+        },
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 0
+      }
+    },
+    "execution": {
+      "seed": 54,
+      "timeout_s": 60
+    },
+    "events": [
+      {
+        "id": "ev_turn_in",
+        "type": "vehicle_crossing",
+        "trigger": {
+          "type": "ego_distance_to_location",
+          "location": {
+            "x": -41.7,
+            "y": 28,
+            "z": 0.6
+          },
+          "distance_m": 45
+        },
+        "actor_ref": "turning_car",
+        "params": {
+          "destination": {
+            "spawn_point_index": 54
+          },
+          "speed_kmh": {
+            "$param": "turning_speed_kmh"
+          },
+          "ignore_traffic_lights": false,
+          "sync": {
+            "point": {
+              "x": -38,
+              "y": 28,
+              "z": 0.6
+            },
+            "offset_s": {
+              "$param": "arrival_offset_s"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "arrival_offset_s": {
+        "value": -1
+      },
+      "turning_speed_kmh": {
+        "value": 40
+      }
+    }
+  },
+  "same_direction_turn": {
+    "map": {
+      "name": "Town03"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 15
+      },
+      "goal": {
+        "spawn_point_index": 261
+      },
+      "speed_limit_kmh": 40,
+      "goal_tolerance_m": 5
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero",
+      "initial_speed_kmh": 30
+    },
+    "actors": [
+      {
+        "id": "turn_car",
+        "type": "vehicle",
+        "blueprint": "vehicle.audi.a2",
+        "spawn": {
+          "spawn_point_index": 10
+        },
+        "behavior": "scripted"
+      }
+    ],
+    "traffic": {
+      "npc_vehicles": {
+        "count": 0
+      }
+    },
+    "execution": {
+      "seed": 55,
+      "timeout_s": 60
+    },
+    "events": [
+      {
+        "id": "ev_turn_across",
+        "type": "vehicle_crossing",
+        "trigger": {
+          "type": "ego_distance_to_actor",
+          "actor_ref": "turn_car",
+          "distance_m": 25
+        },
+        "actor_ref": "turn_car",
+        "params": {
+          "destination": {
+            "spawn_point_index": 8
+          },
+          "speed_kmh": {
+            "$param": "turning_speed_kmh"
+          },
+          "ignore_traffic_lights": false,
+          "sync": {
+            "point": {
+              "x": -74.4,
+              "y": 5,
+              "z": 0.3
+            },
+            "offset_s": {
+              "$param": "arrival_offset_s"
+            }
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "arrival_offset_s": {
+        "value": -1
+      },
+      "turning_speed_kmh": {
+        "value": 30
+      }
+    }
+  },
+  "open_road": {
+    "map": {
+      "name": "Town04"
+    },
+    "route": {
+      "start": {
+        "spawn_point_index": 76
+      },
+      "goal": {
+        "spawn_point_index": 295
+      },
+      "speed_limit_kmh": 60,
+      "goal_tolerance_m": 10
+    },
+    "ego_vehicle": {
+      "blueprint": "vehicle.tesla.model3",
+      "role_name": "hero"
+    },
+    "actors": [],
+    "traffic": {
+      "npc_vehicles": {
+        "count": {
+          "$param": "npc_count"
+        }
+      }
+    },
+    "execution": {
+      "seed": 61,
+      "timeout_s": 60
+    },
+    "events": [],
+    "parameters": {
+      "npc_count": {
+        "value": 20
+      }
+    }
+  }
+}
