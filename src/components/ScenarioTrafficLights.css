@@ -1,0 +1,87 @@
+.route-canvas [data-color="green"] { --lamp: #35f789; }
+.route-canvas [data-color="yellow"] { --lamp: #ffda31; }
+.route-canvas [data-color="red"] { --lamp: #ff5757; }
+
+.route-canvas .rc-light-pin {
+  border-radius: 50%;
+  position: absolute;
+  min-height: 0;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  background: #192022;
+  border: 1px solid white;
+  box-shadow: 0 1px 4px #0007;
+}
+.route-canvas .rc-light-pin::before {
+  content: "";
+  width: 65%;
+  height: 65%;
+  background: var(--lamp);
+  border-radius: 50%;
+  box-shadow: 0 0 4px var(--lamp);
+}
+.route-canvas .rc-light-pin[aria-pressed=true] {
+  box-shadow: 0 0 0 1px #152421, 0 0 0 3px white;
+}
+.route-canvas .rc-light-pin:not(:disabled):hover,
+.route-canvas .rc-light-pin:focus-visible {
+  background: #0b1315;
+  box-shadow: 0 0 0 2px #152421, 0 0 0 4px white;
+  z-index: 2;
+  transform: translate(-50%, -50%) scale(1.3);
+}
+.rc-light-display {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  width: 148px;
+  height: 39px;
+  background: linear-gradient(#343a3b, #1c2022);
+  border: 1px solid #fafaf8;
+  border-radius: 11px;
+  box-shadow: 0 3px 12px #0004;
+  padding: 3px 5px 3px 3px;
+}
+.route-canvas .rc-light-display :is(input, output) {
+  display: block;
+  width: 51px;
+  min-width: 0;
+  height: 31px;
+  font: bold 17px/31px ui-monospace, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  text-align: center;
+  color: var(--lamp);
+  border: 0;
+  border-radius: 7px;
+  background: #080c0e;
+  margin: 0 2px 0 0;
+}
+.rc-light-display input:focus { outline: 1.5px solid var(--lamp); }
+.route-canvas .rc-light-display button {
+  background: none;
+  border-radius: 50%;
+  width: 28px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  opacity: 1;
+}
+.route-canvas .rc-light-display button::after {
+  content: "";
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--lamp);
+  opacity: .24;
+  box-shadow: 0 0 0 2px black;
+}
+.route-canvas .rc-light-display button[aria-pressed=true]::after {
+  opacity: 1;
+  box-shadow: 0 0 0 2px #141617, 0 0 7px var(--lamp);
+}
+.route-canvas .rc-light-display button:disabled { cursor: default; }
+.route-canvas .rc-light-display button:not(:disabled):hover { background: #ffffff29; }
+.route-canvas .rc-light-display button:not(:disabled):hover::after { opacity: .85; }
