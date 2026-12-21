@@ -15,6 +15,7 @@ import { RolePages, RoleWelcome } from "./components/RolePages";
 import { LanguageProvider, LanguageSwitcher } from "./i18n";
 import { useLocale } from "./localeContext";
 import { demoMapIds, mapChoiceIds, mapLabel } from "./data/mapNames";
+import { ScenarioDashboard } from "./components/ScenarioDashboard";
 import { TeamScenarioWorkspace } from "./components/TeamScenarioWorkspace";
 import { TeamOperationsWorkspace } from "./components/TeamOperationsWorkspace";
 import { TeamOverview } from "./components/TeamOverview";
@@ -326,7 +327,10 @@ function AppContent() {
   const [page, setPage] = useState<Page>("overview");
   const isScenarioManagement = teamScenarioPages.includes(page);
   const activeNavPage = isScenarioManagement ? "scenarios" : page;
-  const pageTitle = isScenarioManagement ? scenarioManagementTitle : titles[page];
+  const isEngineer = user?.role === "Scenario Engineer";
+  const engineerDashboard = isEngineer && page === "overview";
+  const dashboardTitle = vi ? "Bảng điều khiển" : "Dashboard";
+  const pageTitle = engineerDashboard ? dashboardTitle : isScenarioManagement ? scenarioManagementTitle : titles[page];
   const [overview, setOverview] = useState<OverviewData>(mockOverview);
   const [teamOverview, setTeamOverview] = useState<{ account: string; data: OverviewData } | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
@@ -498,7 +502,7 @@ function AppContent() {
   useEffect(() => {
     if (!usesTeamBackend) return;
     if (auth.status !== "authenticated") { setTeamOverview(null); setOverviewLoading(false); return; }
-    if (page !== "overview") return;
+    if (page !== "overview" || isEngineer) return;
     let active = true;
     setOverviewLoading(true);
     void api.getOverview()
@@ -506,7 +510,7 @@ function AppContent() {
       .catch(error => { if (active) setToast(error instanceof Error ? error.message : "Could not load the workspace overview."); })
       .finally(() => { if (active) setOverviewLoading(false); });
     return () => { active = false; };
-  }, [auth.status, page, overviewAccount, overviewRevision]);
+  }, [auth.status, page, overviewAccount, overviewRevision, isEngineer]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1154,7 +1158,7 @@ function AppContent() {
                     }}
                   >
                     <Icon name={n.icon} size={17} />
-                    <span>{n.label}</span>
+                    <span>{isEngineer && n.id === "overview" ? dashboardTitle : n.label}</span>
                     {n.id === "failures" && !usesTeamBackend && <em>{failures.length}</em>}
                   </button>
                 ))}
@@ -1279,7 +1283,7 @@ function AppContent() {
           </div>
         </header>
         <main className="page-wrap">
-          {!(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
+          {!engineerDashboard && !(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
             <div>
               {!isScenarioManagement && <div className="eyebrow">
                 <i /> AUTOSCENARIOX <span>·</span>{" "}
@@ -1312,11 +1316,14 @@ function AppContent() {
               </button>
             )}{action}</div>
           </div>}
-          {(!usesTeamBackend && !ready || usesTeamBackend && page === "overview" && overviewLoading) && (
+          {(!usesTeamBackend && !ready || usesTeamBackend && !isEngineer && page === "overview" && overviewLoading) && (
             <div className="loading-line">
               <i /> Loading workspace data
             </div>
           )}
+          {engineerDashboard && <ScenarioDashboard key={overviewAccount} vi={vi}
+            service={usesTeamBackend ? teamScenarios : undefined}
+            localScenarios={scenarios} onNotify={notify} />}
           {usesTeamBackend && isScenarioManagement && <TeamScenarioWorkspace
             admin={role === "Administrator"}
             key={page === "scenario-editor" ? editorScenarioId : page} service={teamScenarios} page={page} initialScenarioId={page === "scenario-editor" ? editorScenarioId : undefined} onNotify={notify} />}
@@ -1328,7 +1335,7 @@ function AppContent() {
           {usesTeamBackend && teamAnalysisPages.includes(page) && <TeamFailureAnalysisWorkspace key={`${role}:${page}`} client={sagaTeamClient} role={role} initialView={page === "report" ? "effectiveness" : page === "review" ? "review" : "analysis"} onNotify={notify} />}
           {usesTeamBackend && (["users", "nodes", "analytics", "audit"].includes(page) || page === "oracles" && role === "Administrator") && <TeamAdministrationWorkspace key={`${role}:${page}`} client={sagaTeamClient} page={page} role={role} />}
           {usesTeamBackend && page === "clusters" && <TeamSimilarityWorkspace client={sagaTeamClient} />}
-          {!(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages, "users", "analytics", "audit", "clusters"].includes(page)) && <>
+          {!engineerDashboard && !(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages, "users", "analytics", "audit", "clusters"].includes(page)) && <>
           {page === "overview" && (
             <RoleWelcome role={role} onNavigate={navigate} />
           )}

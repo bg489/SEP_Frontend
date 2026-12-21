@@ -87,7 +87,7 @@ class BrowserApi {
         category: item.category, versionNumber: version.versionNumber, isLatestReady: true, contentHash: version.contentHash,
         mapName: version.mapName, weatherPreset: version.weatherPreset, eventTypes: version.eventTypes,
         eventCount: 0, actorCount: 1, npcVehicleCount: 0, pedestrianCount: 0, speedLimitKmh: 30,
-        egoBlueprint: 'vehicle.tesla.model3', publishedAt: timestamp,
+        egoBlueprint: 'vehicle.tesla.model3', publishedAt: version.publishedAt,
       };
     });
   }
@@ -205,6 +205,14 @@ class BrowserApi {
         if (!suffix && method === 'GET') return reply(item);
         if (!suffix && method === 'PATCH') { Object.assign(item, request.postDataJSON()); return reply(item); }
         if (suffix === '/draft' && method === 'GET') return reply(this.drafts.get(id));
+        if (suffix === '/history' && method === 'GET') {
+          const draft = this.drafts.get(id);
+          return reply(this.paginate(draft ? [{
+            id: 1, at: draft.updatedAt, entityId: id, entityType: 'DRAFT',
+            action: draft.lastValidationReportId ? 'VALIDATE' : 'UPDATE_DRAFT',
+            details: draft.lastValidationReportId ? { is_valid: this.validation.isValid, content_hash: this.validation.contentHash } : {},
+          }] : [], params));
+        }
         if (suffix === '/draft' && method === 'PUT') {
           const saved = { ...this.drafts.get(id)!, rowVersion: this.drafts.get(id)!.rowVersion + 1, lastValidationReportId: null, content: request.postDataJSON().content };
           this.drafts.set(id, saved); return reply(saved);
@@ -284,7 +292,12 @@ export const test = base.extend<Fixtures>({
     await page.getByLabel('Dev role', { exact: true }).selectOption(devRole);
     await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Refresh overview', exact: true })).toBeEnabled();
+    if (devRole === 'SCENARIO_ENGINEER') {
+      await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
+      await expect(page.locator('.scenario-dashboard')).toHaveAttribute('aria-busy', 'false');
+    } else {
+      await expect(page.getByRole('button', { name: 'Refresh overview', exact: true })).toBeEnabled();
+    }
     await provide(page);
     expect(errors, 'No uncaught browser errors').toEqual([]);
   },
