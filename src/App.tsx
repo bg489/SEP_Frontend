@@ -81,7 +81,6 @@ import type {
 
 type Page = AppPage;
 const scenarioManagementTitle = "Scenario Management";
-const scenarioManagementTabs = ["scenarios", "import", "compare"] as const;
 const sagaTeamClient = { request: api.backendRequest, download: api.backendDownload, media: api.backendMedia };
 const teamScenarios = new TeamScenarioService(sagaTeamClient);
 const rolePages: Record<UserRole, Page[]> = {
@@ -327,7 +326,6 @@ function AppContent() {
   const [page, setPage] = useState<Page>("overview");
   const isScenarioManagement = teamScenarioPages.includes(page);
   const activeNavPage = isScenarioManagement ? "scenarios" : page;
-  const activeScenarioTab = page === "scenario-editor" ? "scenarios" : page;
   const pageTitle = isScenarioManagement ? scenarioManagementTitle : titles[page];
   const [overview, setOverview] = useState<OverviewData>(mockOverview);
   const [teamOverview, setTeamOverview] = useState<{ account: string; data: OverviewData } | null>(null);
@@ -1281,7 +1279,7 @@ function AppContent() {
           </div>
         </header>
         <main className="page-wrap">
-          <div className="page-heading">
+          {!(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
             <div>
               {!isScenarioManagement && <div className="eyebrow">
                 <i /> AUTOSCENARIOX <span>·</span>{" "}
@@ -1313,23 +1311,15 @@ function AppContent() {
                 <Icon name="refresh" size={15} />{vi ? "Làm mới tổng quan" : "Refresh overview"}
               </button>
             )}{action}</div>
-          </div>
+          </div>}
           {(!usesTeamBackend && !ready || usesTeamBackend && page === "overview" && overviewLoading) && (
             <div className="loading-line">
               <i /> Loading workspace data
             </div>
           )}
-          {isScenarioManagement && <nav className="scenario-management-nav" aria-label={vi ? "Quản lý kịch bản" : scenarioManagementTitle}>
-            <div className="scenario-management-tabs">
-              {scenarioManagementTabs.map(tab => (
-                <button type="button" key={tab} aria-current={activeScenarioTab === tab ? "page" : undefined} onClick={() => navigate(tab)}>
-                  {titles[tab]}
-                </button>
-              ))}
-            </div>
-          </nav>}
           {usesTeamBackend && isScenarioManagement && <TeamScenarioWorkspace
-            service={teamScenarios} page={page} initialScenarioId={page === "scenario-editor" ? editorScenarioId : undefined} onNotify={notify} />}
+            admin={role === "Administrator"}
+            key={page === "scenario-editor" ? editorScenarioId : page} service={teamScenarios} page={page} initialScenarioId={page === "scenario-editor" ? editorScenarioId : undefined} onNotify={notify} />}
           {usesTeamBackend && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
             client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onNotify={notify} />}
           {usesTeamBackend && page === "backend-data" && <BackendDataWorkspace client={sagaTeamClient} role={role} onRefreshSession={async () => { await api.backendRefreshSession(); dispatch(bootstrapAuthRequested()); }} />}

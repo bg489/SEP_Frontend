@@ -7,6 +7,15 @@ import type { CampaignCreateInput, CampaignUpdateInput, TeamCampaign, TeamRun } 
 import type { DevRole } from '../../src/services/devRole';
 
 const timestamp = '2026-10-28T08:00:00Z';
+// Real directed road pairs, remapped to the two spawn indices used by test drafts.
+export const town01Spawns = [
+  { index: 0, x: 157.19, y: 133.24, z: 0.3, yaw: 0 },
+  { index: 1, x: 191.32, y: 133.24, z: 0.3, yaw: 0 },
+];
+const town02Spawns = [
+  { index: 0, x: 63.34, y: 191.77, z: 0.5, yaw: 0 },
+  { index: 1, x: 104.59, y: 191.77, z: 0.5, yaw: 0 },
+];
 const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
 export const ids = { draft: uuid(1), rain: uuid(2), highway: uuid(3), campaign: uuid(201), completed: uuid(202), created: uuid(203) };
 export const content: TeamObject = {
@@ -137,7 +146,11 @@ class BrowserApi {
       if (path === '/api/v1/reference/catalog') return reply({ schemaVersion: '1.0', categories: ['free_driving', 'following'], weatherPresets: ['ClearNoon', 'HardRainNoon'], eventTypes: ['lead_vehicle_brake'], triggerTypes: [], actorTypes: [] });
       if (path === '/api/v1/reference/scenario-schema') return reply(schema);
       if (path === '/api/v1/reference/maps') return reply(['Town01', 'Town02'].map(mapName => ({ mapName, carlaVersion: '0.9.16', spawnPointCount: 2, previewImagePath: null })));
-      if (/^\/api\/v1\/reference\/maps\/Town0[12]$/.test(path)) return reply({ mapName: path.split('/').at(-1), carlaVersion: '0.9.16', spawnPointCount: 2, spawnPoints: [{ index: 0, x: 0, y: 0, z: 0, yaw: 0 }, { index: 1, x: 50, y: 0, z: 0, yaw: 0 }] });
+      if (/^\/api\/v1\/reference\/maps\/Town0[12]$/.test(path)) {
+        const mapName = path.split('/').at(-1);
+        const spawnPoints = mapName === 'Town01' ? town01Spawns : town02Spawns;
+        return reply({ mapName, carlaVersion: '0.9.16', spawnPointCount: spawnPoints.length, spawnPoints });
+      }
       if (path === '/api/v1/reference/scenario-templates') return reply([{ key: 'lead_vehicle_brake', title: 'Lead vehicle braking', summary: 'A lead vehicle brakes ahead.', category: 'following', mapName: 'Town01', eventTypes: ['lead_vehicle_brake'], reference: null }]);
       if (path === '/api/v1/tags') return reply([{ name: 'rain', scenarioCount: 1, activeScenarioCount: 1 }]);
       if (path === '/api/v1/prioritization/strategies') return reply([{ id: 'proposed_failure_history', label: 'Failure history', description: 'Failure history strategy' }, { id: 'random_baseline', label: 'Random baseline', description: 'Seeded random order' }]);
@@ -172,6 +185,12 @@ class BrowserApi {
       this.scenarios.set(item.id, item);
       const draft = { ...structuredClone(this.drafts.get(ids.draft)!), scenarioId: item.id };
       const draftContent = draft.content;
+      if (draftContent && input.template === 'lead_vehicle_brake') {
+        draftContent.metadata = { name: input.name, category: input.category };
+        draftContent.actors = [{ id: 'lead_car', type: 'vehicle', blueprint: 'vehicle.audi.a2', spawn: { spawn_point_index: 1 } }];
+        draftContent.events = [{ id: 'brake', type: 'lead_vehicle_brake', actor_ref: 'lead_car',
+          trigger: { type: 'simulation_time', time_s: 1 }, params: { deceleration_ms2: 4, target_speed_kmh: 0 } }];
+      }
       if (draftContent && input.mapName) draftContent.map = { name: input.mapName };
       if (draftContent && input.egoBlueprint) {
         draftContent.ego_vehicle = { blueprint: input.egoBlueprint, target_speed_kmh: 30 };
@@ -270,4 +289,13 @@ export const test = base.extend<Fixtures>({
     expect(errors, 'No uncaught browser errors').toEqual([]);
   },
 });
+// The simplified workspace hides these tools. Keep their dialog regression
+// tests separate from the checks of what users see in the default workspace.
+export async function openHiddenScenarioTool(page: Page, name: 'Import' | 'Compare') {
+  const actions = page.locator('.sc-top .sc-actions');
+  await expect(actions).toBeHidden();
+  await actions.evaluate(element => { element.removeAttribute('hidden'); });
+  await actions.getByRole('button', { name, exact: true }).click();
+}
+
 export { expect };
