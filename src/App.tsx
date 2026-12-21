@@ -135,29 +135,8 @@ const navByRole: Record<
   { id: Page; label: string; icon: IconName; group: string }[]
 > = {
   "Scenario Engineer": [
-    { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
-    { id: "backend-data", label: "Backend data", icon: "activity", group: "WORKSPACE" },
-    { id: "coverage", label: "Scenario coverage", icon: "map", group: "WORKSPACE" },
-    {
-      id: "scenarios",
-      label: scenarioManagementTitle,
-      icon: "scenarios",
-      group: "DESIGN",
-    },
-    {
-      id: "clusters",
-      label: "Scenario clusters",
-      icon: "map",
-      group: "EXPLORE",
-    },
-    { id: "run-detail", label: "Run results", icon: "play", group: "EXPLORE" },
-    { id: "oracles", label: "Test oracles", icon: "oracles", group: "EXPLORE" },
-    ...(usesTeamBackend ? [
-      { id: "failures" as const, label: "Failure insights", icon: "failures" as const, group: "ANALYZE" },
-      { id: "review" as const, label: "Review queue", icon: "shield" as const, group: "ANALYZE" },
-      { id: "report" as const, label: "Campaign reports", icon: "activity" as const, group: "ANALYZE" },
-    ] : []),
-    { id: "profile", label: "My profile", icon: "users", group: "ACCOUNT" },
+    { id: "overview", label: "Dashboard", icon: "overview", group: "" },
+    { id: "scenarios", label: scenarioManagementTitle, icon: "scenarios", group: "" },
   ],
   "Test Engineer": [
     { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
@@ -1031,17 +1010,6 @@ function AppContent() {
       notify("Could not confirm the root cause. Check the API connection.");
     }
   };
-  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!rolePages[role].includes("scenarios")) {
-      notify(
-        "Scenario search is available in the Scenario Engineer role preview.",
-      );
-      return;
-    }
-    setPage("scenarios");
-    setStatusFilter("All statuses");
-  };
   const openCampaignDialog = () => {
     setCampaignScenarioQuery("");
     setCampaignScenarioMap("All maps");
@@ -1112,7 +1080,7 @@ function AppContent() {
 
   return (
     <div className="app-shell scenario-management-shell">
-      <aside className="sidebar">
+      <aside className={isEngineer ? "sidebar scenario-sidebar" : "sidebar"}>
         <div className="brand">
           <div className="brand-mark">
             <i />
@@ -1126,7 +1094,7 @@ function AppContent() {
             <small>SIMULATION INTELLIGENCE</small>
           </div>
         </div>
-        <button
+        {!isEngineer && <button
           className="project-switch"
           onClick={() =>
             notify(
@@ -1142,17 +1110,19 @@ function AppContent() {
             <b>Urban Mobility Lab</b>
           </span>
           <Icon name="chevron" size={14} />
-        </button>
+        </button>}
         {[...new Set(navByRole[role].map((item) => item.group))].map(
           (group) => (
             <div className="nav-group" key={group}>
-              <label>{group}</label>
+              {group && <label>{group}</label>}
               {navByRole[role]
                 .filter((n) => n.group === group && (usesTeamBackend ? n.id !== "execution" : !teamUtilityPages.includes(n.id)))
                 .map((n) => (
                   <button
                     className={"nav-item " + (activeNavPage === n.id ? "active" : "")}
                     key={n.id}
+                    aria-current={activeNavPage === n.id ? "page" : undefined}
+                    aria-label={isEngineer ? (n.id === "overview" ? dashboardTitle : scenarioManagementTitle) : undefined}
                     onClick={() => {
                       navigate(n.id);
                     }}
@@ -1184,7 +1154,7 @@ function AppContent() {
             </button>
           </div>
         )}
-        <div className="sidebar-profile">
+        {!isEngineer && <div className="sidebar-profile">
           <Avatar
             initials={user.name
               .split(" ")
@@ -1200,7 +1170,7 @@ function AppContent() {
           <button onClick={() => navigate("profile")}>
             <Icon name="more" size={16} />
           </button>
-        </div>
+        </div>}
       </aside>
       <div className="main-column">
         <header className={`topbar${isTeamDevAuth ? " topbar-dev" : ""}`}>
@@ -1223,17 +1193,6 @@ function AppContent() {
             <i>/</i>
             <b>{pageTitle}</b>
           </div>
-          {role === "Scenario Engineer" && !isScenarioManagement && (
-            <form className="top-search" onSubmit={submitSearch}>
-              <Icon name="search" size={16} />
-              <input
-                placeholder="Search scenarios, campaigns..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              <kbd>⌘ K</kbd>
-            </form>
-          )}
           <div className="topbar-right">
             {isTeamDevAuth && <DevRoleSelect compact value={getDevRole()} disabled={auth.busy} onChange={nextRole => {
               if (nextRole === getDevRole()) return;
@@ -1249,18 +1208,20 @@ function AppContent() {
                 {apiRequestCount > 1 ? `Loading ${apiRequestCount} requests…` : "Loading…"}
               </span>
             )}
-            <span className="project-pill">
-              <i>U</i> Urban Mobility Lab <Icon name="chevron" size={13} />
-            </span>
-            <button
-              className="icon-button bell"
-              aria-label="Notifications"
-              onClick={() => notify("You are all caught up.")}
-            >
-              <Icon name="bell" size={18} />
-              <i />
-            </button>
-            <span className="top-divider" />
+            {!isEngineer && <>
+              <span className="project-pill">
+                <i>U</i> Urban Mobility Lab <Icon name="chevron" size={13} />
+              </span>
+              <button
+                className="icon-button bell"
+                aria-label="Notifications"
+                onClick={() => notify("You are all caught up.")}
+              >
+                <Icon name="bell" size={18} />
+                <i />
+              </button>
+              <span className="top-divider" />
+            </>}
             <button className="top-user" onClick={() => navigate("profile")}>
               <Avatar
                 initials={user.name

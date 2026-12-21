@@ -87,6 +87,18 @@
 @media (max-width: 1130px) and (min-width: 1021px), (max-width: 865px) {
   .sd-panels { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 720px) {
+  .scenario-sidebar.sidebar { gap: 6px; }
+  .scenario-sidebar .nav-item > span { font-size: 12px; }
+  .scenario-sidebar .nav-item { padding-inline: 8px; }
+}
+@media (max-width: 490px) {
+  .scenario-sidebar .brand > div:nth-child(2) { display: none; }
+}
+@media (max-width: 365px) {
+  .scenario-sidebar .nav-item > svg { display: none; }
+  .scenario-sidebar .nav-item > span { font-size: 11px; }
+}
 @media (max-width: 570px) {
   .sd-counts { gap: 10px; }
   .sd-stat { padding: 14px; }
