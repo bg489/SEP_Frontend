@@ -74,7 +74,7 @@ describe("BA06 worker connection tests", () => {
   });
 
   it.each([
-    { status: "ok", label: "Connection succeeded", reason: null, version: "0.9.16", map: "Town01" },
+    { status: "ok", label: "Connection succeeded", reason: null, version: "0.9.16", map: "Town10HD_Opt" },
     { status: "failed", label: "Connection failed", reason: "CARLA RPC refused connection", version: null, map: null },
   ])("shows the $status result after opening the selected worker", async ({ label, ...result }) => {
     const request = vi.fn(async (path: string) => {
@@ -87,7 +87,7 @@ describe("BA06 worker connection tests", () => {
     expect(await panel.findByText(label)).toBeVisible();
     expect(panel.getByText("No run assigned")).toBeVisible();
     if (result.reason) expect(panel.getByText(result.reason)).toBeVisible();
-    if (result.map) expect(panel.getByText(result.map)).toBeVisible();
+    if (result.map) expect(panel.getByText("Town 10 (optimized)")).toBeVisible();
     expect(request.mock.calls).toEqual([[workerPath], [`${probePath(first.id)}/latest`]]);
   });
 

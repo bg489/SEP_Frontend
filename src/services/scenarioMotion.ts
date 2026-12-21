@@ -1,0 +1,249 @@
+import { carlaVehicles, type CarlaVehicleCategory } from "../data/carlaVehicles";
+import type { CanvasActor } from "./scenarioRoutes";
+import { mapDistance } from "./teamMapGeometry";
+import { maxScenarioTimeout } from "./teamScenarioTime";
+
+export interface MotionChange {
+  at: number; // seconds since the preview started, including trigger delays
+  speed: number; // km/h for vehicles and m/s for pedestrians
+}
+
+export interface MotionSignal {
+  distance: number; // metres along the route to the stop line
+  stateAt: (time: number) => string;
+  lane?: object; // shared stop-line lane, for queues at the same approach
+}
+
+// CARLA supplies actual bounding boxes only during a run. Use the same
+// approximate half-length, half-width and height (m) for lights and contact.
+type Size = readonly [number, number, number];
+const sizes: Record<CarlaVehicleCategory | "Walker", Size> = {
+  Car: [2.4, 1, 1.5], Van: [2.8, 1.05, 2.5], Truck: [4, 1.25, 3.2],
+  Bus: [6, 1.25, 3.2], Motorcycle: [1.1, 0.45, 1.5], Bicycle: [0.95, 0.35, 1.6],
+  Walker: [0.3, 0.3, 1.8],
+};
+
+interface Travel {
+  start: number; end: number;
+  distance: number; speed: number; acceleration: number;
+}
+
+export interface MotionSegment extends Travel {
+  x: number; y: number; z: number;
+  cos: number; sin: number; slope: number;
+  size: Size;
+}
+
+export interface ActorMotion {
+  segments: readonly MotionSegment[];
+  arrival: number | null;
+  positionAt: (time: number) => {
+    x: number; y: number; z: number; yaw: number; distance: number; speed: number;
+  } | null;
+}
+
+// The browser has no engine, tyres or PID feedback. Approximate longitudinal
+// response with bounded acceleration and braking (m/s²), evaluated at 20 Hz.
+// Cruise remains exact. A late red can require stronger emergency braking.
+const step = 0.05;
+const brake = 3.5;
+const epsilon = 1e-8;
+const units = (actor: CanvasActor) => actor.kind === "pedestrian" ? 1 : 3.6;
+const moved = (part: Travel, dt: number) => (part.speed + part.acceleration * dt / 2) * dt;
+
+function driver(actor: CanvasActor, changes: readonly MotionChange[], signals: readonly MotionSignal[]) {
+  const walker = actor.kind === "pedestrian";
+  const category = carlaVehicles.find(v => v.blueprint === actor.blueprint)?.category;
+  const size = sizes[walker ? "Walker" : actor.kind === "bicycle" ? "Bicycle" : category ?? "Car"];
+  const length = actor.path.reduce((sum, p, i) => i ? sum + mapDistance(actor.path[i - 1], p) : 0, 0);
+  const delay = Math.max(0, actor.delay || 0);
+  const commands = changes.filter(c => c.at >= 0 && Number.isFinite(c.speed) && c.speed >= 0)
+    .sort((a, b) => a.at - b.at);
+  let target = Number.isFinite(actor.speed) ? Math.max(0, actor.speed) / units(actor) : 0;
+  let nextCommand = 0;
+  while (commands[nextCommand]?.at <= delay) target = commands[nextCommand++].speed / units(actor);
+  const lights = walker ? [] : signals.filter(s => s.distance >= 0 && s.distance <= length)
+    .sort((a, b) => a.distance - b.distance);
+  const travel: Travel[] = [];
+  if (delay > 0) travel.push({ start: 0, end: delay, distance: 0, speed: 0, acceleration: 0 });
+  return {
+    actor, size, length, commands, lights, travel,
+    nextCommand, nextLight: 0, time: delay, distance: 0, speed: target, target, stop: Infinity,
+  };
+}
+
+type Driver = ReturnType<typeof driver>;
+
+// BehaviorAgent reacts to red. Traffic Manager also holds crossing vehicles
+// on yellow. Compare only vehicles converging on the very same directed lane.
+function updateStops(drivers: Driver[], time: number) {
+  const queues = new Map<object, Driver[]>();
+  for (const d of drivers) {
+    d.stop = Infinity;
+    while (d.nextLight < d.lights.length) {
+      const signal = d.lights[d.nextLight];
+      const stop = Math.max(0, signal.distance - d.size[0]);
+      if (d.distance > stop + epsilon) {
+        d.nextLight++;
+        continue;
+      }
+      const state = signal.stateAt(time);
+      if (state === "red" || (state === "yellow" && d.actor.kind !== "ego")) {
+        d.stop = stop;
+        if (signal.lane) {
+          const queue = queues.get(signal.lane);
+          if (queue) queue.push(d);
+          else queues.set(signal.lane, [d]);
+        }
+      }
+      break;
+    }
+  }
+  for (const queue of queues.values()) {
+    queue.sort((a, b) => (a.stop - a.distance) - (b.stop - b.distance));
+    let leaderRear: number | null = null;
+    for (const d of queue) {
+      // Measure back from the line, including a slower leader's predicted
+      // stopping point. Normal BehaviorAgent brakes within 5 m. Leave 2 m
+      // between queued Traffic Manager vehicles.
+      const clearance = d.actor.kind === "ego" ? 5 : 2;
+      const occupied: number = leaderRear === null ? 0 : leaderRear + clearance;
+      const remaining = d.stop - d.distance;
+      d.stop -= occupied;
+      const speed = d.time > time ? 0 : d.speed;
+      leaderRear = Math.max(occupied, remaining - speed ** 2 / (2 * brake)) + 2 * d.size[0];
+    }
+  }
+}
+
+function advance(d: Driver, until: number) {
+  const walker = d.actor.kind === "pedestrian";
+  while (d.time < until && d.distance < d.length) {
+    // Never look ahead to a later command when choosing the current speed.
+    // Split the physics step exactly at an edit, even between two ticks.
+    while (d.commands[d.nextCommand]?.at <= d.time) {
+      d.target = d.commands[d.nextCommand++].speed / units(d.actor);
+    }
+    let target = d.target;
+    let rate = walker ? 1.5 : target >= d.speed ? 2.5 : brake;
+    const gap = d.stop - d.distance;
+    // Allow one control tick before braking. Include acceleration so even
+    // a vehicle starting a few millimetres from a red cannot slip past it.
+    const peak = Math.max(d.speed, Math.min(target, d.speed + rate * step));
+    const stopping = (d.speed + peak) * step / 2 + peak ** 2 / (2 * brake);
+    if (gap <= epsilon || (!d.speed && gap <= stopping)) {
+      d.speed = target = 0;
+    } else if (gap <= stopping) {
+      target = 0;
+      rate = d.speed ** 2 / (2 * gap);
+    }
+    if (Math.abs(target - d.speed) < epsilon) d.speed = target;
+    const acceleration = Math.sign(target - d.speed) * rate;
+    const reached = acceleration ? d.time + (target - d.speed) / acceleration : Infinity;
+    const end = Math.min(until, d.commands[d.nextCommand]?.at ?? Infinity,
+      reached, acceleration ? d.time + step : Infinity);
+
+    // Coalesce long cruise and waiting periods. Only acceleration needs
+    // short intervals for swept collision checks.
+    let part = d.travel.at(-1);
+    if (!part || acceleration || part.acceleration || part.speed !== d.speed) {
+      part = { start: d.time, end, distance: d.distance, speed: d.speed, acceleration };
+      d.travel.push(part);
+    }
+    part.end = end;
+    d.distance = part.distance + moved(part, end - part.start);
+    d.speed = end === reached ? target : d.speed + acceleration * (end - d.time);
+    d.time = end;
+  }
+}
+
+// Split longitudinal motion at every road vertex. The display and the
+// swept-body risk check consume this same time-ordered set of segments.
+function project(d: Driver, duration: number): ActorMotion {
+  const { path } = d.actor;
+  const segments: MotionSegment[] = [];
+  let time = 0, distance = 0, offset = 0, partIndex = 0;
+  let heading = (path[0]?.yaw ?? 0) * Math.PI / 180;
+  for (let i = 1; i < path.length && time < duration; i++) {
+    const a = path[i - 1], b = path[i], length = mapDistance(a, b);
+    if (!length) continue;
+    heading = Math.atan2(b.y - a.y, b.x - a.x);
+    const cos = Math.cos(heading), sin = Math.sin(heading);
+    const slope = a.z != null && b.z != null ? (b.z - a.z) / length : 0;
+    const edgeEnd = offset + length;
+    while (distance < edgeEnd && time < duration) {
+      const part = d.travel[partIndex];
+      const speed = part.speed + part.acceleration * (time - part.start);
+      const local = distance - offset;
+      let end = Math.min(duration, part.end);
+      let next = part.distance + moved(part, end - part.start);
+      if (next > edgeEnd) {
+        // Solve ds = v*dt + a*dt²/2 using the average speed on this edge.
+        const ds = edgeEnd - distance;
+        const v = Math.sqrt(Math.max(0, speed * speed + 2 * part.acceleration * ds));
+        end = Math.min(end, time + 2 * ds / (speed + v));
+        next = edgeEnd;
+      }
+      segments.push({ start: time, end, distance, speed, acceleration: part.acceleration,
+        x: a.x + cos * local, y: a.y + sin * local, z: (a.z ?? 0) + slope * local,
+        cos, sin, slope, size: d.size });
+      time = end;
+      distance = next;
+      if (time === part.end) partIndex++;
+    }
+    offset = edgeEnd;
+  }
+  const arrival = d.length > 0 && distance >= d.length ? time : null;
+  if (path.length && time < duration) {
+    const p = path[path.length - 1];
+    segments.push({ start: time, end: duration, x: p.x, y: p.y, z: p.z ?? 0,
+      cos: Math.cos(heading), sin: Math.sin(heading), slope: 0,
+      distance, speed: 0, acceleration: 0, size: d.size });
+  }
+
+  function positionAt(seconds: number) {
+    if (!segments.length) {
+      const p = path[0];
+      return p ? { x: p.x, y: p.y, z: p.z ?? 0, yaw: p.yaw ?? 0, distance: 0, speed: 0 } : null;
+    }
+    const t = Math.max(0, Math.min(duration, seconds));
+    let left = 0, right = segments.length - 1;
+    while (left < right) {
+      const middle = (left + right) >>> 1;
+      if (segments[middle].end <= t) left = middle + 1;
+      else right = middle;
+    }
+    const s = segments[left], dt = t - s.start, ds = moved(s, dt);
+    return {
+      x: s.x + s.cos * ds, y: s.y + s.sin * ds, z: s.z + s.slope * ds,
+      yaw: Math.atan2(s.sin, s.cos) * 180 / Math.PI, distance: s.distance + ds,
+      speed: arrival !== null && t >= arrival ? 0 : Math.max(0, s.speed + s.acceleration * dt) * units(d.actor),
+    };
+  }
+  return { segments, arrival, positionAt };
+}
+
+/** Precompute once per edit. Seeking and animation use a binary search per actor. */
+export function buildMotions<T extends CanvasActor>(
+  actors: readonly T[], duration: number,
+  changesOf: (actor: T) => readonly MotionChange[] = () => [],
+  signalsOf: (actor: T) => readonly MotionSignal[] = () => [],
+): ReadonlyMap<string, ActorMotion> {
+  duration = Math.min(maxScenarioTimeout, Math.max(0, duration || 0));
+  const drivers = actors.map(a => driver(a, changesOf(a), signalsOf(a)));
+  let controlled = drivers.filter(d => d.lights.length && d.length);
+  for (let tick = 0; controlled.length && tick * step < duration; tick++) {
+    updateStops(controlled, tick * step);
+    for (const d of controlled) advance(d, Math.min(duration, (tick + 1) * step));
+    controlled = controlled.filter(d => d.distance < d.length && d.nextLight < d.lights.length);
+  }
+  return new Map(drivers.map(d => {
+    advance(d, duration);
+    return [d.actor.id, project(d, duration)];
+  }));
+}
+
+export function buildMotion(actor: CanvasActor, duration: number,
+  changes: readonly MotionChange[] = [], signals: readonly MotionSignal[] = []): ActorMotion {
+  return buildMotions([actor], duration, () => changes, () => signals).get(actor.id)!;
+}

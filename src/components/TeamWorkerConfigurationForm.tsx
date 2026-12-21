@@ -1,5 +1,6 @@
 import { useId, useState, type ComponentProps, type FormEvent } from "react";
 import { useLocale } from "../localeContext";
+import { mapVariantLabel } from "../data/mapNames";
 import type { ManagedWorker, WorkerRegistration } from "../services/teamAdministration";
 import { TeamApiError } from "../services/teamClient";
 
@@ -8,6 +9,12 @@ const supportedMaps = [
   "Town01", "Town01_Opt", "Town02", "Town02_Opt", "Town03", "Town03_Opt",
   "Town04", "Town04_Opt", "Town05", "Town05_Opt", "Town10HD", "Town10HD_Opt",
 ];
+
+// Accept copied CARLA IDs as well as either locale's displayed name.
+function workerMapId(input: string) {
+  const name = input.trim();
+  return supportedMaps.find(id => mapVariantLabel(id, "en") === name || mapVariantLabel(id, "vi") === name) ?? name;
+}
 type WorkerField = keyof WorkerRegistration;
 type FieldErrors = Partial<Record<WorkerField, string>>;
 
@@ -42,7 +49,7 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, checking, on
       rpcPort: Number(value("rpcPort")),
       carlaVersion: value("carlaVersion"),
       capacity: Number(value("capacity")),
-      maps: [...new Set(value("maps").split(",").map(map => map.trim()).filter(Boolean))],
+      maps: [...new Set(value("maps").split(",").map(workerMapId).filter(Boolean))],
     };
     const nextErrors: FieldErrors = {};
     if (!worker && (!input.name || input.name.length > 120))
@@ -128,8 +135,9 @@ export function TeamWorkerConfigurationForm({ worker, busy, saving, checking, on
       {field("carlaVersion", t("CARLA version", "Phiên bản CARLA"), { defaultValue: worker?.carlaVersion ?? carlaVersion, required: true })}
       {field("capacity", t("Capacity", "Sức chứa"), { type: "number", defaultValue: worker?.capacity ?? 1, required: true, min: 1, max: 16 })}
       {field("maps", t("Supported maps (comma separated)", "Bản đồ hỗ trợ (cách nhau bằng dấu phẩy)"), {
-        defaultValue: worker ? worker.configuredMaps?.join(", ") ?? "" : supportedMaps.join(", "),
-        placeholder: "Town01, Town10HD",
+        defaultValue: (worker ? worker.configuredMaps ?? [] : supportedMaps)
+          .map(id => supportedMaps.includes(id) ? mapVariantLabel(id, locale) : id).join(", "),
+        placeholder: "Town 1, Town 10",
       }, t("Leave blank to use maps reported by the worker. Enter only maps installed on its machine.",
         "Để trống để dùng bản đồ do worker báo về. Chỉ nhập các bản đồ đã cài trên máy worker."))}
     </div>

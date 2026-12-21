@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
+import { mapVariantLabel } from "../data/mapNames";
 import type { administrationApi, ManagedWorker, WorkerConnectionTest } from "../services/teamAdministration";
 import { TeamApiError } from "../services/teamClient";
 import { pollWhileVisible } from "../utils/pollWhileVisible";
@@ -133,7 +134,7 @@ function WorkerConnectionTestDetails({ workerId, api, busy }: { workerId: string
       <div><dt>{t("Current run ID at request", "ID lượt đang chạy lúc yêu cầu")}</dt>
         <dd>{test.currentRunId ? <code>{test.currentRunId}</code> : t("No run assigned", "Không có lượt đang chạy")}</dd></div>
       {test.version && <div><dt>{t("Observed CARLA version", "Phiên bản CARLA ghi nhận")}</dt><dd>{test.version}</dd></div>}
-      {test.map && <div><dt>{t("Observed map", "Map ghi nhận")}</dt><dd>{test.map}</dd></div>}
+      {test.map && <div><dt>{t("Observed map", "Map ghi nhận")}</dt><dd>{mapVariantLabel(test.map, locale)}</dd></div>}
       {test.reason && <div><dt>{t("Details", "Chi tiết")}</dt><dd>{test.reason}</dd></div>}
     </dl>}
   </>;

@@ -71,6 +71,20 @@ describe("campaign component contracts", () => {
     expect(client.request.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
   });
 
+  it("filters campaigns by the CARLA map ID behind the displayed town", async () => {
+    const client = transport(path => path === "/api/v1/reference/maps"
+      ? ["Town01", "Town01_Opt", "Town10HD", "Town10HD_Opt"].map(mapName => ({ mapName })) : undefined);
+    mount(client, "campaigns");
+    await userEvent.click(await screen.findByRole("button", { name: "Build campaign" }));
+    const filter = screen.getByRole("combobox", { name: "Map" });
+    const town = await within(filter).findByRole("option", { name: "Town 10" });
+    expect(within(filter).getAllByRole("option").map(option => option.textContent))
+      .toEqual(["All maps", "Town 1", "Town 10"]);
+    await userEvent.selectOptions(filter, town);
+    await waitFor(() => expect(client.request.mock.calls.some(([path]) =>
+      path.includes("/available-scenarios?") && path.includes("map=Town10HD"))).toBe(true));
+  });
+
   it("FE-UT-047 READY selections survive pages and filters and submit exact IDs once", async () => {
     const client = transport(); mount(client, "campaigns"); const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Build campaign" }));

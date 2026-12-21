@@ -82,8 +82,11 @@ export class TeamScenarioService {
     return this.client.request<TeamPage<TeamScenarioRow>>("/api/v1/scenarios?" + params);
   }
   detail(id: string) { return this.client.request<TeamScenarioDetail>(`/api/v1/scenarios/${segment(id)}`); }
-  createProfile(name: string, description: string, category: string, template?: string) {
-    return this.client.request<TeamScenarioDetail>("/api/v1/scenarios", { method: "POST", body: body({ name, description, category, ...(template ? { template } : {}) }) });
+  createProfile(name: string, description: string, category: string, template?: string, setup?: { mapName?: string; egoBlueprint?: string }) {
+    return this.client.request<TeamScenarioDetail>("/api/v1/scenarios", {
+      method: "POST",
+      body: body({ name, description, category, template: template || undefined, ...setup }),
+    });
   }
   updateProfile(id: string, changes: { name?: string; description?: string; category?: string }) {
     return this.client.request<TeamScenarioDetail>(`/api/v1/scenarios/${segment(id)}`, { method: "PATCH", body: body(changes) });
@@ -106,8 +109,8 @@ export class TeamScenarioService {
     await this.client.request<void>(`/api/v1/scenarios/${segment(id)}/draft`, { method: "DELETE" }); this.drafts.delete(id);
   }
   validate(id: string) { return this.client.request<TeamValidation>(`/api/v1/scenarios/${segment(id)}/draft/validate`, { method: "POST" }); }
-  async publish(id: string, changeNote = "Published from scenario workspace") {
-    const result = await this.client.request<TeamVersionDetail>(`/api/v1/scenarios/${segment(id)}/versions`, { method: "POST", body: body({ changeNote }) });
+  async publish(id: string, changeNote = "Published from scenario workspace", validationReportId?: string) {
+    const result = await this.client.request<TeamVersionDetail>(`/api/v1/scenarios/${segment(id)}/versions`, { method: "POST", body: body({ changeNote, validationReportId }) });
     this.drafts.delete(id); return result;
   }
   versions(id: string) { return this.client.request<TeamVersion[]>(`/api/v1/scenarios/${segment(id)}/versions`); }

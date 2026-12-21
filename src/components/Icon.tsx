@@ -31,6 +31,8 @@ export type IconName =
   | "sun"
   | "calendar"
   | "play"
+  | "pause"
+  | "pencil"
   | "refresh"
   | "external"
   | "route"
@@ -208,6 +210,8 @@ const shapes: Record<IconName, ReactNode> = {
     </>
   ),
   play: <path d="m9 6 9 6-9 6z" />,
+  pause: <path d="M9 6v12m6-12v12" />,
+  pencil: <path d="m4 16-.6 4.6L8 20l12-12-4-4L4 16Zm10-10 4 4" />,
   refresh: (
     <>
       <path d="M20 7v5h-5" />

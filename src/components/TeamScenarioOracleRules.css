@@ -1,0 +1,59 @@
+.scenario-oracle-rules {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  column-gap: clamp(18px, 4cqi, 56px);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scenario-oracle-rules > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding-block: 10px;
+  border-top: 1px solid var(--condition-line, #d9e7de);
+}
+
+.scenario-oracle-rules strong { color: var(--condition-ink, #244437); font-size: 13px; font-weight: 600; }
+.scenario-oracle-rule-setting { display: flex; align-items: center; gap: 10px; }
+.scenario-oracle-rule-threshold { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.scenario-oracle-rules .scenario-oracle-rule-setting input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--condition-accent, #32664e);
+}
+
+.scenario-oracle-rule-state {
+  min-width: 60px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  color: #495a52;
+  background: #eef1ef;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.scenario-oracle-rule-state[data-enabled="true"] {
+  color: var(--condition-accent, #32664e);
+  background: var(--scenario-selected, #e6f3e9);
+}
+
+@container conditions (max-width: 720px) {
+  .scenario-oracle-rules { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
+}
+@container conditions (max-width: 350px) {
+  .scenario-oracle-rules > li { flex-wrap: wrap; }
+}

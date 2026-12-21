@@ -69,8 +69,12 @@ function digest(value: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+export function savedScenarioVersions() {
+  return read<Record<string, ScenarioVersionRecord[]>>(keys.versions, {});
+}
+
 export function scenarioVersionHistory(scenario: Scenario): ScenarioVersionRecord[] {
-  const all = read<Record<string, ScenarioVersionRecord[]>>(keys.versions, {});
+  const all = savedScenarioVersions();
   const history = all[scenario.id] ?? [];
   if (history.some((item) => item.version === scenario.version)) return history;
   const initial: ScenarioVersionRecord = {

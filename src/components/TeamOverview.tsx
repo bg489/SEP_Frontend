@@ -47,7 +47,7 @@ export function TeamOverview({ overview, role, onNavigate, onScenario }: Props) 
 
   return <div className="team-overview">
     <section className="team-overview-hero">
-      <div className="team-overview-hero-copy"><span className="team-overview-eyebrow">AUTOSCENARIOX · {t("WORKSPACE OVERVIEW", "TỔNG QUAN HỆ THỐNG")}</span><h2>{t("From scenario to evidence.", "Từ kịch bản đến bằng chứng.")}</h2><p>{t("Follow scenario definitions, campaign execution and recorded results from the team backend in one place.", "Theo dõi cấu hình kịch bản, thực thi chiến dịch và kết quả đã lưu từ backend của nhóm tại cùng một nơi.")}</p><button className="btn btn-primary" onClick={() => onNavigate(primaryPage)}>{primaryLabel}<Icon name="arrow-right" size={16} /></button></div>
+      <div className="team-overview-hero-copy"><span className="team-overview-eyebrow">AUTOSCENARIOX · {t("WORKSPACE OVERVIEW", "TỔNG QUAN HỆ THỐNG")}</span><h2>{t("From scenario to evidence.", "Từ kịch bản đến bằng chứng.")}</h2><p>{t("Browse scenarios, track campaigns and review results.", "Xem kịch bản, theo dõi chiến dịch và kiểm tra kết quả.")}</p><button className="btn btn-primary" onClick={() => onNavigate(primaryPage)}>{primaryLabel}<Icon name="arrow-right" size={16} /></button></div>
       <div className="team-overview-process" aria-label={t("Scenario workflow", "Quy trình kịch bản")}>{([ ["scenarios", "Design", "Thiết kế"], ["circle-check", "Validate", "Kiểm tra"], ["play", "Execute", "Thực thi"] ] as const).map(([icon,en,vi],index) => <div key={en}><span className="team-overview-process-icon"><Icon name={icon} size={24} /></span><small>0{index + 1}</small><b>{t(en,vi)}</b></div>)}</div>
     </section>
 

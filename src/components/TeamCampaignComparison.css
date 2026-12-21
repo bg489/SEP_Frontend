@@ -16,10 +16,10 @@
   width: 100%;
   min-width: 0;
   padding: 9px 12px;
-  border: 1px solid #dce4ee;
+  border: 1px solid var(--scenario-line);
   border-radius: 8px;
   background: white;
-  color: #203149;
+  color: var(--scenario-ink);
   font: inherit;
 }
 .fa-campaign-comparison .fa-table-wrap { margin-bottom: 20px; }

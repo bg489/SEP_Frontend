@@ -1,0 +1,213 @@
+.team-conditions {
+  --condition-accent: var(--scenario-accent, #32664e);
+  --condition-ink: var(--scenario-ink, #244437);
+  --condition-muted: var(--scenario-muted, #536b61);
+  --condition-line: var(--scenario-line, #d9e7de);
+  container: conditions / inline-size;
+  min-width: 0;
+  margin-block: 16px;
+  color: var(--condition-ink);
+}
+
+.team-condition-switch {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.team-condition-switch button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border: 1px solid var(--condition-line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--condition-muted);
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.team-condition-switch button:hover {
+  background: var(--scenario-surface, #f4f9f5);
+  color: var(--condition-accent);
+}
+.team-condition-switch button[aria-pressed="true"] {
+  border-color: var(--condition-accent);
+  background: var(--condition-accent);
+  color: #fff;
+}
+.team-condition-switch button[data-error="true"]::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ba3434;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.team-conditions label { color: var(--condition-ink); font-size: 13px; font-weight: 600; }
+.team-conditions :is(input:not([type="checkbox"]), select) {
+  min-width: 0;
+  width: 100%;
+  min-height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--condition-line);
+  padding: 7px 10px;
+  background: #fff;
+  color: var(--condition-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+.team-conditions :is(input:not([type="checkbox"]), select):focus {
+  border-color: var(--condition-accent);
+  outline: 2px solid var(--scenario-focus, #5f9677);
+  outline-offset: 1px;
+}
+.team-conditions input { font-variant-numeric: tabular-nums; text-align: center; }
+.team-conditions input::placeholder { color: var(--condition-muted); font-size: 12px; }
+.team-conditions input[aria-invalid="true"] { border-color: #b33032; background: #fff7f7; }
+.team-conditions .team-weather-error { color: #982c30; font-size: 12px; font-weight: 600; grid-column: 1 / -1; }
+.team-condition-time {
+  display: grid;
+  grid-template-columns: auto minmax(0, 194px);
+  align-items: center;
+  min-height: 40px;
+  gap: 4px 10px;
+  margin-inline-start: auto;
+}
+.team-condition-time-heading { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.team-condition-time-fields { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(96px, 1.25fr); gap: 5px; }
+
+.team-condition-content {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(12px, 2cqi, 20px);
+  border: 1px solid var(--condition-line);
+  border-radius: 12px;
+  background: #fff;
+}
+.team-weather-panel {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(20px, 4cqi, 56px);
+  row-gap: 12px;
+}
+.team-condition-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); align-items: center; gap: 14px; }
+.team-condition-intro label, .team-oracle-version { display: grid; gap: 6px; min-width: 0; }
+.team-weather-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  height: 100%;
+  min-height: 68px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--sky-top), var(--sky-bottom) 62%, var(--weather-land) 62%);
+}
+.team-weather-preview > span { position: absolute; display: block; }
+.team-weather-sun {
+  top: var(--weather-sun-y);
+  left: var(--weather-sun-x);
+  width: 14px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--weather-sun);
+  box-shadow: 0 0 24px var(--weather-sun);
+  opacity: var(--weather-sun-opacity);
+}
+
+.team-weather-clouds {
+  inset: 0 0 37%;
+  background:
+    radial-gradient(ellipse at 15% 65%, #e8edf2 0 12%, transparent 30%),
+    radial-gradient(ellipse at 42% 31%, #dce4ed 0 14%, transparent 33%),
+    radial-gradient(ellipse at 81% 55%, #d4dce5 0 16%, transparent 43%);
+  opacity: var(--weather-clouds);
+}
+
+.team-weather-hills {
+  inset: 36% 0 22%;
+  clip-path: polygon(0 60%, 13% 26%, 20% 40%, 33% 10%, 40% 34%, 50% 49%, 61% 24%, 69% 41%, 82% 10%, 100% 54%, 100% 100%, 0 100%);
+  background: linear-gradient(180deg, #6a8379, var(--weather-land));
+}
+
+.team-weather-road {
+  inset: 61% 0 0;
+  clip-path: polygon(48% 0, 52% 0, 82% 100%, 18% 100%);
+  background: linear-gradient(180deg, #5f6773, #34414b);
+}
+
+.team-weather-road::before, .team-weather-road::after { position: absolute; inset: 0; content: ""; }
+.team-weather-road::before {
+  background: repeating-linear-gradient(180deg, #fbf3c0 0 10%, transparent 10% 24%);
+  clip-path: polygon(49.9% 0, 50.1% 0, 50.5% 100%, 49.5% 100%);
+}
+.team-weather-road::after {
+  background: linear-gradient(180deg, #bbc4ce, #60788880);
+  opacity: var(--weather-wet);
+}
+
+.team-weather-fog { inset: 0; opacity: var(--weather-fog); background: linear-gradient(180deg, #d6e1e666, #dfe7e9 57%, #c3d7d366); }
+.team-weather-rain {
+  inset: -35%;
+  transform: rotate(var(--weather-wind));
+  opacity: var(--weather-rain);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 9px, #d9e7fb90 9px 10px, transparent 10px 18px);
+  mask-image: repeating-linear-gradient(180deg, transparent 0 6px, #000 8px 14px, transparent 16px 23px);
+}
+
+
+.team-weather-fields { display: grid; gap: 10px; min-width: 0; }
+.team-weather-fields:last-child { grid-column: 2; grid-row: 1 / 3; align-content: space-between; }
+.team-weather-field {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) clamp(98px, 11cqi, 148px) 76px;
+  gap: 5px 12px;
+  min-width: 0;
+}
+.team-weather-field label { line-height: 1.35; }
+.team-weather-field > small:not(.team-weather-error) {
+  color: var(--condition-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.team-oracle-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
+  gap: 16px 28px;
+}
+.team-oracle-version span { font-size: 12px; color: var(--condition-muted); }
+.team-oracle-version strong { font-size: 16px; overflow-wrap: anywhere; }
+.team-oracle-estimate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.team-oracle-estimate p { flex: 1 1 220px; margin: 0; font-size: 13px; line-height: 1.5; }
+.team-condition-note { margin: 0; color: var(--condition-muted); font-size: 12px; line-height: 1.5; }
+
+@container conditions (max-width: 720px) {
+  .team-weather-panel, .team-oracle-summary { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .team-weather-fields:last-child { grid-column: auto; grid-row: auto; }
+}
+@container conditions (max-width: 590px) {
+  .team-condition-switch button { flex: 1 1 0; padding: 8px; }
+  .team-condition-time { flex-basis: 100%; justify-content: space-between; }
+}
+@container conditions (max-width: 380px) {
+  .team-condition-intro { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .team-weather-field { grid-template-columns: minmax(0, 1fr) 98px; gap: 2px 8px; }
+  .team-weather-field input { grid-column: 2; grid-row: 1 / 3; }
+  .team-weather-field > small:not(.team-weather-error) { text-align: left; }
+  .team-condition-time { grid-template-columns: auto minmax(0, 1fr); }
+  .team-condition-time-heading svg { display: none; }
+  .team-condition-time-fields { grid-template-columns: minmax(0, 1fr) 96px; }
+}

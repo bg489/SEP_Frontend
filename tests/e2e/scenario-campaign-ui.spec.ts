@@ -3,23 +3,23 @@ import { test, expect, openSection } from './operations.fixtures';
 
 const languages = {
   en: {
-    newScenario: 'New scenario', scenarioTitle: 'Create scenario draft', scenarioName: 'Name',
-    create: 'Create draft', newCampaign: 'Build campaign', campaignTitle: 'Build a campaign',
+    newScenario: 'Create Scenario', scenarioTitle: 'Main Vehicle', scenarioName: 'Scenario name',
+    create: 'Save & Validate', newCampaign: 'Build campaign', campaignTitle: 'Build a campaign',
     campaignName: 'Campaign name', save: 'Save campaign', close: 'Close', cancel: 'Cancel',
-    search: 'Search', repositorySearch: 'Search name or code', map: 'Map', category: 'Category',
+    search: 'Search', repositorySearch: 'Search', status: 'Status', map: 'Map', category: 'Category',
     readyCategory: 'Category', readyPicker: 'Ready for testing', estimatedRuns: 'Estimated runs',
-    loadingRepository: 'Loading repository…', loadingReady: 'Finding READY versions…',
+    loadingRepository: 'Loading scenarios…', loadingReady: 'Finding READY versions…',
     emptyRepository: 'No scenarios match these filters.',
     emptyReady: 'No READY version matches. Publish a valid scenario version or adjust the filters.',
     previous: 'Previous page', next: 'Next page',
   },
   vi: {
-    newScenario: 'Tạo kịch bản', scenarioTitle: 'Tạo bản nháp kịch bản', scenarioName: 'Tên',
-    create: 'Tạo bản nháp', newCampaign: 'Tạo campaign', campaignTitle: 'Tạo campaign',
+    newScenario: 'Tạo kịch bản', scenarioTitle: 'Xe chính', scenarioName: 'Tên kịch bản',
+    create: 'Lưu và kiểm tra', newCampaign: 'Tạo campaign', campaignTitle: 'Tạo campaign',
     campaignName: 'Tên campaign', save: 'Lưu campaign', close: 'Đóng', cancel: 'Hủy',
-    search: 'Tìm kiếm', repositorySearch: 'Tìm tên hoặc mã', map: 'Bản đồ', category: 'Phân loại',
+    search: 'Tìm kiếm', repositorySearch: 'Tìm kiếm', status: 'Trạng thái', map: 'Bản đồ', category: 'Phân loại',
     readyCategory: 'Loại scenario', readyPicker: 'Sẵn sàng kiểm thử', estimatedRuns: 'Tổng lượt dự kiến',
-    loadingRepository: 'Đang tải kho kịch bản…', loadingReady: 'Đang tìm phiên bản READY…',
+    loadingRepository: 'Đang tải kịch bản…', loadingReady: 'Đang tìm phiên bản READY…',
     emptyRepository: 'Không có kịch bản phù hợp bộ lọc.',
     emptyReady: 'Không có phiên bản READY phù hợp. Hãy xuất bản phiên bản scenario hợp lệ hoặc đổi bộ lọc.',
     previous: 'Trang trước', next: 'Trang sau',
@@ -54,10 +54,11 @@ for (const [locale, words] of Object.entries(languages)) {
       test.describe('scenario', () => {
         test.use({ devRole: 'SCENARIO_ENGINEER' });
         test('keyboard, filters, loading, long API errors and retry', async ({ workspace: page, operations }, testInfo) => {
-          await openSection(page, 'Scenario library');
+          await openSection(page, 'Scenario Management');
           const repository = page.locator('.team-repository');
           await expect(page.locator('.team-scenario-cards')).toHaveAttribute('aria-busy', 'false');
           if (locale === 'vi') await page.getByRole('button', { name: 'Switch to Vietnamese', exact: true }).click();
+          await expect(page.locator('.sc-top').getByRole('button')).toHaveCount(0);
           await expectPageFits(page);
 
           const heldList = operations.holdNext('GET', '/api/v1/scenarios');
@@ -65,8 +66,7 @@ for (const [locale, words] of Object.entries(languages)) {
           await heldList.received;
           await expect(repository.getByRole('status')).toHaveText(words.loadingRepository);
           await heldList.release();
-          await repository.getByRole('combobox', { name: words.map, exact: true }).selectOption('Town01');
-          await repository.getByRole('combobox', { name: words.category, exact: true }).selectOption('free_driving');
+          await repository.getByRole('combobox', { name: words.status, exact: true }).selectOption('READY');
           await expect(page.locator('.team-scenario-card')).toHaveCount(1);
           await expect(page.locator('.team-scenario-card')).toContainText('Rain crossing');
           await repository.getByLabel(words.repositorySearch, { exact: true }).fill('no matching scenario');
@@ -74,24 +74,20 @@ for (const [locale, words] of Object.entries(languages)) {
 
           const trigger = page.getByRole('button', { name: words.newScenario, exact: true });
           await trigger.click();
-          const dialog = page.getByRole('dialog', { name: words.scenarioTitle, exact: true });
-          const form = dialog.locator('form');
+          const form = page.locator('.team-definition');
           const name = form.getByLabel(words.scenarioName, { exact: true });
-          const close = form.getByRole('button', { name: words.close, exact: true });
           const submit = form.getByRole('button', { name: words.create, exact: true });
-          await expect(name).toBeFocused();
-          await expectKeyboardModal(page, form, close, submit);
+          await expect(submit).toBeDisabled();
+          await expectPageFits(page);
+          const picker = form.locator('.sc-ego .sc-pick-value');
+          await picker.press('Enter');
+          const dialog = page.getByRole('dialog', { name: words.scenarioTitle, exact: true });
+          await expect(dialog.getByRole('searchbox')).toBeFocused();
+          await expectKeyboardModal(page, dialog, dialog.getByRole('button', { name: words.close }), dialog.locator('.sc-model-grid button:enabled').last());
           await page.keyboard.press('Escape');
           await expect(dialog).toHaveCount(0);
-          await expect(trigger).toBeFocused();
+          await expect(picker).toBeFocused();
           expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
-          await trigger.press('Enter');
-          await expect(name).toBeFocused();
-          const template = form.getByRole('radio', { name: /Lead vehicle braking/ });
-          await template.focus();
-          await template.press('Space');
-          await expect(template).toBeChecked();
-          await expect(form.getByRole('combobox', { name: words.category, exact: true })).toHaveValue('following');
           await name.fill('Reviewed draft');
 
           const longError = `${locale === 'vi' ? 'Không thể tạo kịch bản.' : 'Unable to create scenario.'} ${'request-id-'.repeat(90)}`;
@@ -107,15 +103,13 @@ for (const [locale, words] of Object.entries(languages)) {
           const saved = operations.holdNext('POST', '/api/v1/scenarios');
           await submit.click();
           await saved.received;
-          await expect(form).toHaveAttribute('aria-busy', 'true');
-          await expect(form.locator('input:enabled, select:enabled, textarea:enabled')).toHaveCount(0);
+          await expect(name).toBeDisabled();
+          await expect(picker).toBeDisabled();
           await expect(submit).toBeDisabled();
-          await expect(close).toBeDisabled();
-          await page.keyboard.press('Escape');
-          await expect(dialog).toBeVisible();
+          await expect(page.locator('.sc-back')).toBeDisabled();
           expect(operations.matching('POST', '/api/v1/scenarios')).toHaveLength(2);
           await saved.release();
-          await expect(dialog).toHaveCount(0);
+          await expect(form.locator('.sc-ready')).toBeVisible();
           await expect(page.getByRole('heading', { name: 'Reviewed draft', exact: true })).toBeVisible();
           await expectPageFits(page);
         });
@@ -222,18 +216,31 @@ for (const [locale, words] of Object.entries(languages)) {
 
 test.describe('long template labels on a small screen', () => {
   test.use({ devRole: 'SCENARIO_ENGINEER', viewport: { width: 320, height: 800 } });
-  test('template names and descriptions wrap inside the scenario picker', async ({ workspace: page }) => {
+  test('the Create Scenario fields fit the small screen with the configured template visibility', async ({ workspace: page }) => {
     await page.route('**/api/v1/reference/scenario-templates', route => route.fulfill({ json: [{
       key: 'lead_vehicle_brake', title: 'S'.repeat(120), summary: 'D'.repeat(2000), category: 'following',
       mapName: 'Town01', eventTypes: ['lead_vehicle_brake'], reference: null,
     }] }));
-    await openSection(page, 'Scenario library');
-    await page.getByRole('button', { name: 'New scenario', exact: true }).click();
-    const form = page.locator('.team-create-modal');
-    await expect(form.getByRole('radio', { name: /^S{120}/ })).toBeVisible();
-    await expectModalFits(form);
-    const picker = form.locator('.team-template-picker');
-    const sizes = await picker.evaluate(element => ({ content: element.scrollWidth, available: element.clientWidth }));
-    expect(sizes.content).toBeLessThanOrEqual(sizes.available + 1);
+    await openSection(page, 'Scenario Management');
+    await page.getByRole('button', { name: 'Switch to Vietnamese', exact: true }).click();
+    await page.getByRole('button', { name: 'Tạo kịch bản', exact: true }).click();
+    const picker = page.getByRole('combobox', { name: 'Kịch bản mẫu', exact: true });
+    if (process.env.VITE_SCENARIO_TEMPLATES !== 'true') {
+      await expect(picker).toHaveCount(0);
+      await expect(page.getByLabel('Tên kịch bản', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Mô tả', { exact: true })).toBeVisible();
+      await expectPageFits(page);
+      await expectModalFits(page.locator('.sc-profile'));
+      return;
+    }
+    await expect(picker.locator('option')).toHaveText(['Kịch bản trống', 'S'.repeat(120)]);
+    await picker.selectOption('lead_vehicle_brake');
+    await expect(page.getByRole('button', { name: 'Tạo từ mẫu' })).toBeVisible();
+    await expect(page.getByLabel('Tên kịch bản', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('Mô tả', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Xem trước kịch bản mẫu' })).toBeVisible();
+    await expect(page.getByText(/D{2000}/)).toHaveCount(0);
+    await expectPageFits(page);
+    await expectModalFits(page.locator('.sc-profile'));
   });
 });

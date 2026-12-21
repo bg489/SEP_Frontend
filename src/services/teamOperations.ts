@@ -25,9 +25,12 @@ export interface RunProgress {
   progress: { frame: number; simulationTimeS: number; egoX: number; egoY: number; egoZ: number; speedKmh: number; message: string | null } | null;
 }
 export interface OracleConfig {
+  isActive?: boolean;
   id: string; version: number; name: string; description: string | null;
   speedingToleranceKmh: number; speedingMinDurationS: number; freezingMaxStillS: number;
   ttcThresholdS: number; routeGoalToleranceM: number; createdAt: string;
+  disabledChecks?: readonly string[];
+  enabledChecks?: readonly string[] | null;
 }
 export interface RunResult {
   runId: string; campaignId: string; campaignCode: string | null; campaignName: string; scenarioId: string; scenarioVersionId: string;

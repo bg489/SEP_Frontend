@@ -1,0 +1,220 @@
+.scenario-date-range {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  width: fit-content;
+  color: var(--scenario-ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.scenario-date-range button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+
+.scenario-date-range .sdr-trigger {
+  height: 38px;
+  min-width: 138px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 11px 0 14px;
+  background: white;
+  border: 1px solid var(--scenario-line);
+  border-radius: 10px;
+  font-weight: 600;
+  box-shadow: 0 1px 3px #24443708;
+}
+
+.sdr-trigger span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sdr-trigger svg {
+  flex: none;
+  color: var(--scenario-accent);
+}
+
+.scenario-date-range .sdr-icon {
+  justify-content: center;
+  padding: 0;
+  min-width: 38px;
+}
+
+.scenario-date-range .sdr-trigger:is(:hover, [aria-expanded="true"]) {
+  background: var(--scenario-surface);
+  border-color: var(--scenario-focus);
+}
+
+.sdr-trigger[aria-haspopup="menu"][aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.sdr-popup {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 7px);
+  left: 0;
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+  background: white;
+  border: 1px solid var(--scenario-line);
+  border-radius: 14px;
+  box-shadow: 0 12px 30px #2444371a, 0 2px 6px #24443708;
+}
+
+.sdr-options {
+  width: max(154px, 100% - 46px);
+  padding: 5px;
+}
+
+.sdr-options button {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+.sdr-popup button:enabled:hover {
+  background: var(--scenario-surface);
+}
+
+.sdr-options button[aria-checked="true"] {
+  color: var(--scenario-accent);
+  background: var(--scenario-selected);
+  font-weight: 600;
+}
+
+.sdr-calendar {
+  width: min(322px, 100vw - 40px);
+  padding: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sdr-summary {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 9px 0;
+  border-radius: 9px;
+  background: var(--scenario-surface);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.sdr-summary small {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.sdr-summary svg {
+  color: var(--scenario-focus);
+}
+
+.sdr-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 9px 0 5px;
+}
+
+.sdr-month strong::first-letter {
+  text-transform: uppercase;
+}
+
+.sdr-month button {
+  width: 34px;
+  height: 34px;
+}
+
+.sdr-month button:first-child svg {
+  transform: rotate(90deg);
+}
+
+.sdr-month button:last-child svg {
+  transform: rotate(-90deg);
+}
+
+.sdr-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  row-gap: 3px;
+  text-align: center;
+}
+
+.sdr-days span,
+.sdr-hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--scenario-muted);
+}
+
+.sdr-days span {
+  padding: 3px 0 5px;
+}
+
+.sdr-days button {
+  height: 35px;
+  position: relative;
+}
+
+.sdr-days button:disabled {
+  opacity: 0.35;
+}
+
+.sdr-days button:focus-visible {
+  outline-offset: -2px;
+}
+
+.sdr-days button[aria-current="date"]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.sdr-days button[data-inside] {
+  border-radius: 0;
+  background: var(--scenario-selected);
+}
+
+.sdr-days button[data-endpoint],
+.sdr-days button[data-endpoint]:hover {
+  background: var(--scenario-accent);
+  color: white;
+  font-weight: 600;
+}
+
+.sdr-days button[data-endpoint]:focus-visible {
+  outline-color: white;
+  outline-offset: -4px;
+}
+
+.sdr-hint {
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--scenario-line);
+  text-align: center;
+}
+
+@media (max-width: 360px) {
+  .sdr-calendar { padding: 10px; }
+  .sdr-summary { font-size: 11px; }
+}
