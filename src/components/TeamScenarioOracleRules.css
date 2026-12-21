@@ -1,51 +1,59 @@
 .scenario-oracle-rules {
   display: grid;
-  gap: 1px;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  column-gap: clamp(18px, 4cqi, 56px);
   min-width: 0;
   margin: 0;
   padding: 0;
-  overflow: hidden;
   list-style: none;
-  border: 1px solid var(--scenario-line, #dce7e2);
-  border-radius: 10px;
-  background: var(--scenario-line, #dce7e2);
 }
 
 .scenario-oracle-rules > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 8px 18px;
-  padding: 11px clamp(10px, 2vw, 16px);
-  background: #fff;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  padding-block: 10px;
+  border-top: 1px solid var(--condition-line, #d9e7de);
 }
 
-.scenario-oracle-rules strong { color: #224638; font-size: 13px; }
-.scenario-oracle-rules > li p { margin: 3px 0 0; color: #526461; font-size: 12px; }
-.scenario-oracle-rule-setting { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.scenario-oracle-rules strong { color: var(--condition-ink, #244437); font-size: 13px; font-weight: 600; }
+.scenario-oracle-rule-setting { display: flex; align-items: center; gap: 10px; }
 .scenario-oracle-rule-threshold { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .scenario-oracle-rules .scenario-oracle-rule-setting input[type="checkbox"] {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
+  padding: 0;
   margin: 0;
-  accent-color: var(--scenario-green, #08634e);
+  accent-color: var(--condition-accent, #32664e);
 }
 
 .scenario-oracle-rule-state {
-  padding: 3px 7px;
-  border-radius: 20px;
+  min-width: 60px;
+  padding: 4px 7px;
+  border-radius: 6px;
   color: #495a52;
   background: #eef1ef;
-  font-size: 11px;
-  font-weight: 650;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
   white-space: nowrap;
 }
 
-.scenario-oracle-rule-state[data-enabled="true"] { color: #15523f; background: #edf7f3; }
+.scenario-oracle-rule-state[data-enabled="true"] {
+  color: var(--condition-accent, #32664e);
+  background: var(--scenario-selected, #e6f3e9);
+}
 
-@media (max-width: 420px) {
-  .scenario-oracle-rules > li { grid-template-columns: minmax(0, 1fr); }
-  .scenario-oracle-rule-setting { justify-content: flex-start; }
+@container conditions (max-width: 720px) {
+  .scenario-oracle-rules { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; }
+}
+@container conditions (max-width: 350px) {
+  .scenario-oracle-rules > li { flex-wrap: wrap; }
 }

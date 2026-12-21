@@ -1,5 +1,6 @@
 import { useLocale } from "../localeContext";
 import type { OracleConfig } from "../services/teamOperations";
+import { isOracleCheckEnabled } from "../services/teamScenarioOracle";
 import "./TeamScenarioOracleRules.css";
 
 const checks = [
@@ -29,15 +30,12 @@ export function TeamScenarioOracleRules({ oracle }: { oracle: OracleConfig }) {
     <ul className="scenario-oracle-rules" aria-label={t("Oracle rules", "Quy tắc Oracle")}>
       {checks.map(check => {
         const name = t(check.name, check.vi);
-        const enabled = !oracle.disabledChecks?.includes(check.id);
+        const enabled = isOracleCheckEnabled(oracle, check.id);
         const state = enabled ? t("Enabled", "Bật") : t("Disabled", "Tắt");
 
         return (
-          <li key={check.id}>
-            <div>
-              <strong>{name}</strong>
-              <p>{t(check.detail, check.detailVi)}</p>
-            </div>
+          <li key={check.id} title={t(check.detail, check.detailVi)}>
+            <strong>{name}</strong>
             <div className="scenario-oracle-rule-setting">
               {"threshold" in check
                 ? <strong className="scenario-oracle-rule-threshold">{format.format(oracle[check.threshold])} {t(check.unit, check.unitVi)}</strong>

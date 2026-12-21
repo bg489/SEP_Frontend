@@ -52,7 +52,7 @@ function radius(extent: unknown): number | null {
 }
 
 // The Oracle approximates each bounding box as a circle whose radius is its larger half-extent.
-function collisionTime(ego: Motion, actor: Motion, combinedRadius: number): number | null {
+export function collisionTime(ego: Motion, actor: Motion, combinedRadius: number): number | null {
   const x = actor.x - ego.x;
   const y = actor.y - ego.y;
   const vx = actor.vx - ego.vx;
