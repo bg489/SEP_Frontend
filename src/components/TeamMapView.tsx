@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocale } from "../localeContext";
+import { mapLabel } from "../data/mapNames";
 import { minTrajectorySpeed, trajectoryVehicles, useTeamTrajectory } from "../hooks/useTeamTrajectory";
 import { teamObject, teamString, type TeamApiClient, type TeamJson, type TeamMap, type TeamObject } from "../services/teamContracts";
 import { referenceApi, type TeamMapDetail, type TeamSpawnPoint } from "../services/teamReferenceData";
@@ -141,7 +142,7 @@ export function TeamMapView({ client, content, pick, trajectory, readOnly = fals
       onBlueprint={(vehicle, blueprint) => setTrajectoryError(editor.selectBlueprint(vehicle, blueprint) ? "" :
         t("Choose a map with an available spawn point for the NPC.", "Chọn bản đồ có vị trí xuất phát còn trống cho NPC."))}
       onMap={name => { setTrajectoryError(""); editor.changeMap(name); }} />}
-    <div className="tm-heading"><div><span className="tm-eyebrow">CARLA · {t("MAP METADATA", "METADATA BẢN ĐỒ")}</span><h4>{mapName || t("Choose a map", "Chọn bản đồ")}</h4></div><div className="tm-actions">
+    <div className="tm-heading"><div><span className="tm-eyebrow">CARLA · {t("MAP METADATA", "METADATA BẢN ĐỒ")}</span><h4>{mapLabel(mapName) || t("Choose a map", "Chọn bản đồ")}</h4></div><div className="tm-actions">
       {trajectory && !readOnly && <button type="button" className="tm-draw-button" aria-pressed={Boolean(editor.drawing)}
         disabled={loading || points.length < 2 || Boolean(editor.drawing) || (editor.vehicle === "npc" && !editor.npcBlueprint)}
         onClick={() => { editor.startDrawing(); setView("map"); setZoom(null); }}>
@@ -179,7 +180,7 @@ export function TeamMapView({ client, content, pick, trajectory, readOnly = fals
         effectivePick.onPick(["actors", Math.min(actorIndex, actors.length - 1), "spawn"], value); setZoom(null);
         setPlaceMessage(`${String(selectedActor?.id)} → ${JSON.stringify(value)}`);
       }}><b>{t("Place relative to Ego start", "Đặt tương đối với điểm đầu Ego")}</b><label>{t("Actor", "Actor")}<select value={Math.min(actorIndex, actors.length - 1)} onChange={event => setActorIndex(Number(event.target.value))}>{actors.map((actor, i) => <option key={i} value={i}>{String(actor.id ?? i + 1)}</option>)}</select></label><label>{t("Metres ahead (negative: behind)", "Mét phía trước (âm: phía sau)")}<input type="number" min={-200} max={500} step={1} value={ahead} onChange={event => setAhead(Number(event.target.value))} required /></label><label>{t("Placement", "Vị trí tương đối")}<select value={chosenLane} onChange={event => setRelativeLane(event.target.value as RelativeLane)}>{laneOptions.map(([value,en,translated]) => <option key={value} value={value}>{t(en,translated)}</option>)}</select></label><button type="submit" disabled={!start || start.at.yaw === undefined}>{t("Apply position", "Áp dụng vị trí")}</button><small>{t("Approximation from spawn points and the start heading; road lanes and sidewalks are not part of this metadata. Inspect before publishing.", "Ước lượng từ spawn point và hướng xuất phát; metadata chưa có hình học làn/vỉa hè. Kiểm tra trước khi xuất bản.")}</small>{placeMessage && <small role="status">{placeMessage}</small>}</form>}
-      <div className="tm-canvas"><svg ref={svg} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} role={trajectory ? "group" : "img"} aria-label={`${map.mapName}: ${points.length} ${t("spawn points", "điểm spawn")}`} className={target || editor.drawing ? "tm-pickable" : ""}
+      <div className="tm-canvas"><svg ref={svg} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} role={trajectory ? "group" : "img"} aria-label={`${mapLabel(map.mapName)}: ${points.length} ${t("spawn points", "điểm spawn")}`} className={target || editor.drawing ? "tm-pickable" : ""}
         onPointerDown={event => { dragged.current = false; if (event.button === 0) drag.current = { x: event.clientX, y: event.clientY, box, moved: false }; }}
         onPointerMove={event => {
           if (target?.free) setCursor(toWorld(event.currentTarget, event.clientX, event.clientY));

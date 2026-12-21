@@ -14,6 +14,7 @@ import { TeamSimilarityWorkspace } from "./components/TeamSimilarityWorkspace";
 import { RolePages, RoleWelcome } from "./components/RolePages";
 import { LanguageProvider, LanguageSwitcher } from "./i18n";
 import { useLocale } from "./localeContext";
+import { demoMapIds, mapChoiceIds, mapLabel } from "./data/mapNames";
 import { TeamScenarioWorkspace } from "./components/TeamScenarioWorkspace";
 import { TeamOperationsWorkspace } from "./components/TeamOperationsWorkspace";
 import { TeamOverview } from "./components/TeamOverview";
@@ -545,7 +546,7 @@ function AppContent() {
         const q = search.trim().toLowerCase();
         return (
           (!q ||
-            [s.id, s.name, s.map, s.category, ...s.tags]
+            [s.id, s.name, s.map, mapLabel(s.map), s.category, ...s.tags]
               .join(" ")
               .toLowerCase()
               .includes(q)) &&
@@ -1050,7 +1051,7 @@ function AppContent() {
   const readyCampaignScenarios = scenarios.filter((scenario) => scenario.status === "Active" || scenario.status === "Approved");
   const visibleCampaignScenarios = readyCampaignScenarios.filter((scenario) => {
     const query = campaignScenarioQuery.trim().toLowerCase();
-    const searchable = [scenario.id, scenario.name, scenario.description, scenario.map, scenario.category, ...scenario.tags].join(" ").toLowerCase();
+    const searchable = [scenario.id, scenario.name, scenario.description, scenario.map, mapLabel(scenario.map), scenario.category, ...scenario.tags].join(" ").toLowerCase();
     return (!query || searchable.includes(query)) &&
       (campaignScenarioMap === "All maps" || scenario.map === campaignScenarioMap) &&
       (campaignScenarioCategory === "All types" || scenario.category === campaignScenarioCategory) &&
@@ -1573,17 +1574,8 @@ function AppContent() {
             <label>
               CARLA map
               <select name="map">
-                {[
-                  "Town01",
-                  "Town02",
-                  "Town03",
-                  "Town04",
-                  "Town05",
-                  "Town06",
-                  "Town07",
-                  "Town10HD",
-                ].map((x) => (
-                  <option key={x} value={x}>{x}</option>
+                {demoMapIds.map((id) => (
+                  <option key={id} value={id}>{mapLabel(id)}</option>
                 ))}
               </select>
             </label>
@@ -1793,7 +1785,9 @@ function AppContent() {
             <label>
               Map
               <select value={campaignScenarioMap} onChange={(event) => setCampaignScenarioMap(event.target.value)}>
-                {["All maps", ...Array.from(new Set(readyCampaignScenarios.map((scenario) => scenario.map))).sort()].map((item) => <option key={item} value={item}>{item}</option>)}
+                <option value="All maps">All maps</option>
+                {mapChoiceIds(readyCampaignScenarios.map(scenario => scenario.map)).sort().map(id =>
+                  <option key={id} value={id}>{mapLabel(id)}</option>)}
               </select>
             </label>
             <label>
@@ -1824,7 +1818,7 @@ function AppContent() {
                   <span>
                     <b>{s.name}</b>
                     <small>
-                      {s.id} · {s.map} · {s.category}
+                      {s.id} · {mapLabel(s.map)} · {s.category}
                     </small>
                   </span>
                   <Badge value={s.severity} />
@@ -1874,7 +1868,7 @@ function AppContent() {
                 <span>
                   <Icon name="map" size={15} /> Map
                 </span>
-                <b>{selectedScenario.map}</b>
+                <b>{mapLabel(selectedScenario.map)}</b>
               </div>
               <div>
                 <span>
@@ -2057,7 +2051,7 @@ function Overview({
             <i>
               <Icon name="route" size={13} />
             </i>
-            <b>Town05</b>
+            <b>Town 5</b>
             <small>ROUTE 12 · NORTHBOUND</small>
           </span>
           <RouteArt />
@@ -2221,7 +2215,7 @@ function Overview({
                     <td>
                       <span className="map-tag">
                         <Icon name="map" size={13} />
-                        {s.map}
+                        {mapLabel(s.map)}
                       </span>
                     </td>
                     <td>
@@ -2415,7 +2409,7 @@ function ScenarioLibrary({
                   <td>
                     {s.category}
                     <small className="subline">
-                      {s.map} · {s.weather}
+                      {mapLabel(s.map)} · {s.weather}
                     </small>
                   </td>
                   <td>
@@ -3243,7 +3237,7 @@ function Failures({
           </blockquote>
           <div className="insight-tags">
             <span>
-              <Icon name="map" size={13} /> {topFailure?.map ?? "No map data"}
+              <Icon name="map" size={13} /> {mapLabel(topFailure?.map) || "No map data"}
             </span>
             <span>
               <Icon name="cloud" size={13} /> {topType?.label ?? "No oracle signal"}
@@ -3314,7 +3308,7 @@ function Failures({
                   <td className="root-cause">{f.rootCause}</td>
                   <td>
                     {f.scenarioName}
-                    <small className="subline">{f.map}</small>
+                    <small className="subline">{mapLabel(f.map)}</small>
                   </td>
                   <td>
                     <span className="signal-count">{f.affectedRuns} runs</span>
@@ -3363,7 +3357,7 @@ function Failures({
               ["Classification", open.label],
               ["Root cause", open.rootCause],
               ["Scenario", open.scenarioName],
-              ["Map", open.map],
+              ["Map", mapLabel(open.map)],
               ["Source run", open.sourceRunId ?? "Seeded example"],
               ["Rule", "Timestamp", "Measured", "Threshold", "Evidence"],
               ...open.evidence.map((item) => [item.rule, item.timestamp, item.measured, item.threshold, item.note]),

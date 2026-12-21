@@ -16,6 +16,7 @@ import { api, isMockMode } from "../services/api";
 import { mockFeaturePages } from "../services/backendCapabilities";
 import type { AppDispatch, RootState } from "../app/store";
 import { carlaObstacleOptions, carlaPedestrians, carlaVehicles } from "../data/carlaVehicles";
+import { demoMapIds, mapChoiceIds, mapLabel } from "../data/mapNames";
 import { VehicleSelect } from "./VehicleSelect";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { adminRoleChangeRequested, adminUsersRequested } from "../features/auth/authSlice";
@@ -385,17 +386,8 @@ function ScenarioEditor({
               <label>
                 CARLA map
                 <select name="map" defaultValue={selected.map}>
-                  {[
-                    "Town01",
-                    "Town02",
-                    "Town03",
-                    "Town04",
-                    "Town05",
-                    "Town06",
-                    "Town07",
-                    "Town10HD",
-                  ].map((item) => (
-                    <option key={item} value={item}>{item}</option>
+                  {mapChoiceIds(demoMapIds, selected.map).map((id) => (
+                    <option key={id} value={id}>{mapLabel(id)}</option>
                   ))}
                 </select>
               </label>
@@ -596,7 +588,7 @@ function ScenarioEditor({
             </div>
             <div className="review-detail-grid">
               {[
-                ["Map / route", `${preview.map} · ${preview.routeDescription ?? "—"}`],
+                ["Map / route", `${mapLabel(preview.map)} · ${preview.routeDescription ?? "—"}`],
                 ["Category / weather", `${preview.category} · ${preview.weather}`],
                 ["Ego vehicle", preview.egoVehicle ?? "—"],
                 ["Traffic density", preview.trafficDensity ?? "—"],
@@ -928,7 +920,7 @@ function ScenarioCompare({ scenarios }: RolePagesProps) {
     left && right
       ? [
           ["Scenario type", left.category, right.category],
-          ["CARLA map", left.map, right.map],
+          ["CARLA map", mapLabel(left.map), mapLabel(right.map)],
           ["Weather", left.weather, right.weather],
           ["Risk severity", left.severity, right.severity],
           ["Actors", `${left.actors} entities`, `${right.actors} entities`],
@@ -1120,7 +1112,7 @@ function ScenarioClusters({ scenarios, onNavigate, onNotify }: RolePagesProps) {
                     <span>
                       <b>{item.name}</b>
                       <small>
-                        {item.map} · {item.weather}
+                        {mapLabel(item.map)} · {item.weather}
                       </small>
                     </span>
                     <Icon name="arrow-right" size={14} />
@@ -1437,7 +1429,7 @@ function RunDetails({
           <h3>Environment</h3>
           {[
             ["Simulation node", activeWorker?.name ?? "No worker assigned"],
-            ["Map", runScenarios[0]?.map ?? "Town05"],
+            ["Map", mapLabel(runScenarios[0]?.map ?? "Town05")],
             ["SUT", `${campaign?.sutName ?? "AutoScenarioX SUT"} ${campaign?.sutVersion ?? "1.0.0"}`],
             ["Driving agent", campaign?.agent ?? "Behavior Agent"],
             ["Oracle profile", campaign?.oracleProfile ?? "Default safety profile"],
@@ -1529,7 +1521,7 @@ function ReviewQueue({
                 <b>{failure.label}</b>
                 <small>
                   {failure.id} · {failure.affectedRuns} affected runs ·{" "}
-                  {failure.map}
+                  {mapLabel(failure.map)}
                 </small>
                 <p>{failure.rootCause}</p>
                 <span className="review-tags">
@@ -1598,7 +1590,7 @@ function ReviewQueue({
               </div>
               <div>
                 <small>CARLA map</small>
-                <b>{inspectingFailure.map}</b>
+                <b>{mapLabel(inspectingFailure.map)}</b>
               </div>
               <div>
                 <small>Affected runs</small>
@@ -1889,7 +1881,7 @@ function CampaignReport({
                       <td>
                         <b>{scenario.name}</b>
                         <small>
-                          {scenario.id} · {scenario.map}
+                          {scenario.id} · {mapLabel(scenario.map)}
                         </small>
                       </td>
                       <td>

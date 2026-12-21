@@ -1,5 +1,6 @@
 import { carlaVehicles } from "../data/carlaVehicles";
 import { useLocale } from "../localeContext";
+import { mapChoiceIds, mapLabel } from "../data/mapNames";
 import type { TeamMap } from "../services/teamContracts";
 import type { TrajectoryVehicle } from "../services/teamTrajectoryDraft";
 import egoImage from "../assets/scenario-ego.webp";
@@ -48,8 +49,8 @@ export function TeamTrajectoryControls({ vehicle, ego, npc, mapName, maps, locke
         <select aria-label={t("Trajectory map", "Bản đồ tuyến đường")} value={mapName} disabled={locked || !maps.length}
           onChange={event => onMap(event.target.value)}>
           {!mapName && <option value="">{t("Choose a map", "Chọn bản đồ")}</option>}
-          {mapName && !maps.some(item => item.mapName === mapName) && <option value={mapName}>{mapName}</option>}
-          {maps.map(item => <option key={item.mapName} value={item.mapName}>{item.mapName}</option>)}
+          {mapChoiceIds(maps.map(item => item.mapName), mapName).map(id =>
+            <option key={id} value={id}>{mapLabel(id)}</option>)}
         </select>
       </span>
     </label>

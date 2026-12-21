@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocale } from "../localeContext";
+import { mapChoiceIds, mapLabel } from "../data/mapNames";
 import { carlaVehicles } from "../data/carlaVehicles";
 import { teamObject, teamString, type TeamJson, type TeamMap, type TeamObject, type TeamValidation } from "../services/teamContracts";
 import { conditionalSchema, resolveSchema, schemaBranch, schemaChangeType, schemaInitial, schemaRead, schemaUpdate, type SchemaPath, type TeamSchema } from "../services/teamSchemaEditor";
@@ -100,8 +101,20 @@ function SchemaField({ ctx, schema: raw, path, required, plain = false }: { ctx:
   const optionalRemove = !required && value !== undefined ? <button type="button" className="team-schema-unset" onClick={() => ctx.change(path, undefined)}>{t("Use default / omit", "Mặc định / bỏ trống")}</button> : null;
   if (schema.type === "boolean") return wrap(<><label className="team-checkbox"><input type="checkbox" checked={value === true} onChange={event => ctx.change(path, event.target.checked)} />{title}</label>{optionalRemove}</>);
   const enumValues = schema.enum;
+  if (path[0] === "map" && key === "name") {
+    const ids = enumValues?.map(String) ?? ctx.maps.map(map => map.mapName);
+    return wrap(<label>{label}<select value={teamString(value)} onChange={event => {
+      if (event.target.value !== value && !window.confirm(t(
+        "Spawn indices and coordinates belong to the selected map. Keep the numbers and review every position after changing maps?",
+        "Spawn index và tọa độ thuộc từng bản đồ. Giữ nguyên số và kiểm tra lại mọi vị trí sau khi đổi bản đồ?"
+      ))) return;
+      ctx.change(path, event.target.value);
+    }}>
+      <option value="">{t("Choose map", "Chọn bản đồ")}</option>
+      {mapChoiceIds(ids, teamString(value)).map(id => <option key={id} value={id}>{mapLabel(id)}</option>)}
+    </select></label>);
+  }
   if (enumValues) return wrap(<><label>{label}<select value={value === undefined ? "" : String(value)} onChange={event => ctx.change(path, event.target.value || undefined)}><option value="">{t("Choose / use default", "Chọn / dùng mặc định")}</option>{enumValues.map(item => <option key={String(item)} value={String(item)}>{choices[String(item)]?.[ctx.vi ? 1 : 0] ?? String(item)}</option>)}</select></label>{optionalRemove}</>);
-  if (path[0] === "map" && key === "name") return wrap(<label>{label}<select value={teamString(value)} onChange={event => { if (event.target.value !== value && !window.confirm(t("Spawn indices and coordinates belong to the selected map. Keep the numbers and review every position after changing maps?", "Spawn index và tọa độ thuộc từng bản đồ. Giữ nguyên số và kiểm tra lại mọi vị trí sau khi đổi bản đồ?"))) return; ctx.change(path, event.target.value); }}><option value="">{t("Choose map", "Chọn bản đồ")}</option>{!ctx.maps.some(map => map.mapName === value) && value && <option value={String(value)}>{String(value)}</option>}{ctx.maps.map(map => <option key={map.mapName}>{map.mapName}</option>)}</select></label>);
   if (key === "actor_ref" || key === "event_ref") {
     let references = (Array.isArray(ctx.content[key === "event_ref" ? "events" : "actors"]) ? ctx.content[key === "event_ref" ? "events" : "actors"] : []) as TeamJson[];
     const currentEvent = teamObject(schemaRead(ctx.content, path.slice(0, 2)));

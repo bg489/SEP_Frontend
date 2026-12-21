@@ -4,6 +4,7 @@ import { TeamScenarioService } from "../services/teamScenarios";
 import { similarityApi, type SimilarityResult } from "../services/teamSimilarity";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
+import { mapLabel } from "../data/mapNames";
 
 type ComparisonAction = "compare" | "read";
 
@@ -53,7 +54,7 @@ export function TeamSimilarityWorkspace({ client }: { client: TeamApiClient }) {
   });
 
   const result = displayed?.result;
-  const visible = versions.filter(item => `${item.scenarioCode} ${item.scenarioName} ${item.mapName} ${item.category}`.toLowerCase().includes(query.toLowerCase()));
+  const visible = versions.filter(item => `${item.scenarioCode} ${item.scenarioName} ${item.mapName} ${mapLabel(item.mapName)} ${item.category}`.toLowerCase().includes(query.toLowerCase()));
   return <div className="role-page-stack admin-live" aria-busy={loading || actions.pending}>
     <section className="card admin-live-panel"><small className="section-kicker">FLOW 2 · GOWER / DTW</small><h3>{t("Scenario similarity and groups", "So sánh và gom nhóm kịch bản")}</h3><p>{t("Compare immutable READY versions. Results and their source version IDs are saved by the backend.", "So sánh các phiên bản READY bất biến. Backend lưu kết quả cùng ID phiên bản nguồn.")}</p>
       {error && <div className="auth-message auth-error" role="alert">{error}</div>}{loading && <p role="status">{t("Loading READY versions…", "Đang tải phiên bản READY…")}</p>}
@@ -98,7 +99,7 @@ export function TeamSimilarityWorkspace({ client }: { client: TeamApiClient }) {
                   : current.filter(id => id !== version.scenarioVersionId));
               }} /></td>
             <td>{version.scenarioCode} · {version.scenarioName} · v{version.versionNumber}</td>
-            <td>{version.mapName}</td><td>{version.weatherPreset}</td>
+            <td>{mapLabel(version.mapName)}</td><td>{version.weatherPreset}</td>
           </tr>)}</tbody>
         </table>
       </div>

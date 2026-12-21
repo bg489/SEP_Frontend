@@ -124,7 +124,7 @@ describe("BA02 worker configuration", () => {
 
     expect(await screen.findByText("127.0.0.1:2000")).toBeVisible();
     expect(screen.getByText("CARLA 0.9.16", { exact: true })).toBeVisible();
-    expect(screen.getByText("Configured maps: Town01")).toBeVisible();
+    expect(screen.getByText("Configured maps: Town 1")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Edit configuration" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Register worker" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Disable" })).not.toBeInTheDocument();
@@ -185,7 +185,7 @@ describe("BA02 worker configuration", () => {
     const maps = editor.getByLabelText("Supported maps (comma separated)");
     const save = editor.getByRole("button", { name: "Save worker configuration" });
     expect(editor.getByLabelText("CARLA version")).toHaveValue("0.9.16");
-    expect(maps).toHaveValue("Town01");
+    expect(maps).toHaveValue("Town 1");
     await user.clear(host);
     await user.type(host, "carla.example.invalid");
     await user.clear(port);
@@ -199,7 +199,7 @@ describe("BA02 worker configuration", () => {
     expect(host).toHaveValue("carla.example.invalid");
     expect(port).toHaveValue(2300);
     expect(maps).toHaveValue("Town03");
-    expect(screen.getByText("Configured maps: Town01")).toBeVisible();
+    expect(screen.getByText("Configured maps: Town 1")).toBeVisible();
     await user.click(save);
     expect(await screen.findByText("Worker configuration saved.")).toBeVisible();
     const patches = request.mock.calls.filter(([, init]) => init?.method === "PATCH");
@@ -212,19 +212,19 @@ describe("BA02 worker configuration", () => {
       });
     }
     expect(screen.getByText("carla.example.invalid:2300")).toBeVisible();
-    expect(screen.getByText("Configured maps: Town03")).toBeVisible();
-    expect(screen.getByText("Reported maps: Town01, Town03")).toBeVisible();
+    expect(screen.getByText("Configured maps: Town 3")).toBeVisible();
+    expect(screen.getByText("Reported maps: Town 1, Town 3")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     const edit = await screen.findByRole("button", { name: "Edit configuration" });
     await waitFor(() => expect(edit).toBeEnabled());
     await user.click(edit);
     expect(screen.getByLabelText("Host / IP")).toHaveValue("carla.example.invalid");
-    expect(screen.getByLabelText("Supported maps (comma separated)")).toHaveValue("Town03");
+    expect(screen.getByLabelText("Supported maps (comma separated)")).toHaveValue("Town 3");
   });
 
   it("omits an unchanged map setting and explicitly clears a saved map list when emptied", async () => {
-    let saved = { ...worker };
+    let saved: ManagedWorker = { ...worker, configuredMaps: ["Town10HD", "Town10HD_Opt"] };
     const request = vi.fn(async (_path: string, init?: RequestInit) => {
       if (init?.method !== "PATCH") return [saved];
       const { maps, ...update } = JSON.parse(init.body as string);
@@ -236,7 +236,7 @@ describe("BA02 worker configuration", () => {
     await user.click(await screen.findByRole("button", { name: "Edit configuration" }));
     await user.click(screen.getByRole("button", { name: "Save worker configuration" }));
     expect(await screen.findByText("Worker configuration saved.")).toBeVisible();
-    expect(screen.getByText("Configured maps: Town01")).toBeVisible();
+    expect(screen.getByText("Configured maps: Town 10, Town 10 (optimized)")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Edit configuration" }));
     await user.clear(screen.getByLabelText("Supported maps (comma separated)"));
     await user.click(screen.getByRole("button", { name: "Save worker configuration" }));

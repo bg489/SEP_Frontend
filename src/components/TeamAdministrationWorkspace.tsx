@@ -4,6 +4,7 @@ import type { TeamApiClient, TeamPage } from "../services/teamContracts";
 import { administrationApi, managedUserRoles, type ManagedUser, type ManagedWorker, type WorkerRegistration, type AdminOracle, type OracleInput, type SystemSettings, type AuditEntry, type UserProfileInput, type AdminDashboard } from "../services/teamAdministration";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import { useLocale } from "../localeContext";
+import { mapVariantLabel } from "../data/mapNames";
 import { Icon } from "./Icon";
 import { TeamAdminAccountForm } from "./TeamAdminAccountForm";
 import { TeamAdminDashboard } from "./TeamAdminDashboard";
@@ -212,8 +213,8 @@ export function TeamAdministrationWorkspace({ client, page, role }: { client: Te
           <tbody>{workers.map(worker => <tr key={worker.id}>
             <td>
               <b>{worker.name}</b><small>{worker.host}:{worker.rpcPort}</small><small>CARLA {worker.carlaVersion}</small>
-              <small>{t("Configured maps", "Bản đồ đã cấu hình")}: {worker.configuredMaps?.join(", ") || t("Automatic", "Tự động")}</small>
-              <small>{t("Reported maps", "Bản đồ worker báo về")}: {worker.maps.join(", ") || "—"}</small>
+              <small>{t("Configured maps", "Bản đồ đã cấu hình")}: {worker.configuredMaps?.map(id => mapVariantLabel(id, locale)).join(", ") || t("Automatic", "Tự động")}</small>
+              <small>{t("Reported maps", "Bản đồ worker báo về")}: {worker.maps.map(id => mapVariantLabel(id, locale)).join(", ") || "—"}</small>
             </td>
             <td>{worker.health}<small>{worker.lastError}</small></td>
             <td>{worker.activeRuns} / {worker.capacity}<small>{worker.availableCapacity} {t("available", "chỗ trống")}</small></td>
