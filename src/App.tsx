@@ -23,7 +23,7 @@ import { WorkerProtocolPanel } from "./components/WorkerProtocolPanel";
 import { TeamFailureAnalysisWorkspace } from "./components/TeamFailureAnalysisWorkspace";
 import { TeamCoveragePanel } from "./components/TeamCoveragePanel";
 import { TeamScenarioService } from "./services/teamScenarios";
-import { moduleSource, teamAnalysisPages, teamOperationPages, teamScenarioPages, teamUtilityPages, usesTeamBackend } from "./services/backendCapabilities";
+import { teamAnalysisPages, teamOperationPages, teamScenarioPages, teamUtilityPages, usesTeamBackend } from "./services/backendCapabilities";
 import { isTeamDevAuth } from "./services/authConfig";
 import { DevRoleSelect } from "./components/DevRoleSelect";
 import { getDevRole } from "./services/devRole";
@@ -1109,7 +1109,7 @@ function AppContent() {
   }
 
   return (
-    <div className={isScenarioManagement ? "app-shell scenario-management-shell" : "app-shell"}>
+    <div className="app-shell scenario-management-shell">
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">
@@ -1164,7 +1164,7 @@ function AppContent() {
           ),
         )}
         <div className="sidebar-spacer" />
-        {(role === "Administrator" || role === "Test Engineer") && (
+        {!usesTeamBackend && (role === "Administrator" || role === "Test Engineer") && (
           <div className="worker-mini">
             <span className="worker-mini-icon">
               <Icon name="activity" size={15} />
@@ -1172,7 +1172,7 @@ function AppContent() {
             <span>
               <b>Simulation cluster</b>
               <small>
-                <i /> {usesTeamBackend ? "Status unavailable via API" : `${workers.filter((w) => w.status !== "Offline").length} of ${workers.length} workers online`}
+                <i /> {workers.filter((w) => w.status !== "Offline").length} of {workers.length} workers online
               </small>
             </span>
             <button
@@ -1314,42 +1314,11 @@ function AppContent() {
               </button>
             )}{action}</div>
           </div>
-          {isMockMode && (
-            <div className="demo-banner">
-              <i />
-              <b>Demo workspace</b>
-              <span>
-                Sample data is stored in this browser. Your .NET API can replace
-                it when ready.
-              </span>
-              <button
-                onClick={() =>
-                  notify(
-                    "Set VITE_DATA_MODE=api and VITE_API_BASE_URL to connect the .NET API.",
-                  )
-                }
-              >
-                How it works <Icon name="arrow-right" size={13} />
-              </button>
-            </div>
-          )}
           {(!usesTeamBackend && !ready || usesTeamBackend && page === "overview" && overviewLoading) && (
             <div className="loading-line">
               <i /> Loading workspace data
             </div>
           )}
-          <div className={`capability-banner ${moduleSource(page, role)}`} role="note">
-            <strong>{moduleSource(page, role) === "mock" ? (vi ? "Dữ liệu mẫu" : "Mock data") : moduleSource(page, role) === "mixed" ? (vi ? "Nguồn dữ liệu theo chức năng" : "Data source by feature") : (vi ? "Backend nhóm · API thật" : "Team backend · Live API")}</strong>
-            <span>{moduleSource(page, role) === "mock"
-              ? (vi ? "Backend mới chưa có API cho chức năng này. Thao tác chỉ dùng dữ liệu mẫu trên trình duyệt." : "The new backend has no API for this module. Actions use browser mock data.")
-              : moduleSource(page, role) === "mixed"
-                ? page === "oracles"
-                  ? (vi ? "Cấu hình Oracle phía trên lấy từ backend. Form chỉnh sửa mẫu phía dưới chỉ lưu trong trình duyệt, không thay đổi ngưỡng đánh giá thật." : "The Oracle configurations above come from the backend. The demo editor below saves only in this browser and does not change actual evaluation thresholds.")
-                   : (vi ? "Kịch bản, coverage, chiến dịch, kết quả chạy, phân tích lỗi và quản trị lấy từ API. Tổng quan được tổng hợp từ các dữ liệu backend." : "Scenarios, coverage, campaigns, run results, failure analysis and administration use the API. Overview summaries are derived from backend records.")
-                : (vi ? "Dữ liệu được đọc và ghi qua Redux Saga tới backend AutoScenarioX mới." : "Data is read and written through Redux Saga to the new AutoScenarioX backend.")}</span>
-          </div>
-          {isTeamDevAuth && <div className="capability-banner mock" role="note"><strong>Development authentication</strong><span>{vi ? "Dùng bộ chọn Vai trò Dev trên thanh trên cùng để đổi quyền kiểm thử. Tài khoản Dev không kiểm tra mật khẩu; việc chọn role không thay đổi database. Dùng Supabase khi cần đăng nhập thật." : "Use the Dev role selector in the top bar to switch test permissions. The Dev account does not verify a password, and selecting a role does not change the database. Use Supabase for real sign-in."}</span></div>}
-          {usesTeamBackend && ["campaigns", "run-detail", "nodes"].includes(page) && <div className="capability-banner mixed" role="note"><strong>{vi ? "Thực thi qua worker bên ngoài" : "Execution uses an external worker"}</strong><span>{vi ? "Start campaign tạo hàng đợi qua API. Worker Python phải nhận run, thực thi CARLA Low và gửi telemetry; frontend hiển thị kết luận backend trả về. Công cụ Worker API cho phép kiểm tra callback thủ công, không khởi động mô phỏng." : "Start campaign creates the API queue. The Python worker must claim runs, execute CARLA at Low quality and submit telemetry; the frontend displays the verdict returned by the backend. Worker API tools inspect manual callbacks and do not launch a simulation."}</span></div>}
           {isScenarioManagement && <nav className="scenario-management-nav" aria-label={vi ? "Quản lý kịch bản" : scenarioManagementTitle}>
             <div className="scenario-management-tabs">
               {scenarioManagementTabs.map(tab => (
@@ -1529,15 +1498,13 @@ function AppContent() {
             <span>
               AutoScenarioX <i>·</i> Scenario testing workspace
             </span>
-            <span>
+            {isMockMode && <span>
               CARLA integration{" "}
               <b>
                 <i />{" "}
-                {isMockMode
-                  ? workers.some((w) => w.status !== "Offline") ? "Mock ready" : "Needs attention"
-                  : "Status not exposed by backend"}
+                {workers.some((w) => w.status !== "Offline") ? "Mock ready" : "Needs attention"}
               </b>
-            </span>
+            </span>}
           </footer>
         </main>
       </div>
@@ -4109,8 +4076,8 @@ function ActivityChart({ data }: { data: number[] }) {
     >
       <defs>
         <linearGradient id="fill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor="#FF6363" stopOpacity=".2" />
-          <stop offset="1" stopColor="#FF6363" stopOpacity="0" />
+          <stop offset="0" stopColor="var(--scenario-accent)" stopOpacity=".2" />
+          <stop offset="1" stopColor="var(--scenario-accent)" stopOpacity="0" />
         </linearGradient>
       </defs>
       {[0, 1, 2, 3].map((n) => (
@@ -4127,7 +4094,7 @@ function ActivityChart({ data }: { data: number[] }) {
       <path
         d={line}
         fill="none"
-        stroke="#FF6363"
+        stroke="var(--scenario-accent)"
         strokeWidth="3"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -4139,7 +4106,7 @@ function ActivityChart({ data }: { data: number[] }) {
           cy={p[1]}
           r="3"
           fill="#fff"
-          stroke="#FF6363"
+          stroke="var(--scenario-accent)"
           strokeWidth="2"
         />
       ))}
@@ -4182,7 +4149,7 @@ function DetectionChart({ positions, baselinePositions, scenarioCount, faultCoun
       <path
         d={makePath(positions)}
         fill="none"
-        stroke="#FF6363"
+        stroke="var(--scenario-accent)"
         strokeWidth="3"
       />
       <path
@@ -4224,13 +4191,13 @@ function RouteArt() {
       <path
         d="M38 196C89 163 128 181 151 143S101 101 126 72C150 43 196 64 223 78S232 142 276 143 306 85 351 69 388 79 409 35"
         fill="none"
-        stroke="#FCFFA7"
+        stroke="var(--brand-light)"
         strokeWidth="3"
         strokeDasharray="4 8"
         strokeLinecap="round"
       />
-      <circle cx="38" cy="196" r="5" fill="#FCFFA7" />
-      <circle cx="409" cy="35" r="7" fill="#FCFFA7" />
+      <circle cx="38" cy="196" r="5" fill="var(--brand-light)" />
+      <circle cx="409" cy="35" r="7" fill="var(--brand-light)" />
     </svg>
   );
 }
