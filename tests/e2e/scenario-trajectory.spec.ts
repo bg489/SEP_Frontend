@@ -145,6 +145,32 @@ test('wheel zoom stays anchored and middle-drag never adds a stop while drawing'
   expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
 });
 
+test('map change confirms in the workspace and restores the gallery on Escape', async ({ workspace: page, backend }) => {
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } } };
+  await openDraft(page);
+  const picker = page.locator('.sc-map .sc-pick-value');
+  await picker.click();
+  const option = page.getByRole('button', { name: 'Town 2', exact: true });
+  await option.click();
+  const popup = page.getByRole('alertdialog', { name: 'Switch to Town 2?' });
+  const cancel = popup.getByRole('button', { name: 'Cancel' });
+  const change = popup.getByRole('button', { name: 'Change map' });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(change).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+  await expect(option).toBeFocused();
+  await expect(picker).toContainText('Town 1');
+  await option.click();
+  await change.click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(picker).toContainText('Town 2');
+  await expect(picker).toBeFocused();
+  await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
+});
+
 test('adding and removing another NPC keeps the first route and speed intact', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = {
@@ -173,8 +199,8 @@ test('adding and removing another NPC keeps the first route and speed intact', a
   expect(backend.drafts.get(ids.draft)?.content.actors).toHaveLength(2);
   await page.locator('.sc-npc-select').first().click();
   await expect(map.getByRole('button', { name: /Draw route.*NPC 1/ })).toBeVisible();
-  page.once('dialog', confirmation => confirmation.accept());
   await page.getByRole('button', { name: 'Remove NPC 2' }).click();
+  await page.getByRole('alertdialog', { name: 'Remove NPC 2?' }).getByRole('button', { name: 'Remove' }).click();
   await expect(page.locator('.sc-npc-chip')).toHaveCount(1);
   await expect(map.getByRole('button', { name: /^Speed · NPC 1 · 24/ })).toBeVisible();
   await page.getByRole('button', { name: 'Save & Validate' }).click();

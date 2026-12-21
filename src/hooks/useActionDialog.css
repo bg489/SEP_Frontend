@@ -1,0 +1,45 @@
+.action-dialog {
+  width: min(420px, 92vw);
+  max-width: none;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  color: var(--scenario-ink);
+  background: white;
+  box-shadow: 0 20px 80px #0d271d33;
+  overflow-wrap: anywhere;
+}
+.action-dialog::backdrop { background: #0c211a73; backdrop-filter: blur(3px); }
+.action-body { padding: clamp(18px, 4vw, 26px); }
+.action-title, .action-buttons { display: flex; align-items: center; gap: 12px; }
+.action-title span {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--scenario-selected);
+  color: var(--scenario-accent);
+}
+.action-dialog .action-title h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.action-dialog .action-body p {
+  margin: 14px 0 24px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--scenario-muted);
+}
+.action-buttons { justify-content: flex-end; flex-wrap: wrap; }
+.action-dialog .action-buttons .btn {
+  min-height: 40px;
+  height: auto;
+  padding: 10px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  white-space: normal;
+}
+@media (max-width: 400px) {
+  .action-buttons .btn { flex: 1 1 auto; }
+}
