@@ -23,6 +23,35 @@ async function openDraft(page: Page) {
   return map;
 }
 
+test('draws a detour for a goal behind Ego and saves only sparse via points', async ({ workspace: page, backend }) => {
+  const map = await openDraft(page);
+  await map.getByRole('button', { name: /^Draw route/ }).click();
+  const drawing = map.locator('svg.drawing');
+  const dots = drawing.locator(':scope > circle[stroke="#105339"]');
+  const choose = async (index: number) => {
+    const dot = dots.nth(index);
+    await drawing.click({ position: { x: Number(await dot.getAttribute('cx')), y: Number(await dot.getAttribute('cy')) } });
+  };
+  await choose(1);
+  await choose(0);
+  await expect(map.getByText(/Detour found/)).toBeVisible();
+  const apply = map.getByRole('button', { name: 'Apply route' });
+  await map.getByRole('button', { name: 'Undo' }).click();
+  await expect(apply).toBeDisabled();
+  await choose(0);
+  const line = map.locator('polyline[stroke="currentColor"]');
+  const drawn = await line.getAttribute('points');
+  expect(drawn!.split(' ').length).toBeGreaterThan(100);
+  await apply.click();
+  await expect(line).toHaveAttribute('points', drawn!);
+  await page.getByRole('button', { name: 'Save & Validate' }).click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  expect(backend.drafts.get(ids.draft)?.content.route).toMatchObject({
+    start: { spawn_point_index: 1 }, goal: { spawn_point_index: 0 },
+    waypoints: [{ x: expect.any(Number), y: expect.any(Number), z: expect.any(Number) }],
+  });
+});
+
 test('draws independent paths, edits each speed, and saves both vehicles', async ({ workspace: page, backend }) => {
   const map = await openDraft(page);
   async function select(which: string, model: string) {

@@ -147,7 +147,7 @@ it("plays the Town03 roundabout along the same lanes as the visible route", asyn
   expect(position()[1]).toBeGreaterThan(start[1] + 30);
 });
 
-it("blocks an interrupted Town05 lane without drawing a shortcut", async () => {
+it("previews, applies and reloads an alternate Town05 route without a shortcut", async () => {
   const spawnPoints = [
     { index: 232, x: -141.632, y: 87.905, z: 0.3, yaw: 0 },
     { index: 298, x: 155.015, y: -5.702, z: 0.6, yaw: 0 },
@@ -155,24 +155,30 @@ it("blocks an interrupted Town05 lane without drawing a shortcut", async () => {
   const client = { request: vi.fn().mockResolvedValue({ mapName: "Town05", spawnPoints }), download: vi.fn() };
   const content = { map: { name: "Town05" }, route: { start: { spawn_point_index: 232 }, goal: { spawn_point_index: 298 } } };
   const change = vi.fn(), valid = vi.fn();
-  const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
-    <ScenarioRouteCanvas activeActor="ego" content={content} client={client}
+  const view = (value: TeamObject) => <LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <ScenarioRouteCanvas activeActor="ego" content={value} client={client}
     onSelectActor={vi.fn()} onChange={change} onRouteValidityChange={valid} />
-  </LocaleContext.Provider>);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Route unavailable");
-  expect(valid).toHaveBeenLastCalledWith(false);
-  expect(container.querySelector("polyline")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Draw route/ }));
+  </LocaleContext.Provider>;
+  const { container, rerender } = render(view(content));
+  fireEvent.click(await screen.findByRole("button", { name: /Draw route/ }));
   const map = container.querySelector("svg.drawing")!;
   for (const dot of map.querySelectorAll('circle[stroke="#105339"]')) {
     const options = { button: 0, pointerId: 1, clientX: Number(dot.getAttribute("cx")), clientY: Number(dot.getAttribute("cy")) };
     fireEvent.pointerDown(map, options);
     fireEvent.pointerUp(map, options);
   }
-  expect(screen.getByRole("alert")).toHaveTextContent("No drivable route");
-  expect(screen.getByRole("button", { name: "Apply route" })).toBeDisabled();
-  expect(container.querySelector("polyline")).toBeNull();
-  expect(change).not.toHaveBeenCalled();
+  expect(screen.getByText(/Detour found/)).toBeVisible();
+  const drawn = container.querySelector("polyline")!.getAttribute("points");
+  expect(drawn!.split(" ").length).toBeGreaterThan(100);
+  fireEvent.click(screen.getByRole("button", { name: "Apply route" }));
+  const saved = change.mock.calls[0][0];
+  expect(saved.route).toMatchObject({ ...content.route, waypoints: [
+    { x: expect.any(Number), y: expect.any(Number), z: expect.any(Number) },
+  ] });
+  rerender(view(saved));
+  expect(valid).toHaveBeenLastCalledWith(true);
+  expect(container.querySelector("polyline")!.getAttribute("points")).toBe(drawn);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("draws through real spawn points and locks changes when showing a published route", async () => {

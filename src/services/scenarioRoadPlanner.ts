@@ -10,6 +10,12 @@ export interface RoadData {
 }
 interface Lane { from: number; to: number; cost: number; change: number; shape: MapPoint[] }
 interface Position { lane: Lane; point: MapPoint }
+interface RoadPlan {
+  /** Sparse stops for the worker, including any intermediate stops needed to go around a block. */
+  stops: MapPoint[];
+  /** Continuous lane samples for the map and playback. */
+  path: MapPoint[];
+}
 interface Visit { vertex: number; distance: number; priority: number; via?: Lane; previous?: Visit }
 
 const point = ([x, y, z]: XYZ): MapPoint => ({ x, y, z });
@@ -33,6 +39,13 @@ function forwardShape({ shape }: Lane) {
     ? [shape[0], shape[2]] : shape;
 }
 
+// Two different stops can snap to the same 2 m sample. Compare their
+// projections onto the local tangent before allowing a short direct leg.
+function behind(shape: MapPoint[], index: number, start: MapPoint, end: MapPoint) {
+  const a = shape[Math.max(0, index - 1)], b = shape[Math.min(shape.length - 1, index + 1)];
+  return (end.x - start.x) * (b.x - a.x) + (end.y - start.y) * (b.y - a.y) < 0;
+}
+
 /** Browser preview of CARLA 0.9.16 GlobalRoutePlanner, sampled at 2 m like the worker.
  * Graph generation lives in scripts/export-carla-roads.py. Never substitute an
  * off-road chord when the lanes do not connect or an endpoint cannot be localized.
@@ -41,14 +54,18 @@ export class ScenarioRoadPlanner {
   private readonly lanes: Lane[];
   private readonly vertices: MapPoint[];
   private readonly outgoing: Lane[][];
+  private readonly incoming: Lane[][];
+  private readonly pivots = new Map<Lane, Position>();
   private readonly anchors = new Map<string, Position>();
 
   constructor(data: RoadData) {
     this.vertices = data.vertices.map(point);
     this.outgoing = this.vertices.map(() => []);
+    this.incoming = this.vertices.map(() => []);
     this.lanes = data.edges.map(([from, to, cost, change, geometry]) => {
       const lane = { from, to, cost, change, shape: geometry.map(point) };
       this.outgoing[from].push(lane);
+      this.incoming[to].push(lane);
       return lane;
     });
     for (const [x, y, z, lane, sx, sy, sz] of data.spawns) {
@@ -119,7 +136,7 @@ export class ScenarioRoadPlanner {
     return path;
   }
 
-  private search(from: number, to: number): Lane[] | null {
+  private search(from: number, to: number, allowChanges = true): Lane[] | null {
     // Stable A*: use GRP lengths (including its zero-cost lane-change links),
     // the 3D vertex heuristic and insertion order for equal scores.
     const open: Visit[] = [{ vertex: from, priority: 0, distance: 0 }];
@@ -137,6 +154,7 @@ export class ScenarioRoadPlanner {
         return path.reverse();
       }
       for (const lane of this.outgoing[visit.vertex]) {
+        if (!allowChanges && lane.change >= 0) continue;
         const next = visit.distance + lane.cost;
         if (next >= (costs.get(lane.to) ?? Infinity)) continue;
         costs.set(lane.to, next);
@@ -147,9 +165,8 @@ export class ScenarioRoadPlanner {
     return null;
   }
 
-  private leg(start: MapPoint, end: MapPoint): MapPoint[] | null {
-    const src = this.localize(start), dst = this.localize(end);
-    if (!src || !dst) return null;
+  /** One ordinary GlobalRoutePlanner invocation, with no recursive rerouting. */
+  private direct(src: Position, dst: Position): MapPoint[] | null {
     const edges = this.search(src.lane.from, dst.lane.from);
     if (!edges) return null;
     edges.push(dst.lane);
@@ -163,11 +180,15 @@ export class ScenarioRoadPlanner {
         const shape = lane.shape;
         if (!shape.length) return null;
         const i = shape.length > 2 ? nearest(shape, current, 1, shape.length - 1).index : shape.length - 1;
-        // The five-sample lookahead can overshoot a destination just past
-        // a lane change. Stop the preview at the requested lane position.
+        // CARLA advances up to five samples before testing for arrival. Do not
+        // shorten the preview to hide a merge that would pass the destination.
         const target = lane === dst.lane ? nearest(shape, dst.point).index : shape.length - 1;
-        if (target < i && i - target > 1) return null;
-        const j = Math.min(target, i + 5, Math.max(i, shape.length - 2));
+        const landing = Math.min(i + 5, Math.max(i, shape.length - 2));
+        if (landing > target && distance(shape[landing], dst.point) >= 4) return null;
+        const j = Math.min(target, landing);
+        // At the end of a lane GRP can pick a point beside or behind the
+        // vehicle. A different approach is needed to merge going forward.
+        if (j <= i || behind(shape, j, current, shape[j])) return null;
         if (distance(current, shape[i]) > 7 || distance(current, shape[j]) > 16) return null;
         for (let k = i + 1; k < j; k++) {
           const t = (k - i) / (j - i);
@@ -181,12 +202,11 @@ export class ScenarioRoadPlanner {
         path.push(current);
         continue;
       }
-      const shape = edge.shape;
+      const shape = forwardShape(edge);
       const first = nearest(shape, current).index;
       const last = edge === dst.lane ? nearest(shape, dst.point).index : shape.length - 1;
-      // A destination behind us on this directed lane yields no drivable
-      // GRP trace. Ask for an intermediate waypoint rather than reversing.
       if (first > last || distance(current, shape[first]) > 5) return null;
+      if (edge === dst.lane && first === last && behind(shape, first, current, dst.point)) return null;
       for (let k = first; k <= last; k++) {
         const p = shape[k];
         if (distance(current, p) > 5) return null;
@@ -201,17 +221,96 @@ export class ScenarioRoadPlanner {
     if (path.length > 2 && distance(path[0], path[1]) < 1.5 && distance(path[0], path[2]) <= 5) path.splice(1, 1);
     if (path.length > 2 && distance(path.at(-1)!, path.at(-2)!) < 1.5 && distance(path.at(-1)!, path.at(-3)!) <= 5) path.splice(-2, 1);
     if (path.some((p, i) => i > 0 && distance(p, path[i - 1]) > 5)) return null;
-    return path;
+    return path.length > 1 ? path : null;
+  }
+
+  private pivot(lane: Lane): Position {
+    let position = this.pivots.get(lane);
+    if (!position) {
+      // Localize exactly as we will when the saved xyz waypoint is reloaded.
+      const shape = forwardShape(lane);
+      position = this.localize(shape[Math.floor(shape.length / 2)])!;
+      this.pivots.set(lane, position);
+    }
+    return position;
+  }
+
+  private detour(src: Position, dst: Position): RoadPlan | null {
+    // GRP searches from lane entry to lane entry. For two stops on one
+    // directed edge that search is empty, even when a full circuit exists.
+    // Require progress through the source exit before re-entering the goal.
+    const around = this.search(src.lane.to, dst.lane.from);
+    if (!around) return null;
+    const roads = around.filter(e => e.change < 0 && e.from !== e.to);
+    // A longer stretch leaves more room for a merge and avoids ambiguous
+    // coordinates where several short turning links share a junction.
+    const longest = roads.reduce<Lane | undefined>((best, road) =>
+      !best || road.shape.length > best.shape.length ? road : best, undefined);
+    // Each junction can span an approach, a turning link and an exit.
+    // Consider the first such junction at each end before widening the search.
+    const candidates = [longest, roads[Math.floor(roads.length / 2)], roads[0], roads.at(-1)];
+    let exits = [src.lane], entries = [dst.lane];
+    for (let hop = 0; hop < 3; hop++) {
+      exits = exits.flatMap(e => this.outgoing[e.to]).filter(e => e.change < 0);
+      entries = entries.flatMap(e => this.incoming[e.from]).filter(e => e.change < 0);
+      candidates.push(...exits, ...entries);
+    }
+    const near = this.splitAt(src, dst, candidates);
+    if (near) return near;
+    // A chain of free lateral links can hide an alternative through the
+    // junctions. Search again without those links to find other via points.
+    const alternate = this.search(src.lane.to, dst.lane.from, false);
+    return alternate && this.splitAt(src, dst, alternate.sort((a, b) => b.cost - a.cost));
+  }
+
+  // Split on a real road, never on a zero-cost lane change. Validate each
+  // leg with ordinary GRP searches, as the worker will do on the saved stops.
+  private splitAt(src: Position, dst: Position, candidates: (Lane | undefined)[]): RoadPlan | null {
+    const starts = new Map<Position, MapPoint[]>(), ends = new Map<Position, MapPoint[]>();
+    for (const lane of new Set(candidates)) {
+      if (!lane || lane.change >= 0 || lane.from === lane.to || !lane.shape.length) continue;
+      const via = this.pivot(lane);
+      if (distance(src.point, via.point) < 0.05 || distance(dst.point, via.point) < 0.05) continue;
+      const first = this.direct(src, via);
+      const last = this.direct(via, dst);
+      if (first && last) return { stops: [via.point], path: first.concat(last.slice(1)) };
+      if (first) starts.set(via, first);
+      if (last) ends.set(via, last);
+    }
+    // Lane changes can overshoot a stop near either junction. Pin both
+    // approaches when neither on its own is enough to constrain the route.
+    for (const [a, first] of starts) {
+      for (const [b, last] of ends) {
+        const middle = this.direct(a, b);
+        if (middle) return { stops: [a.point, b.point], path: first.concat(middle.slice(1), last.slice(1)) };
+      }
+    }
+    return null;
+  }
+
+  plan(stops: MapPoint[]): RoadPlan | null {
+    if (stops.length < 2) return { stops, path: stops };
+    let src = this.localize(stops[0]);
+    if (!src) return null;
+    const path: MapPoint[] = [], resolved = [stops[0]];
+    for (let i = 1; i < stops.length; i++) {
+      const dst = this.localize(stops[i]);
+      if (!dst || distance(src.point, dst.point) < 0.05) return null;
+      let leg = this.direct(src, dst);
+      if (!leg) {
+        const detour = this.detour(src, dst);
+        if (!detour) return null;
+        leg = detour.path;
+        resolved.push(...detour.stops);
+      }
+      resolved.push(stops[i]);
+      for (let k = i === 1 ? 0 : 1; k < leg.length; k++) path.push(leg[k]);
+      src = dst;
+    }
+    return { stops: resolved, path };
   }
 
   trace(stops: MapPoint[]): MapPoint[] | null {
-    if (stops.length < 2) return stops;
-    const path: MapPoint[] = [];
-    for (let i = 1; i < stops.length; i++) {
-      const leg = this.leg(stops[i - 1], stops[i]);
-      if (!leg || leg.length < 2) return null;
-      for (let k = i === 1 ? 0 : 1; k < leg.length; k++) path.push(leg[k]);
-    }
-    return path;
+    return this.plan(stops)?.path ?? null;
   }
 }

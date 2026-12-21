@@ -1,5 +1,6 @@
 import { assert, describe, expect, it } from "vitest";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
+import { ScenarioRoadPlanner } from "../services/scenarioRoadPlanner";
 import { defaultRoute } from "../services/scenarioComposer";
 import type { MapPoint } from "../services/teamMapGeometry";
 
@@ -62,17 +63,69 @@ describe("CARLA road preview", () => {
     }
   }
 
-  it("never bridges a Town05 gap or an off-road location with a straight segment", async () => {
+  it("goes around the Town05 gap instead of bridging it with a straight segment", async () => {
     const planner = await loadScenarioRoads("Town05");
     const start = xyz([-141.632, 87.905, 0.3]);
     // CARLA's first sample for 232 → 298 is 17.7 m from the selected spawn.
-    expect(planner.trace([start, xyz([155.015, -5.702, 0.6])])).toBeNull();
+    const plan = planner.plan([start, xyz([155.015, -5.702, 0.6])]);
+    assert(plan);
+    expect(plan.stops.length).toBeGreaterThan(2);
+    expect(plan.path[1].x).toBeLessThan(start.x);
+    expect(plan.path.every((p, i) => !i || distance(plan.path[i - 1], p) <= 5)).toBe(true);
     expect(planner.trace([start, xyz([999, 999, 0])])).toBeNull();
   });
 
-  it("rejects a destination behind the car on the same directed lane", async () => {
+  it("leaves and re-enters the same directed lane via the Town03 return loop", async () => {
     const planner = await loadScenarioRoads("Town03");
-    expect(planner.trace([xyz([-2.648, -50.371, 0.275]), xyz([-1.848, -87.233, 0.275])])).toBeNull();
+    const start = xyz([-2.648, -50.371, 0.275]), goal = xyz([-1.848, -87.233, 0.275]);
+    const plan = planner.plan([start, goal]);
+    assert(plan);
+    expect(plan.path[1].y).toBeGreaterThan(start.y);
+    expect(plan.path.at(-2)!.y).toBeLessThan(goal.y);
+    // The offline CARLA planner traces 347.47 m with a stop on the west side.
+    const total = plan.path.slice(1).reduce((sum, p, i) => sum + distance(p, plan.path[i]), 0);
+    expect(Math.abs(total - 347.47)).toBeLessThan(4);
+    expect(plan.stops).toHaveLength(3);
+    expect(planner.plan(plan.stops)).toEqual(plan);
+    expect(planner.plan([goal, start])?.stops).toEqual([goal, start]);
+  });
+
+  it.each<[string, XYZ, XYZ]>([
+    ["Town01", [128.95, 129.75, 0.3], [228.994, 129.75, 0.3]],
+    ["Town02", [-7.53, 142.19, 0.5], [-7.53, 121.21, 0.5]],
+    ["Town03", [2.185, 159.541, 0.275], [2.295, 176.878, 0.275]],
+    // The first A* route tries several lane changes too close to a junction.
+    ["Town03", [35.548, -7.844, 0.275], [244.317, 64.274, 0.3]],
+    ["Town04", [220.504, -395.662, 0.282], [245.929, -395.749, 0.282]],
+    ["Town05", [-164.732, -95.142, 0.3], [-141.602, -95.107, 0.3]],
+    ["Town10HD", [32.993, -67.9, 0.6], [109.957, -27.334, 0.6]],
+  ])("preserves the forward direction and saved stops on %s", async (town, start, goal) => {
+    const planner = await loadScenarioRoads(town);
+    const a = xyz(start), b = xyz(goal);
+    const plan = planner.plan([a, b]);
+    assert(plan);
+    const { path, stops } = plan;
+    expect(stops[0]).toEqual(a);
+    expect(stops.at(-1)).toEqual(b);
+    expect(stops.length).toBeGreaterThan(2);
+    expect(stops.length).toBeLessThanOrEqual(4);
+    expect(distance(path[0], a)).toBeLessThan(1);
+    expect(distance(path.at(-1)!, b)).toBeLessThan(1);
+    expect(path.every((p, i) => !i || distance(path[i - 1], p) <= 5)).toBe(true);
+    expect(planner.plan(JSON.parse(JSON.stringify(stops)))).toEqual(plan);
+  });
+
+  it("never reverses on a dead end, even when two stops share the nearest sample", () => {
+    const planner = new ScenarioRoadPlanner({
+      town: "one-way", vertices: [[0, 0, 0], [4, 0, 0]],
+      edges: [[0, 1, 2, -1, [[0, 0, 0], [2, 0, 0], [4, 0, 0]]]],
+      spawns: [[1.5, 0, 0, 0, 1.5, 0, 0], [2.5, 0, 0, 0, 2.5, 0, 0]],
+    });
+    const a = xyz([1.5, 0, 0]), b = xyz([2.5, 0, 0]);
+    expect(planner.trace([a, b])).toEqual([a, b]);
+    expect(planner.trace([b, a])).toBeNull();
+    expect(planner.trace([xyz([4, 0, 0]), xyz([0, 0, 0])])).toBeNull();
+    expect(planner.trace([b, b])).toBeNull();
   });
 
   it("joins consecutive legs at one shared waypoint, rejecting an invalid intermediate stop", async () => {
