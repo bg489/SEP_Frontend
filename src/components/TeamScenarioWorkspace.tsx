@@ -106,10 +106,10 @@ export function TeamScenarioWorkspace({ service, admin, page: route, initialScen
   }}>{t("Retry", "Thử lại")}</button>;
   return <div className="team-scenario-workspace">
     {referenceError && <div role="alert" className="team-message team-error">
-      {t("Some map or weather options could not be loaded.", "Chưa tải được một số bản đồ hoặc mẫu thời tiết.")}{retryButton}
+      {t("Some scenario options could not be loaded.", "Chưa tải được một số tùy chọn kịch bản.")}{retryButton}
     </div>}
     {editor && !editor.id && sampleError && <div role="alert" className="team-message team-error">{sampleError}{retryButton}</div>}
-    {editor && !referencesLoaded && !editor.id ? <p role="status">{t("Loading maps…", "Đang tải bản đồ…")}</p> : editor ? <ScenarioEditor service={service} maps={maps} catalog={catalog}
+    {editor && !referencesLoaded && !editor.id ? <p role="status">{t("Loading maps…", "Đang tải bản đồ…")}</p> : editor ? <ScenarioEditor service={service} maps={maps}
       id={editor.id} templates={templates}
       admin={admin} onChanged={onChanged} onNotify={onNotify}
       onBack={(published, item) => {
@@ -160,7 +160,7 @@ export function TeamScenarioWorkspace({ service, admin, page: route, initialScen
               <span className="team-scenario-card-top"><b>{item.name}</b>
                 <span className={`team-scenario-state ${ready ? "is-ready" : item.hasDraft ? "is-draft" : ""}`}>{title}</span>
               </span>
-              <span className="team-scenario-description">{description || [mapLabel(item.mapName), item.category?.replaceAll("_", " "), item.weatherPreset].filter(Boolean).join(" · ") || t("No description", "Chưa có mô tả")}</span>
+              <span className="team-scenario-description">{description || [mapLabel(item.mapName), item.category?.replaceAll("_", " ")].filter(Boolean).join(" · ") || t("No description", "Chưa có mô tả")}</span>
             </button>;
           })}
         </div>

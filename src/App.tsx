@@ -821,7 +821,7 @@ function AppContent() {
       severity: String(
         form.get("severity") ?? "High",
       ) as CreateScenarioInput["severity"],
-      weather: String(form.get("weather") ?? "Clear noon"),
+      weather: "Clear noon",
       routeDescription: String(form.get("routeDescription") ?? "Start → route → goal").trim(),
       egoVehicle: String(form.get("egoVehicle") ?? "vehicle.tesla.model3"),
       trafficDensity: String(form.get("trafficDensity") ?? "Medium") as CreateScenarioInput["trafficDensity"],
@@ -1516,26 +1516,10 @@ function AppContent() {
             </label>
           </div>
           <div className="form-row">
-            <label>
+            <label style={{ gridColumn: "1 / -1" }}>
               Risk severity
               <select name="severity">
                 {["Critical", "High", "Medium", "Low"].map((x) => (
-                  <option key={x} value={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Weather
-              <select name="weather">
-                {[
-                  "Clear noon",
-                  "Clear morning",
-                  "Sunset",
-                  "Overcast",
-                  "Light rain",
-                  "Heavy rain",
-                  "Fog",
-                ].map((x) => (
                   <option key={x} value={x}>{x}</option>
                 ))}
               </select>
@@ -1794,12 +1778,6 @@ function AppContent() {
                   <Icon name="map" size={15} /> Map
                 </span>
                 <b>{mapLabel(selectedScenario.map)}</b>
-              </div>
-              <div>
-                <span>
-                  <Icon name="cloud" size={15} /> Weather
-                </span>
-                <b>{selectedScenario.weather}</b>
               </div>
               <div>
                 <span>
@@ -2334,7 +2312,7 @@ function ScenarioLibrary({
                   <td>
                     {s.category}
                     <small className="subline">
-                      {mapLabel(s.map)} · {s.weather}
+                      {mapLabel(s.map)}
                     </small>
                   </td>
                   <td>

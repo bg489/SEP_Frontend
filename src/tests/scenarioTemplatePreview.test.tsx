@@ -102,7 +102,7 @@ describe("scenario template preview", () => {
     const maps = [{ mapName: "Town04", carlaVersion: "0.9.16", spawnPointCount: 372, previewImagePath: null }];
     const onBack = vi.fn();
     render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
-      <ScenarioEditor service={service} catalog={null} maps={maps} templates={[lead]} onBack={onBack} />
+      <ScenarioEditor service={service} maps={maps} templates={[lead]} onBack={onBack} />
     </LocaleContext.Provider>);
     const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
     await screen.findByRole("button", { name: /Draw route/ });
@@ -138,7 +138,7 @@ describe("scenario template preview", () => {
     const service = new TeamScenarioService({ request: request as TeamApiClient["request"], download: vi.fn() });
     const maps = [{ mapName: "Town04", carlaVersion: "0.9.16", spawnPointCount: 372, previewImagePath: null }];
     render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
-      <ScenarioEditor service={service} catalog={null} maps={maps} templates={[lead]} onBack={vi.fn()} />
+      <ScenarioEditor service={service} maps={maps} templates={[lead]} onBack={vi.fn()} />
     </LocaleContext.Provider>);
     fireEvent.change(screen.getByLabelText("Scenario template"), { target: { value: lead.key } });
     expect(await screen.findByRole("button", { name: /Speed · lead_car/ })).toBeDisabled();

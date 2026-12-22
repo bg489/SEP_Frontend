@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { TeamScenarioConditions } from "../components/TeamScenarioConditions";
 import { LocaleContext } from "../localeContext";
 import type { TeamApiClient, TeamObject } from "../services/teamContracts";
-import { applyWeatherPreset, knownWeatherPresets, normalizeScenarioWeather, weatherPresetDefaults, weatherValidationIssues } from "../services/teamScenarioWeather";
 import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { normalizeScenarioOracle, scenarioOracle } from "../services/teamScenarioOracle";
 
@@ -33,88 +32,16 @@ function renderConditions(initial: TeamObject = {}, readOnly = false, admin = fa
   return { change, validity };
 }
 
-describe("Scenario weather and Oracle", () => {
-  it("fills all fields from a real preset and retains untouched values after an override", () => {
-    const { change } = renderConditions({ weather: { preset: "ClearNoon" }, route: { marker: "kept" } });
-    const preset = screen.getByLabelText("Weather preset");
-    expect(screen.getByLabelText("Cloudiness")).toHaveValue("5");
-    expect(screen.getByLabelText("Fog start distance")).toHaveValue("0.75");
-    expect(screen.getByLabelText("Sun azimuth")).toHaveAttribute("placeholder", "Auto (−1°)");
-    fireEvent.change(preset, { target: { value: "HardRainNight" } });
-    expect(screen.getByLabelText("Puddles")).toHaveValue("90");
-    expect(screen.getByLabelText("Sun altitude")).toHaveValue("-90");
-    fireEvent.change(screen.getByLabelText("Wind"), { target: { value: "20" } });
-    expect(preset).toHaveValue("Custom");
-    expect(screen.getByLabelText("Rain")).toHaveValue("100");
-    expect(screen.getByLabelText("Puddles")).toHaveValue("90");
-    expect(change).toHaveBeenLastCalledWith({
-      weather: { preset: "HardRainNight", wind_intensity: 20 }, route: { marker: "kept" },
+describe("Scenario time and Oracle", () => {
+  it("hides all weather controls and immediately shows read-only Oracle rules", async () => {
+    const { change, validity } = renderConditions({
+      weather: { preset: "HardRainNoon", wind_intensity: 90, wetness: 70 },
+      execution: { timeout_s: 15, seed: 42 }, extensions: { editor: "kept" },
     });
-  });
-
-  it("recognizes another preset on a manual match, including a decimal comma and automatic azimuth", () => {
-    const { change } = renderConditions({ weather: { preset: "ClearNoon", extra: "kept" } });
-    const preset = screen.getByLabelText("Weather preset");
-    const edit = (field: string, value: string) => fireEvent.change(screen.getByLabelText(field), { target: { value } });
-    edit("Cloudiness", "60");
-    expect(preset).toHaveValue("Custom");
-    edit("Fog density", "3,0");
-    expect(preset).toHaveValue("CloudyNoon");
-    expect(change).toHaveBeenLastCalledWith({ weather: { preset: "CloudyNoon", extra: "kept" } });
-    edit("Sun azimuth", "0");
-    edit("Sun altitude", "15");
-    expect(preset).toHaveValue("Custom");
-    edit("Sun azimuth", "");
-    expect(preset).toHaveValue("CloudySunset");
-    expect(change).toHaveBeenLastCalledWith({ weather: { preset: "CloudySunset", extra: "kept" } });
-    edit("Rain", "101");
-    expect(preset).toHaveValue("Custom");
-    edit("Rain", "0");
-    expect(preset).toHaveValue("CloudySunset");
-  });
-
-  it("recognizes matching settings on reopen without mutating the original scenario", () => {
-    const data = { weather: { preset: "ClearNoon", sun_altitude_angle: 15 } };
-    const { change } = renderConditions(data);
-    expect(screen.getByLabelText("Weather preset")).toHaveValue("ClearSunset");
-    expect(change).not.toHaveBeenCalled();
-    expect(normalizeScenarioWeather(data, ["ClearNoon", "ClearSunset"])).toEqual({ weather: { preset: "ClearSunset" } });
-    expect(normalizeScenarioWeather(data, ["ClearNoon"])).toBe(data);
-    expect(data.weather.preset).toBe("ClearNoon");
-  });
-
-  it.each(knownWeatherPresets)("stores the full manual equivalent of %s as a preset", preset => {
-    const { sun_azimuth_angle: _automatic, ...values } = weatherPresetDefaults(preset);
-    const data = { weather: { preset: "ClearNoon", ...values }, execution: { seed: 9 } };
-    expect(normalizeScenarioWeather(data)).toEqual({ weather: { preset }, execution: { seed: 9 } });
-  });
-
-  it("marks individual invalid fields and only emits valid manual values", () => {
-    const { change, validity } = renderConditions({ weather: { preset: "ClearNoon" } });
-    const azimuth = screen.getByLabelText("Sun azimuth");
-    const rain = screen.getByLabelText("Rain");
-    fireEvent.change(azimuth, { target: { value: "-1" } });
-    fireEvent.change(rain, { target: { value: "101" } });
-    expect(azimuth).toHaveAttribute("aria-invalid", "true");
-    expect(rain).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText("Wind")).not.toHaveAttribute("aria-invalid");
-    expect(validity).toHaveBeenLastCalledWith(false);
-    expect(change).not.toHaveBeenCalled();
-    fireEvent.change(azimuth, { target: { value: "350" } });
-    expect(validity).toHaveBeenLastCalledWith(false);
-    fireEvent.change(rain, { target: { value: "0,5" } });
+    expect(screen.queryByText(/Weather|HardRainNoon|Cloudiness|Road wetness|Wind/)).toBeNull();
+    expect(screen.queryByRole("img", { name: /Weather/ })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Time" })).toHaveValue("15");
     expect(validity).toHaveBeenLastCalledWith(true);
-    expect(change).toHaveBeenLastCalledWith({ weather: { preset: "ClearNoon", sun_azimuth_angle: 350, precipitation: 0.5 } });
-    fireEvent.change(azimuth, { target: { value: "" } });
-    expect(change).toHaveBeenLastCalledWith({ weather: { preset: "ClearNoon", precipitation: 0.5 } });
-  });
-
-  it("validates raw weather and shows read-only Oracle rules with units", async () => {
-    const invalid = { weather: { sun_azimuth_angle: -1, fog_distance: -1, sun_altitude_angle: -90 } };
-    expect(weatherValidationIssues(invalid).map(field => field.key)).toEqual(["sun_azimuth_angle", "fog_distance"]);
-    expect(applyWeatherPreset(invalid, "WetNoon")).toEqual({ weather: { preset: "WetNoon" } });
-    const { change } = renderConditions({ execution: { timeout_s: 15, seed: 42 }, extensions: { editor: "kept" } });
-    fireEvent.click(screen.getByRole("button", { name: "Oracle" }));
     expect(await screen.findByText("Oracle · v7")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /Oracle/ })).toBeNull();
     expect(screen.getByText("5 s")).toBeInTheDocument();
@@ -169,35 +96,12 @@ describe("Scenario weather and Oracle", () => {
     });
   });
 
-  it("keeps custom weather across tabs, ignores saved versions and does not fetch again", async () => {
-    vi.mocked(client.request).mockClear();
-    const versionId = "stale-version";
-    const { validity } = renderConditions({ weather: { preset: "ClearNoon" }, extensions: { oracle_config_id: versionId } });
-    fireEvent.change(screen.getByLabelText("Rain"), { target: { value: "20" } });
-    expect(screen.getByLabelText("Weather preset")).toHaveValue("Custom");
-    fireEvent.click(screen.getByRole("button", { name: "Oracle" }));
-    expect(await screen.findByText("Oracle · v7")).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: "Collision" })).not.toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Weather" }));
-    expect(screen.getByLabelText("Rain")).toHaveValue("20");
-    expect(screen.getByLabelText("Wind")).toHaveValue("10");
-    fireEvent.change(screen.getByLabelText("Rain"), { target: { value: "101" } });
-    fireEvent.click(screen.getByRole("button", { name: "Oracle" }));
-    expect(validity).toHaveBeenLastCalledWith(false);
-    expect(client.request).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Weather" }));
-    expect(screen.getByLabelText("Rain")).toHaveAttribute("aria-invalid", "true");
-    fireEvent.change(screen.getByLabelText("Rain"), { target: { value: "20" } });
-    expect(validity).toHaveBeenLastCalledWith(true);
-  });
-
-  it("keeps published weather, time and Oracle selection read-only", async () => {
+  it("keeps published time and Oracle rules read-only", async () => {
     const content = { execution: { seed: 7, timeout_s: 90 }, extensions: { oracle_config_id: "missing" } };
     renderConditions(content, true);
-    expect(screen.getByLabelText("Weather preset")).toBeDisabled();
-    expect(screen.getByLabelText("Cloudiness")).toBeDisabled();
+    expect(screen.queryByLabelText("Weather preset")).toBeNull();
+    expect(screen.getByLabelText("Time unit")).toBeDisabled();
     expect(screen.getByLabelText("Time")).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Oracle" }));
     expect(await screen.findByText("Oracle · v7")).toBeVisible();
     expect(screen.queryByRole("combobox", { name: /Oracle/ })).toBeNull();
   });
@@ -207,7 +111,6 @@ describe("Scenario weather and Oracle", () => {
       { ...oracleV7, isActive: true }, { ...oracleV10, isActive: false },
     ]);
     renderConditions({}, false, true);
-    fireEvent.click(screen.getByRole("button", { name: "Oracle" }));
     expect(await screen.findByText("Oracle · v10")).toBeVisible();
     expect(screen.getByText("3 s")).toBeVisible();
     expect(screen.getByRole("checkbox", { name: "Collision" })).toBeChecked();
@@ -219,7 +122,6 @@ describe("Scenario weather and Oracle", () => {
   it("marks the threshold as estimated on API failure and reloads the Oracle on retry", async () => {
     vi.mocked(client.request).mockRejectedValueOnce(new Error("offline"));
     renderConditions();
-    fireEvent.click(screen.getByRole("button", { name: "Oracle" }));
     expect(await screen.findByText(/estimated TTC threshold of 2 s/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Oracle · v7")).toBeVisible();

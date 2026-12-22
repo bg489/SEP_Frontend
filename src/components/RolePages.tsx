@@ -278,7 +278,7 @@ function ScenarioEditor({
       name: field("name"),
       description: field("description"),
       map: field("map"),
-      weather: field("weather"),
+      weather: selected?.weather || "Clear noon",
       category: field("category"),
       severity: field("severity") as Scenario["severity"],
       routeDescription: field("routeDescription"),
@@ -403,23 +403,7 @@ function ScenarioEditor({
               </label>
             </div>
             <div className="form-row">
-            <label>
-              Weather preset
-              <select name="weather" defaultValue={selected.weather}>
-                {[
-                  "Clear noon",
-                  "Clear morning",
-                  "Sunset",
-                  "Overcast",
-                  "Light rain",
-                  "Heavy rain",
-                  "Fog",
-                ].map((item) => (
-                  <option key={item} value={item}>{item}</option>
-                ))}
-              </select>
-            </label>
-            <label>
+            <label style={{ gridColumn: "1 / -1" }}>
               Risk severity
               <select name="severity" defaultValue={selected.severity}>
                 {["Critical", "High", "Medium", "Low"].map((item) => <option key={item} value={item}>{item}</option>)}
@@ -442,7 +426,7 @@ function ScenarioEditor({
             <p className="scenario-execution-note">
               {executionMode === "OpenSCENARIO source"
                 ? "This version runs the imported OpenSCENARIO file as authored. Choose CARLA actor scene to run the vehicle, pedestrian and obstacle settings below instead."
-                : "CARLA actor scene uses the selected blueprints, actor counts, weather and traffic settings below."}
+                : "CARLA actor scene uses the selected blueprints, actor counts and traffic settings below."}
             </p>
             <fieldset className="carla-config-grid" disabled={executionMode === "OpenSCENARIO source"}>
             <div className="form-row">
@@ -543,7 +527,7 @@ function ScenarioEditor({
             <small className="section-kicker">VALIDATION CHECKLIST</small>
             {[
               ["Road context", "Map, route and category are defined"],
-              ["Environment", "Weather, vehicle and traffic are configured"],
+              ["Environment", "Vehicle and traffic are configured"],
               ["Scenario behavior", "Trigger and action are defined"],
             ].map(([title, text]) => (
               <div className="check-row" key={title}>
@@ -589,7 +573,7 @@ function ScenarioEditor({
             <div className="review-detail-grid">
               {[
                 ["Map / route", `${mapLabel(preview.map)} · ${preview.routeDescription ?? "—"}`],
-                ["Category / weather", `${preview.category} · ${preview.weather}`],
+                ["Category", preview.category],
                 ["Ego vehicle", preview.egoVehicle ?? "—"],
                 ["Traffic density", preview.trafficDensity ?? "—"],
                 ["Pedestrians / obstacles", `${preview.pedestrianCount ?? 0} / ${preview.obstacleCount ?? 0}`],
@@ -612,14 +596,13 @@ function getScenarioConfigurationIssues(scenario: Partial<Scenario>) {
   if (scenario.executionMode === "OpenSCENARIO source") {
     return [
       ["Scenario name", scenario.name], ["CARLA map", scenario.map],
-      ["Scenario category", scenario.category], ["Weather preset", scenario.weather],
+      ["Scenario category", scenario.category],
     ].filter(([, value]) => !value?.trim()).map(([label]) => `${label} is required.`);
   }
   const requiredFields: [string, string | undefined][] = [
     ["Scenario name", scenario.name],
     ["CARLA map", scenario.map],
     ["Scenario category", scenario.category],
-    ["Weather preset", scenario.weather],
     ["Route description", scenario.routeDescription],
     ["Ego vehicle", scenario.egoVehicle],
     ["Traffic vehicle", scenario.trafficVehicle],

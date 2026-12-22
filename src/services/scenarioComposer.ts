@@ -1,5 +1,6 @@
 import { mapChoiceIds } from "../data/mapNames";
 import { clearTimedSpeed } from "./scenarioPlayback";
+import { defaultWeatherPreset, scenarioWeather } from "./teamScenarioWeather";
 import { teamObject, teamString, type TeamDraft, type TeamJson, type TeamMap, type TeamObject, type TeamValidation } from "./teamContracts";
 
 // PostgreSQL jsonb can return object keys in a different order. Array order matters for routes.
@@ -53,7 +54,7 @@ export function newScenarioContent(name: string, mapName: string, count?: number
     route: defaultRoute(mapName, count),
     ego_vehicle: { blueprint: fallbackVehicle, target_speed_kmh: 60 },
     traffic: {}, actors: [], events: [], parameters: {},
-    weather: { preset: "ClearNoon" },
+    weather: { preset: defaultWeatherPreset },
     execution: { seed: 42, timeout_s: 15 },
   };
 }
@@ -66,7 +67,7 @@ export function completeScenario(content: TeamObject, name: string, category: st
     schema_version: content.schema_version ?? "1.0",
     metadata: { ...metadata, name: teamString(metadata.name).trim() || name, category: metadata.category || category },
     source: content.source ?? { type: "manual" },
-    weather: content.weather ?? { preset: "ClearNoon" },
+    weather: scenarioWeather(content),
     ego_vehicle: { blueprint: fallbackVehicle, ...teamObject(content.ego_vehicle) },
     execution: { seed: 42, timeout_s: 15, ...teamObject(content.execution) },
   };

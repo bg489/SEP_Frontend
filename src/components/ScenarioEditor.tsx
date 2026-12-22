@@ -4,7 +4,7 @@ import { mapLabel } from "../data/mapNames";
 import { useActionDialog } from "../hooks/useActionDialog";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import type { TeamScenarioService } from "../services/teamScenarios";
-import { teamNumber, teamObject, teamString, type TeamCatalog, type TeamDraft, type TeamMap, type TeamObject,
+import { teamNumber, teamObject, teamString, type TeamDraft, type TeamMap, type TeamObject,
   type TeamScenarioDetail, type TeamScenarioTemplate, type TeamValidation } from "../services/teamContracts";
 import { TeamApiError } from "../services/teamClient";
 import { completeScenario, initialTown, matchesValidation, newScenarioContent, sameScenario } from "../services/scenarioComposer";
@@ -13,7 +13,6 @@ import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { scenarioRouteIssue } from "../services/scenarioRoutes";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
 import { scenarioTemplatePreview } from "../services/scenarioTemplatePreview";
-import { normalizeScenarioWeather, weatherValidationIssues } from "../services/teamScenarioWeather";
 import { scenarioTimeHasError } from "../services/teamScenarioTime";
 import { ScenarioRouteCanvas } from "./ScenarioRouteCanvas";
 import { ScenarioPickers } from "./ScenarioPickers";
@@ -23,7 +22,6 @@ import { Icon } from "./Icon";
 interface Props {
   service: TeamScenarioService;
   admin?: boolean;
-  catalog: TeamCatalog | null;
   maps: TeamMap[];
   id?: string;
   templates: TeamScenarioTemplate[] | null;
@@ -53,7 +51,7 @@ function NpcSummary({ content, preview = false }: { content: TeamObject; preview
   </div>;
 }
 
-export function ScenarioEditor({ service, admin, maps, catalog, id, templates, onBack, onChanged, onNotify }: Props) {
+export function ScenarioEditor({ service, admin, maps, id, templates, onBack, onChanged, onNotify }: Props) {
   const oracle = useScenarioOracle(service.client, admin);
   const { locale } = useLocale();
   const vi = locale === "vi";
@@ -112,7 +110,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
   const profileName = (template?.title ?? name).trim();
   const nameValid = !!detail || (profileName.length >= 3 && profileName.length <= 120);
   const routeIssue = content ? scenarioRouteIssue(content, vi) : null;
-  const invalidConditions = !valid || (content && (weatherValidationIssues(content).length > 0 || scenarioTimeHasError(content)));
+  const invalidConditions = !valid || (content && scenarioTimeHasError(content));
   const blocked = Boolean(busy || oracle.loading || drawing || !routeValid || !speedValid || invalidConditions || routeIssue || !nameValid);
   const ready = !blocked && !dirty && !!draft && !!report?.isValid
     && report.id === draft.lastValidationReportId && report.scenarioId === draft.scenarioId
@@ -196,7 +194,6 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
       };
     }
     body = normalizeScenarioOracle(completeScenario(body, item.name, item.category), oracle.latest?.id);
-    body = normalizeScenarioWeather(body, catalog?.weatherPresets);
     let saved = current;
     if (dirty || !draft || !sameScenario(body, current.content)) {
       saved = await service.saveDraft(item.id, body, current.rowVersion);
@@ -299,7 +296,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
         content={content} activeActor={actor} onSelectActor={setActor} readOnly={!editable || busy}
         durationSeconds={teamNumber(teamObject(content.execution).timeout_s, content) || 15}
         onChange={edit} onDrawingChange={setDrawing} onSpeedValidityChange={setSpeedValid} onRouteValidityChange={setRouteValid} />
-      <TeamScenarioConditions content={content} presets={catalog?.weatherPresets} readOnly={!editable || busy}
+      <TeamScenarioConditions content={content} readOnly={!editable || busy}
         onChange={edit} oracleState={oracle} onValidityChange={conditionsChanged} />
       {error && <div role="alert" className="team-message team-error">{error}
         {conflict && <button className="btn btn-light" onClick={back}>{t("Return to list", "Về danh sách")}</button>}
@@ -322,7 +319,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
             : busy ? t("Please wait…", "Vui lòng chờ…")
             : drawing ? t("Finish drawing the route.", "Hãy vẽ xong tuyến đường.")
             : !speedValid ? t("Check the selected speed.", "Kiểm tra tốc độ đã nhập.")
-            : routeIssue || (invalidConditions ? t("Check weather and time.", "Kiểm tra thời tiết và thời gian.")
+            : routeIssue || (invalidConditions ? t("Check the simulation time.", "Kiểm tra thời gian mô phỏng.")
             : !nameValid ? t("Enter a scenario name.", "Nhập tên kịch bản.") : "")}
           </div>
           <button className="btn btn-light" disabled={blocked} onClick={() => void perform("validate", saveAndValidate)}>

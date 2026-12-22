@@ -15,6 +15,16 @@ describe("Scenario editor payload", () => {
     expect(defaultRoute("Town04", 2)).toEqual({ start: { spawn_point_index: 0 }, goal: { spawn_point_index: 1 } });
   });
 
+  it("defaults missing or invalid hidden weather fields without replacing valid settings", () => {
+    const savedWeather = (body: TeamObject) => completeScenario(body, "Demo", "braking").weather;
+    expect(savedWeather({})).toEqual({ preset: "ClearNoon" });
+    expect(savedWeather({ weather: { preset: "Custom", sun_azimuth_angle: -1, wind_intensity: 101,
+      fog_distance: -1, invalid: 1, wetness: 0 } })).toEqual({ preset: "ClearNoon", wetness: 0 });
+    const legacy = { preset: "WetNight", cloudiness: 25, precipitation: 0, precipitation_deposits: 15,
+      wind_intensity: 100, sun_azimuth_angle: 360, sun_altitude_angle: -90, fog_density: 4, fog_distance: 0.75, wetness: 74 };
+    expect(savedWeather({ weather: legacy })).toEqual(legacy);
+  });
+
   it("retains the parameters, event triggers and hidden fields in an imported scenario", () => {
     const sample = {
       metadata: { name: "Rain", tags: ["test"] }, source: { type: "import" },
