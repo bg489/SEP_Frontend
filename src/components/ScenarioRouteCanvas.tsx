@@ -327,15 +327,17 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     setHover(null);
   }
 
-  const routeTime = useMemo(() => Math.max(0, ...actors.map(a => a.path.length > 1 ? trajectoryDuration(a.path, kmh(a)) + a.delay : 0)), [actors]);
+  const drivers = useMemo(() => actors.map(a => a.kind === "pedestrian" || a.stops.length < 2
+    ? a : { ...a, path: planner.playbackPath(a.stops[0], a.path) }), [actors, planner]);
+  const routeTime = useMemo(() => Math.max(0, ...drivers.map(a => a.path.length > 1 ? trajectoryDuration(a.path, kmh(a)) + a.delay : 0)), [drivers]);
   const duration = Math.min(maxScenarioTimeout, durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : routeTime);
   const traffic = useMemo(() => backgroundActors(content, points, planner, nav, duration),
     [content, points, planner, nav, duration]);
   const { motions, ambient, stateAt, stops, speeds } = useMemo(
-    () => scenarioSimulation(content, actors, traffic, points, signals, duration),
-    [content, actors, traffic, points, signals, duration]);
-  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstPreviewRisk(actors, duration, previewRules, motions),
-    [pending, rulesLoading, valid, actors, duration, previewRules, motions]);
+    () => scenarioSimulation(content, drivers, traffic, points, signals, duration),
+    [content, drivers, traffic, points, signals, duration]);
+  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstPreviewRisk(drivers, duration, previewRules, motions),
+    [pending, rulesLoading, valid, drivers, duration, previewRules, motions]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
   const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, routeKey);
   function changeDrawing(next: MapPoint[] | null) {
