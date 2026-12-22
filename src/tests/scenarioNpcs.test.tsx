@@ -64,17 +64,34 @@ describe("Multiple NPCs", () => {
   it("confirms removal and retains the selected NPC when a different one is removed", () => {
     const draft = chooseActor(chooseActor(initial, "npc_1", model), "npc_2", person);
     const editor = picker(draft);
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     fireEvent.click(button(/^NPC 2 Adult/));
     fireEvent.click(button("Remove NPC 1"));
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName("Remove NPC 1?");
+    fireEvent.click(button("Cancel"));
     expect(editor.getContent()).toBe(draft);
     fireEvent.click(button("Remove NPC 1"));
-    expect(confirm).toHaveBeenCalledTimes(2);
+    fireEvent.click(button("Remove"));
     expect(button("Select NPC 2")).toHaveAttribute("aria-pressed", "true");
     expect(nextNpcId(editor.getContent())).toBe("npc_1");
     fireEvent.click(button("Remove NPC 2"));
+    fireEvent.click(button("Remove"));
     expect(button("Select Main Vehicle")).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByRole("group", { name: "Scenario NPCs" })).toBeNull();
+  });
+
+  it("does not change the NPC type on a backdrop click and applies only after confirmation", () => {
+    const draft = chooseActor(initial, "npc_1", model);
+    const editor = picker(draft);
+    editor.changeModel();
+    selectOption("Adult 1 · Variant 1", true);
+    const prompt = screen.getByRole("alertdialog", { name: "Change the type of NPC 1?" });
+    fireEvent.click(prompt);
+    expect(editor.getContent()).toBe(draft);
+    expect(screen.getByRole("dialog")).toBeVisible();
+    selectOption("Adult 1 · Variant 1");
+    fireEvent.click(button("Change type"));
+    expect(editableActors(editor.getContent())[0]).toMatchObject({ id: "npc_1", type: "pedestrian" });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("preserves the other NPC’s route, speed and event when switching type or removing", () => {

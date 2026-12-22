@@ -258,60 +258,44 @@ test('save and validate a draft with its revision, then publish an immutable REA
   await expect(publish).toHaveCount(0);
 });
 
-test('weather preset populates the form and custom weather blocks invalid saves', async ({ workspace: page }) => {
-  await page.getByRole('button', { name: /Draft crossing/ }).click();
-  const panel = page.getByRole('region', { name: 'Weather and Oracle' });
-  const preset = panel.getByRole('combobox', { name: 'Weather preset' });
-  const rain = panel.getByRole('textbox', { name: 'Rain', exact: true });
-  const azimuth = panel.getByRole('textbox', { name: 'Sun azimuth', exact: true });
-  const save = page.getByRole('button', { name: 'Save & Validate', exact: true });
-  await preset.selectOption('HardRainNoon');
-  await expect(rain).toHaveValue('100');
-  await preset.selectOption('ClearNoon');
-  await expect(rain).toHaveValue('0');
-  await expect(panel.getByRole('textbox', { name: 'Cloudiness', exact: true })).toHaveValue('5');
-  await expect(panel.getByRole('textbox', { name: 'Fog start distance', exact: true })).toHaveValue('0.75');
-  await expect(azimuth).toHaveAttribute('placeholder', 'Auto (−1°)');
-  await azimuth.fill('-1');
-  await expect(azimuth).toHaveAttribute('aria-invalid', 'true');
-  await expect(save).toBeDisabled();
-  await azimuth.fill('');
-  await rain.fill('101');
-  await expect(rain).toHaveAttribute('aria-invalid', 'true');
-  await expect(save).toBeDisabled();
-  await rain.fill('25');
-  await expect(preset).toHaveValue('Custom');
-  await expect(panel.getByRole('textbox', { name: 'Fog start distance', exact: true })).toHaveValue('0.75');
-  await expect(save).toBeEnabled();
-  const request = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(`/scenarios/${ids.draft}/draft`));
-  await save.click();
-  expect((await request).postDataJSON().content.weather).toEqual({ preset: 'ClearNoon', precipitation: 25 });
-  await panel.getByRole('button', { name: 'Oracle', exact: true }).click();
+test('a new scenario uses only ClearNoon and shows time and Oracle directly', async ({ workspace: page, backend }) => {
+  // The mock server clones this draft for a new profile. The editor must replace
+  // inherited weather with its own default rather than retaining old overrides.
+  const skeleton = backend.drafts.get(ids.draft)!;
+  skeleton.content = { ...skeleton.content, weather: { preset: 'HardRainNoon', wetness: 80 } };
+  await page.getByRole('button', { name: 'Create Scenario', exact: true }).click();
+  await page.getByLabel('Scenario name', { exact: true }).fill('Clear road');
+  const editor = page.getByRole('region', { name: 'Scenario editor' });
+  const panel = editor.getByRole('region', { name: 'Oracle and time' });
+  await expect(panel.getByRole('textbox', { name: 'Time', exact: true })).toBeVisible();
+  await expect(panel.getByRole('combobox', { name: 'Time unit' })).toBeVisible();
   await expect(panel).toContainText('No Oracle versions are available.');
   await expect(panel).toContainText('estimated TTC threshold of 2 s');
-});
-
-test('manual weather returns to a matching dropdown preset and persists its name', async ({ workspace: page, backend }) => {
-  await page.getByRole('button', { name: /Draft crossing/ }).click();
-  const panel = page.getByRole('region', { name: 'Weather and Oracle' });
-  const preset = panel.getByRole('combobox', { name: 'Weather preset' });
-  const field = (name: string) => panel.getByRole('textbox', { name, exact: true });
-  await expect(preset).toHaveValue('ClearNoon');
-  await field('Cloudiness').fill('100');
-  await field('Rain').fill('100');
-  await field('Puddles').fill('90');
-  await field('Wind').fill('100');
-  await expect(preset).toHaveValue('Custom');
-  await field('Fog density').fill('7,0');
-  await expect(preset).toHaveValue('HardRainNoon');
-  await field('Sun azimuth').fill('0');
-  await expect(preset).toHaveValue('Custom');
-  await field('Sun azimuth').fill('');
-  await expect(preset).toHaveValue('HardRainNoon');
+  await expect(editor.getByRole('button', { name: /^(Weather|Oracle)$/ })).toHaveCount(0);
+  await expect(editor.getByRole('combobox', { name: 'Weather preset' })).toHaveCount(0);
+  await expect(editor.getByLabel(/^(Cloudiness|Rain|Puddles|Wind|Sun azimuth|Sun altitude|Fog density|Fog start distance|Road wetness)$/)).toHaveCount(0);
+  await expect(editor.getByRole('img', { name: /Weather preview/ })).toHaveCount(0);
+  await expect(editor.locator('.team-weather-panel, .team-weather-preview, [data-weather-effect]')).toHaveCount(0);
   await page.getByRole('button', { name: 'Save & Validate', exact: true }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
-  expect(backend.drafts.get(ids.draft)?.content?.weather).toEqual({ preset: 'HardRainNoon' });
-  await expect(preset).toHaveValue('HardRainNoon');
+  const created = [...backend.scenarios.values()].find(item => item.name === 'Clear road')!;
+  expect(backend.drafts.get(created.id)?.content?.weather).toEqual({ preset: 'ClearNoon' });
+});
+
+test('editing time preserves the hidden preset and overrides of an existing draft', async ({ workspace: page, backend }) => {
+  const draft = backend.drafts.get(ids.draft)!;
+  const weather = { preset: 'HardRainNoon', precipitation: 63, wind_intensity: 0, wetness: 55 };
+  draft.content = { ...draft.content, weather };
+  await page.getByRole('button', { name: /Draft crossing/ }).click();
+  const panel = page.getByRole('region', { name: 'Oracle and time' });
+  await panel.getByRole('textbox', { name: 'Time', exact: true }).fill('90');
+  await expect(page.getByRole('combobox', { name: 'Weather preset' })).toHaveCount(0);
+  await expect(page.locator('.team-weather-panel, .team-weather-preview, [data-weather-effect]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save & Validate', exact: true }).click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  const saved = backend.drafts.get(ids.draft)?.content;
+  expect(saved?.weather).toEqual(weather);
+  expect(saved?.execution).toMatchObject({ timeout_s: 90 });
 });
 
 const oracleV7 = {
@@ -335,7 +319,7 @@ test('saves time and the latest Oracle even when an older version is active and 
     { ...oracleV8, isActive: false }, { ...oracleV7, isActive: true },
   ] }));
   await page.getByRole('button', { name: /Draft crossing/ }).click();
-  const panel = page.getByRole('region', { name: 'Weather and Oracle' });
+  const panel = page.getByRole('region', { name: 'Oracle and time' });
   const time = panel.getByRole('textbox', { name: 'Time', exact: true });
   const save = page.getByRole('button', { name: 'Save & Validate', exact: true });
   await time.fill('5');
@@ -344,7 +328,6 @@ test('saves time and the latest Oracle even when an older version is active and 
   await time.fill('15');
   await panel.getByRole('combobox', { name: 'Time unit' }).selectOption('minutes');
   await expect(time).toHaveValue('0.25');
-  await panel.getByRole('button', { name: 'Oracle', exact: true }).click();
   const version = panel.getByText('Oracle · v8', { exact: true });
   await expect(version).toBeVisible();
   await expect(panel.getByRole('combobox', { name: /Oracle/ })).toHaveCount(0);
@@ -369,8 +352,7 @@ test('saves time and the latest Oracle even when an older version is active and 
 test('a single legacy Oracle can be shown without letting the engineer change it', async ({ workspace: page }) => {
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [oracleV7] }));
   await page.getByRole('button', { name: /Draft crossing/ }).click();
-  const panel = page.getByRole('region', { name: 'Weather and Oracle' });
-  await panel.getByRole('button', { name: 'Oracle', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Oracle and time' });
   await expect(panel.getByText('Oracle · v7', { exact: true })).toBeVisible();
   await expect(panel.getByText('5 s', { exact: true })).toBeVisible();
   await expect(panel.getByRole('combobox', { name: /Oracle/ })).toHaveCount(0);
@@ -379,8 +361,7 @@ test('a single legacy Oracle can be shown without letting the engineer change it
 test('multiple unflagged Oracles show the latest rules without manual selection', async ({ workspace: page }) => {
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [oracleV7, oracleV8] }));
   await page.getByRole('button', { name: /Draft crossing/ }).click();
-  const panel = page.getByRole('region', { name: 'Weather and Oracle' });
-  await panel.getByRole('button', { name: 'Oracle', exact: true }).click();
+  const panel = page.getByRole('region', { name: 'Oracle and time' });
   await expect(panel.getByText('Oracle · v8', { exact: true })).toBeVisible();
   await expect(panel.getByRole('list', { name: 'Oracle rules' }).getByRole('listitem')).toHaveCount(6);
   await expect(panel.getByText('9 s', { exact: true })).toBeVisible();

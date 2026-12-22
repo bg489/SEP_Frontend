@@ -23,6 +23,35 @@ async function openDraft(page: Page) {
   return map;
 }
 
+test('draws a detour for a goal behind Ego and saves only sparse via points', async ({ workspace: page, backend }) => {
+  const map = await openDraft(page);
+  await map.getByRole('button', { name: /^Draw route/ }).click();
+  const drawing = map.locator('svg.drawing');
+  const dots = drawing.locator(':scope > circle[stroke="#105339"]');
+  const choose = async (index: number) => {
+    const dot = dots.nth(index);
+    await drawing.click({ position: { x: Number(await dot.getAttribute('cx')), y: Number(await dot.getAttribute('cy')) } });
+  };
+  await choose(1);
+  await choose(0);
+  await expect(map.getByText(/Detour found/)).toBeVisible();
+  const apply = map.getByRole('button', { name: 'Apply route' });
+  await map.getByRole('button', { name: 'Undo' }).click();
+  await expect(apply).toBeDisabled();
+  await choose(0);
+  const line = map.locator('polyline[stroke="currentColor"]');
+  const drawn = await line.getAttribute('points');
+  expect(drawn!.split(' ').length).toBeGreaterThan(100);
+  await apply.click();
+  await expect(line).toHaveAttribute('points', drawn!);
+  await page.getByRole('button', { name: 'Save & Validate' }).click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  expect(backend.drafts.get(ids.draft)?.content.route).toMatchObject({
+    start: { spawn_point_index: 1 }, goal: { spawn_point_index: 0 },
+    waypoints: [{ x: expect.any(Number), y: expect.any(Number), z: expect.any(Number) }],
+  });
+});
+
 test('draws independent paths, edits each speed, and saves both vehicles', async ({ workspace: page, backend }) => {
   const map = await openDraft(page);
   async function select(which: string, model: string) {
@@ -145,6 +174,32 @@ test('wheel zoom stays anchored and middle-drag never adds a stop while drawing'
   expect(await page.evaluate(() => window.scrollY)).toBe(scroll);
 });
 
+test('map change confirms in the workspace and restores the gallery on Escape', async ({ workspace: page, backend }) => {
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } } };
+  await openDraft(page);
+  const picker = page.locator('.sc-map .sc-pick-value');
+  await picker.click();
+  const option = page.getByRole('button', { name: 'Town 2', exact: true });
+  await option.click();
+  const popup = page.getByRole('alertdialog', { name: 'Switch to Town 2?' });
+  const cancel = popup.getByRole('button', { name: 'Cancel' });
+  const change = popup.getByRole('button', { name: 'Change map' });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(change).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+  await expect(option).toBeFocused();
+  await expect(picker).toContainText('Town 1');
+  await option.click();
+  await change.click();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(picker).toContainText('Town 2');
+  await expect(picker).toBeFocused();
+  await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
+});
+
 test('adding and removing another NPC keeps the first route and speed intact', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = {
@@ -173,8 +228,8 @@ test('adding and removing another NPC keeps the first route and speed intact', a
   expect(backend.drafts.get(ids.draft)?.content.actors).toHaveLength(2);
   await page.locator('.sc-npc-select').first().click();
   await expect(map.getByRole('button', { name: /Draw route.*NPC 1/ })).toBeVisible();
-  page.once('dialog', confirmation => confirmation.accept());
   await page.getByRole('button', { name: 'Remove NPC 2' }).click();
+  await page.getByRole('alertdialog', { name: 'Remove NPC 2?' }).getByRole('button', { name: 'Remove' }).click();
   await expect(page.locator('.sc-npc-chip')).toHaveCount(1);
   await expect(map.getByRole('button', { name: /^Speed · NPC 1 · 24/ })).toBeVisible();
   await page.getByRole('button', { name: 'Save & Validate' }).click();

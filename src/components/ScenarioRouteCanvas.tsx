@@ -165,8 +165,13 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const [sketch, setSketch] = useState<{ id: string; points: MapPoint[] } | null>(null);
   const drawing = sketch && sketch.id === actor.id && !readOnly ? sketch.points : null;
   const [hover, setHover] = useState<MapPoint | null>(null);
-  const draftPath = useMemo(() => !drawing || walking ? drawing : planner.trace(drawing),
-    [walking, drawing, planner]);
+  const draft = useMemo(() => {
+    if (!drawing) return null;
+    return walking ? { path: drawing, stops: drawing } : planner.plan(drawing);
+  }, [walking, drawing, planner]);
+  const draftPath = draft?.path;
+  const tooManyStops = !!draft && draft.stops.length > maxTrajectoryPoints;
+  const hasDetour = !!draft && !!drawing && draft.stops.length > drawing.length;
   const last = drawing?.at(-1);
   const nextLeg = useMemo(() => {
     if (!hover || !last || mapDistance(hover, last) < 0.1) return null;
@@ -174,8 +179,10 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     return walkways?.canWalk(last, hover) && (!drawing || drawing.length < 2 || walkways.canWalk(drawing[0], hover))
       ? [last, hover] : null;
   }, [walking, last, hover, planner, drawing, walkways]);
-  const noRoad = t("No drivable route in this direction. Undo and choose another road point.",
-    "Không có tuyến xe đi được theo hướng này. Hãy hoàn tác và chọn điểm khác.");
+  const noRoad = t("No connected route found. Undo and choose another road point.",
+    "Không tìm thấy tuyến đường nối hai điểm. Hãy hoàn tác và chọn điểm khác.");
+  const tooLong = t("The detour needs more than 52 stops. Undo and use fewer points.",
+    "Đường vòng cần hơn 52 điểm. Hãy hoàn tác và chọn ít điểm hơn.");
   const [hint, setHint] = useState("");
   const [speedId, setSpeedId] = useState("");
   const [lightId, setLightId] = useState<string | null>(null);
@@ -320,15 +327,17 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     setHover(null);
   }
 
-  const routeTime = useMemo(() => Math.max(0, ...actors.map(a => a.path.length > 1 ? trajectoryDuration(a.path, kmh(a)) + a.delay : 0)), [actors]);
+  const drivers = useMemo(() => actors.map(a => a.kind === "pedestrian" || a.stops.length < 2
+    ? a : { ...a, path: planner.playbackPath(a.stops[0], a.path) }), [actors, planner]);
+  const routeTime = useMemo(() => Math.max(0, ...drivers.map(a => a.path.length > 1 ? trajectoryDuration(a.path, kmh(a)) + a.delay : 0)), [drivers]);
   const duration = Math.min(maxScenarioTimeout, durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : routeTime);
   const traffic = useMemo(() => backgroundActors(content, points, planner, nav, duration),
     [content, points, planner, nav, duration]);
   const { motions, ambient, stateAt, stops, speeds } = useMemo(
-    () => scenarioSimulation(content, actors, traffic, points, signals, duration),
-    [content, actors, traffic, points, signals, duration]);
-  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstPreviewRisk(actors, duration, previewRules, motions),
-    [pending, rulesLoading, valid, actors, duration, previewRules, motions]);
+    () => scenarioSimulation(content, drivers, traffic, points, signals, duration),
+    [content, drivers, traffic, points, signals, duration]);
+  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstPreviewRisk(drivers, duration, previewRules, motions),
+    [pending, rulesLoading, valid, drivers, duration, previewRules, motions]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
   const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, routeKey);
   function changeDrawing(next: MapPoint[] | null) {
@@ -340,11 +349,13 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     setSketch(next ? { id: actor.id, points: next } : null);
   }
   function finish() {
-    if (!drawing || !draftPath || readOnly) return;
+    if (!drawing || !draft || tooManyStops || readOnly) return;
     if (walking && !walkways?.validPath(drawing)) return setHint(blockedWalk);
     const issue = routeProblem(content, actor, drawing, points, vi);
     if (issue) return setHint(issue);
-    onChange(applyCanvasRoute(content, actor, drawing));
+    // Persist sparse detour points, never the full 2 m sampling. Undo still
+    // removes just the last user click while the drawing is in progress.
+    onChange(applyCanvasRoute(content, actor, draft.stops));
     changeDrawing(null);
     seek(0);
   }
@@ -399,7 +410,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
         {drawing ? <>
           <button type="button" disabled={!drawing.length} onClick={() => changeDrawing(drawing.slice(0, -1))}>{t("Undo", "Hoàn tác")}</button>
           <button type="button" onClick={() => changeDrawing(null)}>{t("Cancel", "Hủy")}</button>
-          <button type="button" className="rc-primary" disabled={drawing.length < 2 || !draftPath} onClick={finish}><Icon name="check" size={14}/>{t("Apply route", "Áp dụng tuyến")}</button>
+          <button type="button" className="rc-primary" disabled={drawing.length < 2 || !draftPath || tooManyStops} onClick={finish}><Icon name="check" size={14}/>{t("Apply route", "Áp dụng tuyến")}</button>
         </> : <button type="button" className="rc-primary" disabled={actor.kind === "bicycle" || (walking && !walkways)}
           onClick={() => { changeDrawing([]); seek(0); }}>
           <Icon name="pencil" size={15}/>{t("Draw route", "Vẽ tuyến")}<i style={{ background: actor.color }}/>{actor.label}
@@ -489,10 +500,11 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       {unavailable.label} · {unavailable.kind === "pedestrian" ? blockedWalk :
         t("Route unavailable. Please redraw on connected roads.", "Tuyến bị đứt. Hãy vẽ lại trên các đường nối nhau.")}
     </div>}
-    {drawing && <div className="rc-guide" role={hint || !draftPath ? "alert" : "status"}>
-      {hint || (!draftPath ? noRoad : walking ? drawing.length < 2 ? chooseWalkway
+    {drawing && <div className="rc-guide" role={hint || !draftPath || tooManyStops ? "alert" : "status"}>
+      {hint || (!draftPath ? noRoad : tooManyStops ? tooLong : walking ? drawing.length < 2 ? chooseWalkway
         : t("Crossing clear. Apply the route or add a point.", "Lối đi thông thoáng. Áp dụng tuyến hoặc thêm điểm.")
         : drawing.length < 2 ? t("Choose at least two road points.", "Chọn ít nhất hai điểm trên đường.")
+        : hasDetour && actor.kind === "ego" ? t("Detour found. Apply to include the turn in the route.", "Đã tìm được đường vòng. Bấm Áp dụng tuyến để lưu các điểm rẽ.")
         : actor.kind === "ego" ? t("Add points or apply the route.", "Thêm điểm hoặc áp dụng tuyến.")
         : t("The simulator routes to the last point.", "Mô phỏng sẽ tự tìm đường đến điểm cuối."))}
     </div>}

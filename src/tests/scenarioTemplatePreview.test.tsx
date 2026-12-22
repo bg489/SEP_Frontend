@@ -95,6 +95,34 @@ describe("scenario template preview", () => {
     })).toEqual({ explicit: 2, vehicles: 3, pedestrians: 2, total: 7 });
   });
 
+  it("protects manual edits when selecting a sample or leaving the scenario editor", async () => {
+    const request = vi.fn(async (path: string, _init?: RequestInit) => path.endsWith("/maps/Town04")
+      ? { mapName: "Town04", spawnPoints: points("Town04") } : []);
+    const service = new TeamScenarioService({ request: request as TeamApiClient["request"], download: vi.fn() });
+    const maps = [{ mapName: "Town04", carlaVersion: "0.9.16", spawnPointCount: 372, previewImagePath: null }];
+    const onBack = vi.fn();
+    render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+      <ScenarioEditor service={service} maps={maps} templates={[lead]} onBack={onBack} />
+    </LocaleContext.Provider>);
+    const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+    await screen.findByRole("button", { name: /Draw route/ });
+    click(/^Main Vehicle · /);
+    click("Audi TT");
+    fireEvent.change(screen.getByLabelText("Scenario template"), { target: { value: lead.key } });
+    click("Create from sample");
+    expect(screen.getByRole("alertdialog")).toHaveAccessibleName("Use this sample?");
+    click("Cancel");
+    expect(request.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+    fireEvent.change(screen.getByLabelText("Scenario template"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "Main Vehicle · Audi TT" })).toBeVisible();
+    click("Back to scenarios");
+    click("Cancel");
+    expect(onBack).not.toHaveBeenCalled();
+    click("Back to scenarios");
+    click("Discard changes");
+    expect(onBack).toHaveBeenCalledWith(false, null);
+  });
+
   it("keeps the preview on draft read failure, retries without another POST and trusts the server counts", async () => {
     const server = { ...scenarioTemplatePreview(lead), traffic: { npc_vehicles: { count: 4 } } };
     let reads = 0;
@@ -110,7 +138,7 @@ describe("scenario template preview", () => {
     const service = new TeamScenarioService({ request: request as TeamApiClient["request"], download: vi.fn() });
     const maps = [{ mapName: "Town04", carlaVersion: "0.9.16", spawnPointCount: 372, previewImagePath: null }];
     render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
-      <ScenarioEditor service={service} catalog={null} maps={maps} templates={[lead]} onBack={vi.fn()} />
+      <ScenarioEditor service={service} maps={maps} templates={[lead]} onBack={vi.fn()} />
     </LocaleContext.Provider>);
     fireEvent.change(screen.getByLabelText("Scenario template"), { target: { value: lead.key } });
     expect(await screen.findByRole("button", { name: /Speed · lead_car/ })).toBeDisabled();

@@ -18,7 +18,9 @@ TOWNS = ("Town01", "Town02", "Town03", "Town04", "Town05", "Town10HD")
 
 
 def xyz(point):
-    return [round(n, 3) for n in (point.x, point.y, point.z)]
+    # Nine significant digits round-trip CARLA's float32 coordinates. Rounding
+    # to millimetres can change the closest sample and the 4 m arrival test.
+    return [float(format(n, ".9g")) if n else 0 for n in (point.x, point.y, point.z)]
 
 
 def export(name, opendrive, metadata, planner_class, road_option):
@@ -32,14 +34,21 @@ def export(name, opendrive, metadata, planner_class, road_option):
     vertices = [list(map(float, graph.nodes[i]["vertex"])) for i in range(len(graph))]
     keys = {key: i for i, key in enumerate(graph.edges)}
     edges = []
+    pivots = []
     for u, v, data in graph.edges(data=True):
         change = -1
         geometry = []
         if data["type"] == road_option.LANEFOLLOW:
             lane = [data["entry_waypoint"], *data["path"], data["exit_waypoint"]]
             geometry = [xyz(wp.transform.location) for wp in lane]
+            # Snap an automatic via point with the same Map.get_waypoint call
+            # used by the worker. Crossing roads may share a visual centreline.
+            mid = lane[len(lane) // 2].transform.location
+            snapped = world.get_waypoint(mid).transform.location
+            pivots.append([keys[(u, v)], keys[planner._localize(mid)], *xyz(snapped)])
         else:
-            target = planner._localize(data["exit_waypoint"].transform.location)
+            wp = data["exit_waypoint"]
+            target = planner._road_id_to_edge[wp.road_id][wp.section_id][wp.lane_id]
             change = keys[target]
         edges.append([u, v, data["length"], change, geometry])
 
@@ -50,8 +59,9 @@ def export(name, opendrive, metadata, planner_class, road_option):
             location = carla.Location(x=p["x"], y=p["y"], z=p["z"])
             lane = keys[planner._localize(location)]
             snapped = xyz(world.get_waypoint(location).transform.location)
-            anchors[tuple(xyz(location))] = [*xyz(location), lane, *snapped]
-    result = dict(town=name, vertices=vertices, edges=edges, spawns=list(anchors.values()))
+            raw = (p["x"], p["y"], p["z"])
+            anchors[raw] = [*raw, lane, *snapped]
+    result = dict(town=name, vertices=vertices, edges=edges, spawns=list(anchors.values()), pivots=pivots)
     path = ROOT / "src" / "data" / "roads" / f"{name}.json"
     path.parent.mkdir(exist_ok=True)
     path.write_text(json.dumps(result, separators=(",", ":")) + "\n", encoding="utf8")

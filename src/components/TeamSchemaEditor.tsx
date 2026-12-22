@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useLocale } from "../localeContext";
+import { useActionDialog } from "../hooks/useActionDialog";
 import { mapChoiceIds, mapLabel } from "../data/mapNames";
 import { carlaVehicles } from "../data/carlaVehicles";
 import { teamObject, teamString, type TeamJson, type TeamMap, type TeamObject, type TeamValidation } from "../services/teamContracts";
@@ -28,6 +29,7 @@ const pointer = (path: SchemaPath) => "/" + path.map(part => String(part).replac
 export function TeamSchemaEditor({ schema, content, maps, disabled, report, onChange, focusTarget }: { schema: TeamObject; content: TeamObject; maps: TeamMap[]; disabled: boolean; report: TeamValidation | null; onChange: (content: TeamObject) => void; focusTarget?: { path: string; nonce: number } }) {
   const { locale } = useLocale();
   const vi = locale === "vi";
+  const { showDialog, dialog } = useActionDialog();
   const [section, setSection] = useState("route");
   const root = schema as unknown as TeamSchema;
   useEffect(() => {
@@ -44,9 +46,22 @@ export function TeamSchemaEditor({ schema, content, maps, disabled, report, onCh
     }, 20);
     return () => window.clearTimeout(timer);
   }, [focusTarget, root.properties]);
-  const ctx: Context = { content, defs: root.$defs ?? {}, maps, disabled, report, vi, change: (path, value) => onChange(path.at(-1) === "type" && value !== undefined ? schemaChangeType(content, path, value, root.$defs ?? {}) : schemaUpdate(content, path, value)) };
+  const ctx: Context = { content, defs: root.$defs ?? {}, maps, disabled, report, vi, change: (path, value) => {
+    const apply = () => onChange(path.at(-1) === "type" && value !== undefined
+      ? schemaChangeType(content, path, value, root.$defs ?? {}) : schemaUpdate(content, path, value));
+    if (path[0] !== "map" || path.at(-1) !== "name" || value === schemaRead(content, path)) return apply();
+    showDialog({
+      icon: "map",
+      title: vi ? "Đổi bản đồ?" : "Change map?",
+      message: vi ? "Các chỉ số điểm xuất phát và tọa độ sẽ được giữ nguyên. Hãy kiểm tra lại từng vị trí trên bản đồ mới."
+        : "Spawn indices and coordinates will stay the same. Check each position on the new map.",
+      action: vi ? "Đổi bản đồ" : "Change map",
+      onConfirm: apply,
+    });
+  } };
   const groups = ["metadata", "map", "route", "ego_vehicle", "weather", "traffic", "actors", "events", "parameters", "execution", "source", "extensions"].filter(key => root.properties?.[key]);
   return <div className="team-guided-editor">
+    {dialog}
     <p className="team-help">{vi ? "Các ô cấu hình đọc trực tiếp từ schema backend: hỗ trợ chuỗi event, TTC, xe cắt ngang, đồng bộ thời điểm và tham chiếu tham số. Thay đổi tại đây và JSON dùng chung một bản nháp; hãy lưu rồi kiểm tra trước khi xuất bản." : "These controls read the backend schema directly, including event chains, TTC, crossing vehicles, synchronized arrival and parameter references. The form and JSON edit the same draft; save and validate before publishing."}</p>
     <nav className="team-schema-nav" aria-label={vi ? "Nhóm cấu hình" : "Definition sections"}>{groups.map(key => <button type="button" key={key} className={section === key ? "active" : ""} onClick={() => setSection(key)}>{labels[key]?.[vi ? 1 : 0] ?? key}</button>)}</nav>
     <fieldset disabled={disabled} className="team-schema-section"><legend>{labels[section]?.[vi ? 1 : 0] ?? section}</legend><SchemaField key={section} ctx={ctx} schema={root.properties?.[section] ?? {}} path={[section]} required={root.required?.includes(section)} /></fieldset>
@@ -103,13 +118,7 @@ function SchemaField({ ctx, schema: raw, path, required, plain = false }: { ctx:
   const enumValues = schema.enum;
   if (path[0] === "map" && key === "name") {
     const ids = enumValues?.map(String) ?? ctx.maps.map(map => map.mapName);
-    return wrap(<label>{label}<select value={teamString(value)} onChange={event => {
-      if (event.target.value !== value && !window.confirm(t(
-        "Spawn indices and coordinates belong to the selected map. Keep the numbers and review every position after changing maps?",
-        "Spawn index và tọa độ thuộc từng bản đồ. Giữ nguyên số và kiểm tra lại mọi vị trí sau khi đổi bản đồ?"
-      ))) return;
-      ctx.change(path, event.target.value);
-    }}>
+    return wrap(<label>{label}<select value={teamString(value)} onChange={event => ctx.change(path, event.target.value)}>
       <option value="">{t("Choose map", "Chọn bản đồ")}</option>
       {mapChoiceIds(ids, teamString(value)).map(id => <option key={id} value={id}>{mapLabel(id)}</option>)}
     </select></label>);

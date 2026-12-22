@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { mapChoiceIds, mapLabel } from "../data/mapNames";
 import { mapImage, scenarioVehicles, scenarioPedestrians, scenarioMaps,
   type ScenarioImageOption } from "../data/scenarioImages";
+import { useActionDialog } from "../hooks/useActionDialog";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { useLocale } from "../localeContext";
 import { teamObject, teamString, type TeamMap, type TeamObject } from "../services/teamContracts";
@@ -29,6 +30,7 @@ export function ScenarioPickers({ content, maps, activeActor, onSelectActor, onC
   const [picker, setPicker] = useState<Picker | null>(null);
   const [people, setPeople] = useState(false);
   const [query, setQuery] = useState("");
+  const { showDialog, dialog: actionDialog } = useActionDialog();
   const dialog = useModalDialog(!!picker, "input");
   const activeChip = useRef<HTMLDivElement>(null);
   const disabled = readOnly || locked;
@@ -72,48 +74,78 @@ export function ScenarioPickers({ content, maps, activeActor, onSelectActor, onC
   }
 
   function removeNpc(id: string) {
+    if (disabled) return;
     const label = actorAppearance(content, id).label;
-    if (disabled || !window.confirm(t(`Remove ${label}, its route and related actions?`,
-      `Xóa ${label}, tuyến đường và các hành động liên quan?`))) return;
-    onChange(chooseActor(content, id, ""));
-    if (activeActor === id) onSelectActor(teamString(npcs.find(item => item.id !== id)?.id, "ego"));
-    setPicker(null);
+    showDialog({
+      title: t(`Remove ${label}?`, `Xóa ${label}?`),
+      message: t("This will also remove the route and related actions for this NPC.",
+        "Tuyến đường và các hành động liên quan đến NPC này cũng sẽ bị xóa."),
+      action: t("Remove", "Xóa"),
+      onConfirm: () => {
+        onChange(chooseActor(content, id, ""));
+        if (activeActor === id) onSelectActor(teamString(npcs.find(item => item.id !== id)?.id, "ego"));
+        setPicker(null);
+      },
+    });
   }
+
   function apply(id: string) {
     if (!picker || disabled) return;
     if (picker === "map") {
-      if (tokens.map !== id) {
-        if (castMembers(content).some(actor => !["vehicle", "pedestrian"].includes(teamString(actor.type)))) {
-          window.alert(t("This map contains a bicycle or obstacle with a fixed position. Create a new scenario to use another map.",
-            "Bản đồ có xe đạp hoặc chướng ngại vật với vị trí cố định. Hãy tạo kịch bản mới để dùng bản đồ khác."));
-          return;
-        }
-        const initial = defaultRoute(tokens.map, maps.find(m => m.mapName === tokens.map)?.spawnPointCount);
-        const route = teamObject(content.route);
-        if ((npcs.some(actor => actor.spawn) || Array.isArray(route.waypoints) || teamObject(route.start).spawn_point_index !== initial.start.spawn_point_index || teamObject(route.goal).spawn_point_index !== initial.goal.spawn_point_index)
-          && !window.confirm(t("Changing maps clears the routes and related actions. Continue?", "Đổi bản đồ sẽ đặt lại tuyến đường và xóa các hành động liên quan. Tiếp tục?"))) return;
-        const next = changeTown(content, id, maps.find(m => m.mapName === id)?.spawnPointCount);
-        const issue = npcCapacityIssue(next, locale === "vi", false);
-        if (issue) return window.alert(issue);
+      if (tokens.map === id) return setPicker(null);
+      const title = t("Cannot change map", "Không thể đổi bản đồ");
+      if (castMembers(content).some(actor => !["vehicle", "pedestrian"].includes(teamString(actor.type)))) {
+        return showDialog({
+          title,
+          message: t("This map contains a bicycle or obstacle with a fixed position. Create a new scenario to use another map.",
+            "Bản đồ có xe đạp hoặc chướng ngại vật với vị trí cố định. Hãy tạo kịch bản mới để dùng bản đồ khác."),
+        });
+      }
+      const next = changeTown(content, id, maps.find(m => m.mapName === id)?.spawnPointCount);
+      const issue = npcCapacityIssue(next, locale === "vi", false);
+      if (issue) return showDialog({ title, message: issue });
+      const changeMap = () => {
         onChange(next);
         onSelectActor("ego");
+        setPicker(null);
+      };
+      const initial = defaultRoute(tokens.map, maps.find(m => m.mapName === tokens.map)?.spawnPointCount);
+      const route = teamObject(content.route);
+      if (npcs.some(actor => actor.spawn) || Array.isArray(route.waypoints)
+        || teamObject(route.start).spawn_point_index !== initial.start.spawn_point_index
+        || teamObject(route.goal).spawn_point_index !== initial.goal.spawn_point_index) {
+        return showDialog({
+          icon: "map",
+          title: t(`Switch to ${mapLabel(id)}?`, `Đổi sang ${mapLabel(id)}?`),
+          message: t("Changing maps will clear all routes and related actions.",
+            "Khi đổi bản đồ, tất cả tuyến đường và các hành động liên quan sẽ bị xóa."),
+          action: t("Change map", "Đổi bản đồ"),
+          onConfirm: changeMap,
+        });
       }
-    } else {
-      const actorId = picker === "ego" ? "ego" : picker === "add" ? nextNpcId(content) : npcId;
-      if (picker === "add" && addIssue) return;
-      const changesType = npc && (npc.type === "pedestrian") !== id.startsWith("walker.");
-      if (picker === "npc" && changesType && !window.confirm(t(
-        `Changing type clears the route and actions for ${current.label}. Continue?`,
-        `Đổi loại sẽ xóa tuyến và hành động của ${current.label}. Tiếp tục?`))) return;
-      if (id !== tokens[picker]) {
-        const next = chooseActor(content, actorId, id);
-        const issue = picker === "npc" && changesType && npcCapacityIssue(next, locale === "vi", false);
-        if (issue) return window.alert(issue);
-        onChange(next);
-      }
-      onSelectActor(actorId);
+      return changeMap();
     }
-    setPicker(null);
+
+    if (picker === "add" && addIssue) return;
+    const actorId = picker === "ego" ? "ego" : picker === "add" ? nextNpcId(content) : npcId;
+    const next = id === tokens[picker] ? content : chooseActor(content, actorId, id);
+    const select = () => {
+      if (next !== content) onChange(next);
+      onSelectActor(actorId);
+      setPicker(null);
+    };
+    if (picker === "npc" && npc && (npc.type === "pedestrian") !== id.startsWith("walker.")) {
+      const issue = npcCapacityIssue(next, locale === "vi", false);
+      if (issue) return showDialog({ title: t("Cannot change NPC type", "Không thể đổi loại NPC"), message: issue });
+      return showDialog({
+        title: t(`Change the type of ${current.label}?`, `Đổi loại ${current.label}?`),
+        message: t("This will clear the route and actions for this NPC.",
+          "Tuyến đường và các hành động của NPC này sẽ bị xóa."),
+        action: t("Change type", "Đổi loại"),
+        onConfirm: select,
+      });
+    }
+    select();
   }
 
   return <>
@@ -185,5 +217,6 @@ export function ScenarioPickers({ content, maps, activeActor, onSelectActor, onC
         {t(`Remove ${current.label}`, `Xóa ${current.label}`)}
       </button>}
     </dialog>}
+    {actionDialog}
   </>;
 }

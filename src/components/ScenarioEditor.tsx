@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocale } from "../localeContext";
 import { mapLabel } from "../data/mapNames";
+import { useActionDialog } from "../hooks/useActionDialog";
 import { useAsyncAction } from "../hooks/useAsyncAction";
 import type { TeamScenarioService } from "../services/teamScenarios";
-import { teamNumber, teamObject, teamString, type TeamCatalog, type TeamDraft, type TeamMap, type TeamObject,
+import { teamNumber, teamObject, teamString, type TeamDraft, type TeamMap, type TeamObject,
   type TeamScenarioDetail, type TeamScenarioTemplate, type TeamValidation } from "../services/teamContracts";
 import { TeamApiError } from "../services/teamClient";
 import { completeScenario, initialTown, matchesValidation, newScenarioContent, sameScenario } from "../services/scenarioComposer";
@@ -12,7 +13,6 @@ import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { scenarioRouteIssue } from "../services/scenarioRoutes";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
 import { scenarioTemplatePreview } from "../services/scenarioTemplatePreview";
-import { normalizeScenarioWeather, weatherValidationIssues } from "../services/teamScenarioWeather";
 import { scenarioTimeHasError } from "../services/teamScenarioTime";
 import { ScenarioRouteCanvas } from "./ScenarioRouteCanvas";
 import { ScenarioPickers } from "./ScenarioPickers";
@@ -22,7 +22,6 @@ import { Icon } from "./Icon";
 interface Props {
   service: TeamScenarioService;
   admin?: boolean;
-  catalog: TeamCatalog | null;
   maps: TeamMap[];
   id?: string;
   templates: TeamScenarioTemplate[] | null;
@@ -52,12 +51,13 @@ function NpcSummary({ content, preview = false }: { content: TeamObject; preview
   </div>;
 }
 
-export function ScenarioEditor({ service, admin, maps, catalog, id, templates, onBack, onChanged, onNotify }: Props) {
+export function ScenarioEditor({ service, admin, maps, id, templates, onBack, onChanged, onNotify }: Props) {
   const oracle = useScenarioOracle(service.client, admin);
   const { locale } = useLocale();
   const vi = locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
   const actions = useAsyncAction();
+  const { showDialog, dialog } = useActionDialog();
   const [detail, setDetail] = useState<TeamScenarioDetail | null>(null);
   const [draft, setDraft] = useState<TeamDraft | null>(null);
   const [template, setTemplate] = useState<TeamScenarioTemplate>();
@@ -110,7 +110,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
   const profileName = (template?.title ?? name).trim();
   const nameValid = !!detail || (profileName.length >= 3 && profileName.length <= 120);
   const routeIssue = content ? scenarioRouteIssue(content, vi) : null;
-  const invalidConditions = !valid || (content && (weatherValidationIssues(content).length > 0 || scenarioTimeHasError(content)));
+  const invalidConditions = !valid || (content && scenarioTimeHasError(content));
   const blocked = Boolean(busy || oracle.loading || drawing || !routeValid || !speedValid || invalidConditions || routeIssue || !nameValid);
   const ready = !blocked && !dirty && !!draft && !!report?.isValid
     && report.id === draft.lastValidationReportId && report.scenarioId === draft.scenarioId
@@ -147,10 +147,18 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
     setError("");
     setConflict(false);
   }
+  function requestSample() {
+    const create = () => void perform("sample", openSample);
+    if (detail || !dirty) return create();
+    showDialog({
+      title: t("Use this sample?", "Dùng kịch bản mẫu này?"),
+      message: t("The sample will replace your manual settings.", "Cấu hình mẫu sẽ thay thế các thiết lập bạn đã chỉnh."),
+      action: t("Use sample", "Dùng mẫu"),
+      onConfirm: create,
+    });
+  }
   async function openSample() {
     if (!template || !nameValid) return;
-    if (!detail && dirty && !window.confirm(t("Replace your manual settings with this sample?",
-      "Thay cấu hình đã chỉnh bằng kịch bản mẫu này?"))) return;
     const item = await profile();
     const current = await service.draft(item.id);
     if (!current.content) throw new Error(t("Unable to load this sample.", "Không tải được kịch bản mẫu."));
@@ -186,7 +194,6 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
       };
     }
     body = normalizeScenarioOracle(completeScenario(body, item.name, item.category), oracle.latest?.id);
-    body = normalizeScenarioWeather(body, catalog?.weatherPresets);
     let saved = current;
     if (dirty || !draft || !sameScenario(body, current.content)) {
       saved = await service.saveDraft(item.id, body, current.rowVersion);
@@ -217,9 +224,17 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
     onBack(true, detail);
   }
   function back() {
-    if ((dirty || drawing || invalidConditions || (!detail && (name.trim() || description.trim())))
-      && !window.confirm(t("Discard unsaved changes?", "Bỏ thay đổi chưa lưu?"))) return;
-    onBack(false, detail);
+    const leave = () => onBack(false, detail);
+    if (dirty || drawing || invalidConditions || (!detail && (name.trim() || description.trim()))) {
+      return showDialog({
+        title: t("Discard unsaved changes?", "Bỏ thay đổi chưa lưu?"),
+        message: t("You’ll lose your latest edits if you return to the scenario list.",
+          "Bạn sẽ mất các chỉnh sửa chưa lưu khi quay lại danh sách kịch bản."),
+        action: t("Discard changes", "Bỏ thay đổi"),
+        onConfirm: leave,
+      });
+    }
+    leave();
   }
   const profileInputs = <div className={template ? "sc-profile sc-sample" : "sc-profile"}>
     {!!templates?.length && <label>{t("Scenario template", "Kịch bản mẫu")}
@@ -229,7 +244,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
         {templates.map(item => <option key={item.key} value={item.key}>{item.title}</option>)}
       </select>
     </label>}
-    {template ? <button type="button" className="btn btn-primary" disabled={busy || !nameValid} onClick={() => void perform("sample", openSample)}>
+    {template ? <button type="button" className="btn btn-primary" disabled={busy || !nameValid} onClick={requestSample}>
       {detail ? t("Retry", "Thử lại") : t("Create from sample", "Tạo từ mẫu")}
     </button> : <>
       <label>{t("Scenario name", "Tên kịch bản")}
@@ -245,6 +260,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
   </div>;
 
   return <>
+    {dialog}
     <header className="sc-top">
       <div className="sc-title">
         <button type="button" className="sc-back" aria-label={t("Back to scenarios", "Về danh sách kịch bản")}
@@ -280,7 +296,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
         content={content} activeActor={actor} onSelectActor={setActor} readOnly={!editable || busy}
         durationSeconds={teamNumber(teamObject(content.execution).timeout_s, content) || 15}
         onChange={edit} onDrawingChange={setDrawing} onSpeedValidityChange={setSpeedValid} onRouteValidityChange={setRouteValid} />
-      <TeamScenarioConditions content={content} presets={catalog?.weatherPresets} readOnly={!editable || busy}
+      <TeamScenarioConditions content={content} readOnly={!editable || busy}
         onChange={edit} oracleState={oracle} onValidityChange={conditionsChanged} />
       {error && <div role="alert" className="team-message team-error">{error}
         {conflict && <button className="btn btn-light" onClick={back}>{t("Return to list", "Về danh sách")}</button>}
@@ -303,7 +319,7 @@ export function ScenarioEditor({ service, admin, maps, catalog, id, templates, o
             : busy ? t("Please wait…", "Vui lòng chờ…")
             : drawing ? t("Finish drawing the route.", "Hãy vẽ xong tuyến đường.")
             : !speedValid ? t("Check the selected speed.", "Kiểm tra tốc độ đã nhập.")
-            : routeIssue || (invalidConditions ? t("Check weather and time.", "Kiểm tra thời tiết và thời gian.")
+            : routeIssue || (invalidConditions ? t("Check the simulation time.", "Kiểm tra thời gian mô phỏng.")
             : !nameValid ? t("Enter a scenario name.", "Nhập tên kịch bản.") : "")}
           </div>
           <button className="btn btn-light" disabled={blocked} onClick={() => void perform("validate", saveAndValidate)}>
