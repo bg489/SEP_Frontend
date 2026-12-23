@@ -16,6 +16,7 @@ import { LanguageProvider, LanguageSwitcher } from "./i18n";
 import { useLocale } from "./localeContext";
 import { demoMapIds, mapChoiceIds, mapLabel } from "./data/mapNames";
 import { ScenarioDashboard } from "./components/ScenarioDashboard";
+import { CampaignManagement } from "./components/CampaignManagement";
 import { TeamScenarioWorkspace } from "./components/TeamScenarioWorkspace";
 import { TeamOperationsWorkspace } from "./components/TeamOperationsWorkspace";
 import { TeamOverview } from "./components/TeamOverview";
@@ -371,7 +372,7 @@ function AppContent() {
   };
 
   useEffect(() => {
-    if (usesTeamBackend) return;
+    if (usesTeamBackend || isTestEngineer) return;
     if (auth.status !== "authenticated") { setReady(false); return; }
     let mounted = true;
     Promise.allSettled([
@@ -401,10 +402,10 @@ function AppContent() {
     return () => {
       mounted = false;
     };
-  }, [auth.status, user?.email, user?.role]);
+  }, [auth.status, user?.email, user?.role, isTestEngineer]);
 
   useEffect(() => {
-    if (usesTeamBackend || !runs.length) return;
+    if (usesTeamBackend || isTestEngineer || !runs.length) return;
     const terminalStates = new Set(["Passed", "Failed", "Cancelled", "Timed Out"]);
     const updates: Campaign[] = [];
     const nextCampaigns = campaigns.map((campaign) => {
@@ -445,7 +446,7 @@ function AppContent() {
       activeCampaigns: nextCampaigns.filter((campaign) => campaign.status === "Running" || campaign.status === "Queued").length,
       passRate: Math.round(nextCampaigns.reduce((sum, campaign) => sum + campaign.passRate, 0) / Math.max(1, nextCampaigns.length) * 10) / 10,
     }));
-  }, [runs]);
+  }, [runs, isTestEngineer]);
 
   useEffect(() => {
     if (!usesTeamBackend) return;
@@ -979,14 +980,6 @@ function AppContent() {
       notify("Could not confirm the root cause. Check the API connection.");
     }
   };
-  const openCampaignDialog = () => {
-    setCampaignScenarioQuery("");
-    setCampaignScenarioMap("All maps");
-    setCampaignScenarioCategory("All types");
-    setCampaignScenarioSeverity("All severities");
-    setSelectedCampaignScenarioIds([]);
-    setDialog("campaign");
-  };
   const readyCampaignScenarios = scenarios.filter((scenario) => scenario.status === "Active" || scenario.status === "Approved");
   const visibleCampaignScenarios = readyCampaignScenarios.filter((scenario) => {
     const query = campaignScenarioQuery.trim().toLowerCase();
@@ -1009,11 +1002,6 @@ function AppContent() {
           <Icon name="plus" size={16} /> New scenario
         </button>
       </div>
-    ) : (page === "campaigns" || page === "overview") &&
-      role === "Test Engineer" ? (
-      <button className="btn btn-primary" onClick={openCampaignDialog}>
-        <Icon name="plus" size={16} /> {usesTeamBackend ? "Open campaigns" : "New campaign"}
-      </button>
     ) : page === "oracles" && role === "Administrator" ? (
       <button className="btn btn-light" disabled={actions.isPending("rules")} onClick={() => void actions.run("rules", () => saveRules(rules))}>
         {actions.isPending("rules") ? <i className="button-spinner" /> : <Icon name="check" size={15} />} {actions.isPending("rules") ? "Please wait…" : "Save changes"}
@@ -1213,7 +1201,7 @@ function AppContent() {
           </div>
         </header>
         <main className="page-wrap">
-          {!engineerDashboard && !(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
+          {!engineerDashboard && !isCampaignManagement && !(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
             <div>
               {!isScenarioManagement && <div className="eyebrow">
                 <i /> AUTOSCENARIOX <span>·</span>{" "}
@@ -1246,7 +1234,7 @@ function AppContent() {
               </button>
             )}{action}</div>
           </div>}
-          {(!usesTeamBackend && !ready || usesTeamBackend && !isEngineer && page === "overview" && overviewLoading) && (
+          {(!usesTeamBackend && !isTestEngineer && !ready || usesTeamBackend && !isEngineer && page === "overview" && overviewLoading) && (
             <div className="loading-line">
               <i /> Loading workspace data
             </div>
@@ -1257,7 +1245,8 @@ function AppContent() {
           {usesTeamBackend && isScenarioManagement && <TeamScenarioWorkspace
             admin={role === "Administrator"}
             key={page === "scenario-editor" ? editorScenarioId : page} service={teamScenarios} page={page} initialScenarioId={page === "scenario-editor" ? editorScenarioId : undefined} onNotify={notify} />}
-          {usesTeamBackend && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
+          {isCampaignManagement && <CampaignManagement key={overviewAccount} account={overviewAccount} onNotify={notify} />}
+          {usesTeamBackend && !isCampaignManagement && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
             client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onNotify={notify} />}
           {usesTeamBackend && page === "backend-data" && <BackendDataWorkspace client={sagaTeamClient} role={role} onRefreshSession={async () => { await api.backendRefreshSession(); dispatch(bootstrapAuthRequested()); }} />}
           {usesTeamBackend && page === "worker-protocol" && <WorkerProtocolPanel client={sagaTeamClient} role={role} onNotify={notify} />}
@@ -1299,7 +1288,7 @@ function AppContent() {
               onImport={() => navigate("import")}
             />
           )}
-          {page === "campaigns" && (
+          {page === "campaigns" && !isCampaignManagement && (
             <Campaigns
               campaigns={campaigns}
               scenarios={scenarios}
@@ -1425,7 +1414,7 @@ function AppContent() {
             <span>
               AutoScenarioX <i>·</i> Scenario testing workspace
             </span>
-            {isMockMode && <span>
+            {isMockMode && !isTestEngineer && <span>
               CARLA integration{" "}
               <b>
                 <i />{" "}

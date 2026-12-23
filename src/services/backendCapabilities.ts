@@ -7,8 +7,8 @@ export const teamAnalysisPages: AppPage[] = ["failures", "review", "report"];
 export const teamUtilityPages: AppPage[] = ["backend-data", "worker-protocol", "coverage"];
 export const mockFeaturePages: AppPage[] = [];
 
-export function moduleSource(page: AppPage, _role?: UserRole): "live" | "mock" | "mixed" {
-  if (!usesTeamBackend) return "mock";
+export function moduleSource(page: AppPage, role?: UserRole): "live" | "mock" | "mixed" {
+  if (!usesTeamBackend || (role === "Test Engineer" && page === "campaigns")) return "mock";
   if (mockFeaturePages.includes(page)) return "mock";
   if (page === "overview") return "mixed";
   return "live";
