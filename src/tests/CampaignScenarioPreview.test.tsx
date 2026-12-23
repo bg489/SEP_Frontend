@@ -20,10 +20,14 @@ it.each(demoScenarios)("plays $name on the bundled Town $town roads without edit
   expect(screen.queryByRole("button", { name: /Draw route/ })).toBeNull();
   const markers = container.querySelectorAll(".rc-marker");
   expect(markers).toHaveLength(1 + scenario.values[1]);
-  markers.forEach(marker => expect(marker).toBeDisabled());
+  markers.forEach(marker => {
+    expect(marker).toBeDisabled();
+    expect(marker.querySelector(".rc-live-speed")).toHaveTextContent(/\d+ km\/h/);
+  });
   fireEvent.click(screen.getByRole("button", { name: "Play" }));
   fireEvent.click(screen.getByRole("button", { name: "Pause" }));
   fireEvent.change(seek, { target: { value: "1" } });
+  markers.forEach(marker => expect(marker).toHaveTextContent(Math.round(Number(marker.getAttribute("data-speed"))) + " km/h"));
   expect(Number(markers[0].getAttribute("data-distance"))).toBeGreaterThan(0);
   if (scenario.id === "B") {
     fireEvent.change(seek, { target: { value: seek.getAttribute("max") } });

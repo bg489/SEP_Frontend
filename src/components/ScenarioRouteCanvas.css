@@ -95,6 +95,8 @@
 .route-canvas .rc-marker:disabled { pointer-events: none; opacity: 1; }
 .route-canvas .rc-marker:hover { transform: translate(-50%, -50%) scale(1.08); }
 .rc-marker img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.rc-traffic-speed rect { fill: #132b24ed; }
+.rc-traffic-speed text { fill: white; font-size: 10px; font-weight: 650; font-variant-numeric: tabular-nums; }
 .rc-live-speed {
   position: absolute;
   bottom: -25px;

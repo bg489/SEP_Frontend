@@ -42,7 +42,9 @@ interface Props {
 
 const empty: TeamSpawnPoint[] = [];
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const kmh = (actor: CanvasActor) => actor.kind === "pedestrian" ? actor.speed * 3.6 : actor.speed;
+const kmh = (actor: CanvasActor, speed = actor.speed) => actor.kind === "pedestrian" ? speed * 3.6 : speed;
+const speedLabel = (actor: CanvasActor, speed: number) =>
+  Number(kmh(actor, speed).toFixed(actor.kind === "pedestrian" ? 2 : 0)) + " km/h";
 const formatTime = (seconds: number) => {
   const whole = Math.floor(seconds);
   return [Math.floor(whole / 60), whole % 60].map(n => String(n).padStart(2, "0")).join(":");
@@ -394,6 +396,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const nextLight = stops.get(actor.id)?.find(s => s.distance >= travelled)?.signal.id;
   const selected = !readOnly && actor.id === speedId && markers.find(marker => marker.id === speedId);
   const canAdjust = (a: CanvasActor) => !readOnly && !drawing && (a.kind !== "pedestrian" || a.crossing >= 0);
+  const inView = ({ x, y }: { x: number; y: number }) => x >= 0 && x <= size.width && y >= 0 && y <= size.height;
 
   return <section className="route-canvas" data-risk={warning?.kind} aria-label={t("Routes and speed", "Tuyến đường và tốc độ")}
     onKeyDown={event => {
@@ -439,6 +442,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           const { x, y } = screenPoint(point);
           return <circle key={point.index} cx={x} cy={y} r={clamp(scale * 1.2, 1.6, 4.5)} fill="#fff" stroke="#105339" strokeWidth={1}/>;
         })}
+        {tracks}
         {!drawing && traffic.map(a => {
           const at = ambient.get(a.id)?.positionAt(time);
           if (!at) return null;
@@ -446,15 +450,23 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           const rad = at.yaw * Math.PI / 180;
           const ahead = screenPoint({ x: at.x + Math.cos(rad), y: at.y + Math.sin(rad), z: at.z });
           const angle = Math.atan2(ahead.y - p.y, ahead.x - p.x) * 180 / Math.PI;
-          return <g key={a.id} data-background={a.kind} aria-hidden="true" transform={`translate(${p.x} ${p.y}) rotate(${angle})`}
-            stroke="white" strokeWidth="1.3">
-            {a.kind === "pedestrian" ? <circle r="4" fill="#8251ac"/> : <>
-              <rect x="-7" y="-4" width="14" height="8" rx="2" fill="#294563"/>
-              <path d="M2 -2.5 V2.5" stroke="#bce5ff" strokeWidth="2"/>
-            </>}
+          const label = speedLabel(a, at.speed);
+          const width = label.length * 5.5 + 8;
+          const dx = clamp(p.x, width / 2, size.width - width / 2) - p.x;
+          return <g key={a.id} data-background={a.kind} aria-hidden="true" transform={`translate(${p.x} ${p.y})`}>
+            <g transform={`rotate(${angle})`} stroke="white" strokeWidth="1.3">
+              {a.kind === "pedestrian" ? <circle r="4" fill="#8251ac"/> : <>
+                <rect x="-7" y="-4" width="14" height="8" rx="2" fill="#294563"/>
+                <path d="M2 -2.5 V2.5" stroke="#bce5ff" strokeWidth="2"/>
+              </>}
+            </g>
+            {inView(p) && <g className="rc-traffic-speed"
+              transform={`translate(${dx} ${p.y > size.height - 82 ? -18 : 18})`}>
+              <rect x={-width / 2} y="-8" width={width} height="16" rx="5" />
+              <text textAnchor="middle" y="3.5">{label}</text>
+            </g>}
           </g>;
         })}
-        {tracks}
         {draftPath && nextLeg && <polyline points={nextLeg.map(screenPoint).map(p => p.x + "," + p.y).join(" ")}
           fill="none" stroke={actor.color} strokeWidth={2.5} strokeDasharray="6 5"/>}
         {drawing && hover && <circle cx={screenPoint(hover).x} cy={screenPoint(hover).y} r={7}
@@ -467,20 +479,28 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           setLightId(pole.id);
           onChange(changeLight(content, signals, pole, time, color, seconds));
         }}/>}
-      {markers.map(marker => {
+      {markers.map((marker, index) => {
         const avatar = marker.kind === "pedestrian" ? pedestrianImage(marker.blueprint) : vehicleImage(marker.blueprint);
-        const description = marker.label + " · " + marker.speed + (marker.kind === "pedestrian" ? " m/s" : " km/h");
+        const description = marker.label + " · " + Number(kmh(marker).toFixed(2)) + " km/h";
+        const liveSpeed = speedLabel(marker, marker.actual);
+        const halfWidth = liveSpeed.length * 3 + 6;
+        const dx = clamp(marker.x, halfWidth, size.width - halfWidth) - marker.x;
+        // Keep the speed clear of the timeline, the open editor and nearby labels.
+        const above = marker.y > 50 && (selected && selected.id === marker.id ? marker.y < 148 :
+          marker.y > size.height - 102 || markers.some((other, i) =>
+            i < index && Math.abs(other.x - marker.x) < 65 && Math.abs(other.y - marker.y) < 20));
         return <button key={marker.id} type="button" className={`rc-marker${actor.id === marker.id ? " active" : ""}`}
           disabled={!canAdjust(marker)} title={description} aria-label={t("Speed", "Tốc độ") + " · " + description}
+          aria-description={t("Current speed", "Tốc độ hiện tại") + " " + liveSpeed}
           data-speed={marker.actual.toFixed(2)} data-distance={marker.distance.toFixed(3)}
           style={{ left: marker.x, top: marker.y, borderColor: warning ? warningColor : marker.color }}
           onClick={() => { setPlaying(false); onSelectActor(marker.id); setSpeedId(marker.id); }}>
           {marker.path.length > 1 && <i className="rc-heading" aria-hidden="true" style={{ color: warning ? warningColor : marker.color, transform: "rotate(" + marker.heading + "rad)" }}/>}
           {avatar ? <img src={avatar} alt=""/> : <Icon name={marker.kind === "pedestrian" ? "users" : "car"} size={20}/>}
-          {actor.id === marker.id && time > 0 && !selected && !drawing && !warning &&
-            <span className="rc-live-speed" aria-hidden="true" style={marker.y > size.height - 102 ? { bottom: "calc(100% + 5px)" } : undefined}>
-              {Number(marker.actual.toFixed(marker.kind === "pedestrian" ? 1 : 0))} {marker.kind === "pedestrian" ? "m/s" : "km/h"}
-            </span>}
+          {!drawing && inView(marker) &&
+            <span className="rc-live-speed" aria-hidden="true" style={{
+              bottom: above ? "calc(100% + 5px)" : undefined, transform: `translateX(${dx}px)`,
+            }}>{liveSpeed}</span>}
         </button>;
       })}
       {selected && <SpeedControl key={selected.id + "/" + time} actor={selected} label={selected.label}

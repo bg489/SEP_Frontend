@@ -213,6 +213,38 @@ it("draws through real spawn points and locks changes when showing a published r
   expect(onChange).toHaveBeenCalledTimes(1);
 });
 
+it("shows live km/h for vehicles and pedestrians, including background traffic and delayed starts", async () => {
+  const client = { request: vi.fn().mockResolvedValue({ mapName: "Town10HD", spawnPoints: townSpawns }), download: vi.fn() };
+  const content: TeamObject = {
+    ...sample,
+    actors: [
+      { id: "car", type: "vehicle", behavior: "idle", spawn: { spawn_point_index: 33 } },
+      { id: "walker", type: "pedestrian", blueprint: "walker.pedestrian.0001", spawn: { x: 0, y: 59.5 } },
+    ],
+    events: [{ type: "pedestrian_crossing", actor_ref: "walker", trigger: { type: "simulation_time", time_s: 2 },
+      params: { speed_ms: 1.4, sync: { point: { x: 0, y: 78 } } } }],
+    traffic: { npc_vehicles: { count: 1 }, pedestrians: { count: 1, running_probability: 1 } },
+  };
+  const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <ScenarioRouteCanvas activeActor="ego" content={content} client={client} durationSeconds={20}
+      onSelectActor={vi.fn()} onChange={vi.fn()} />
+  </LocaleContext.Provider>);
+  const walker = await screen.findByRole("button", { name: /5\.04 km\/h/ });
+  const timeline = screen.getByRole("slider", { name: "Preview time" });
+  // The seeded background walker spawns outside the initial route-focused view.
+  fireEvent.click(screen.getByRole("button", { name: "Whole map" }));
+  expect(container.querySelectorAll(".rc-marker .rc-live-speed")).toHaveLength(3);
+  expect(container.querySelector('[data-background="vehicle"]')).toHaveTextContent(/\d+ km\/h/);
+  expect(container.querySelector('[data-background="pedestrian"]')).toHaveTextContent("10.8 km/h");
+  expect(walker).toHaveTextContent("0 km/h");
+  fireEvent.change(timeline, { target: { value: "3" } });
+  expect(walker).toHaveTextContent("5.04 km/h");
+  expect(walker).toHaveAttribute("data-speed", "1.40");
+  expect(container.querySelectorAll(".rc-marker")[1]).toHaveTextContent("0 km/h");
+  fireEvent.change(timeline, { target: { value: "18" } });
+  expect(walker).toHaveTextContent("0 km/h");
+});
+
 it("edits only the selected vehicle, previews both and keeps the paused time", async () => {
   const client = { request: vi.fn().mockResolvedValue({ mapName: "Town10HD", spawnPoints: townSpawns }), download: vi.fn() };
   const pending = vi.fn();
@@ -239,12 +271,14 @@ it("edits only the selected vehicle, previews both and keeps the paused time", a
   // moves only once its direction receives a green light.
   fireEvent.change(timeline, { target: { value: "4" } });
   expect(marker.style.left).toBe(left);
+  expect(marker).toHaveTextContent("0 km/h");
   fireEvent.click(screen.getByRole("button", { name: "Green" }));
   expect((timeline as HTMLInputElement).valueAsNumber).toBe(4);
   fireEvent.change(timeline, { target: { value: "6" } });
   expect(marker.style.left).not.toBe(left);
   fireEvent.click(screen.getByRole("button", { name: "Play" }));
   fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+  expect(screen.getByRole("button", { name: /Speed · NPC 1/ })).toHaveTextContent(/\d+ km\/h/);
   expect((timeline as HTMLInputElement).valueAsNumber).toBeGreaterThanOrEqual(6);
   fireEvent.click(screen.getByRole("button", { name: /Draw route/ }));
   await waitFor(() => expect(pending).toHaveBeenLastCalledWith(true));
