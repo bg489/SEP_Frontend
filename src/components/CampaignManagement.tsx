@@ -66,17 +66,8 @@ export function CampaignManagement({ account, onNotify }: {
       id: "local-" + (campaigns.length + 1), name, scenarioIds, confirmed: 0, step: 0, published: false,
       description: scenarioIds.length + " selected",
     };
-    const next = [campaign, ...campaigns];
     setCreating(false);
-    save({ campaigns: next, selected });
-    showDialog({
-      title: vi ? "Chuyển chiến dịch thành vector?" : "Turn campaign into vectors?",
-      message: name,
-      icon: "campaigns",
-      dismissLabel: vi ? "Để sau" : "Not now",
-      action: vi ? "Có" : "Yes",
-      onConfirm: () => save({ campaigns: next, selected: campaign.id }),
-    });
+    save({ campaigns: [campaign, ...campaigns], selected: campaign.id });
   }
 
   function publish() {

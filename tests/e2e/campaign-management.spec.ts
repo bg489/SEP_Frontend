@@ -74,8 +74,10 @@ test('create keeps selections while sorting, browsing pages and previewing local
   await picker.getByRole('checkbox', { name: 'Queue ahead' }).check();
   await expect(create).toHaveText('Create (3)');
   await create.click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes' }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /City traffic/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Vector', exact: true })).toHaveAttribute('aria-current', 'step');
   await expect(page.locator('tbody tr')).toHaveText([/Lead vehicle brakes/, /Busy junction/, /Queue ahead/]);
   await page.getByRole('navigation', { name: 'Campaign pages' }).getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByRole('button', { name: /Junctions/ })).toHaveAttribute('aria-pressed', 'true');
@@ -97,9 +99,17 @@ test('creating a campaign requires at least three selected scenarios even after 
   await expect(create).toBeEnabled();
   await scenarios.first().uncheck();
   await expect(create).toBeDisabled();
+  await picker.getByLabel('Campaign name').press('Enter');
+  await expect(picker).toBeVisible();
   await picker.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
   await expect(picker).toBeVisible();
-  await expect(page.getByRole('button', { name: /Morning traffic/ })).toHaveCount(0);
+  await scenarios.first().check();
+  await picker.getByRole('button', { name: 'Next page' }).click();
+  await scenarios.first().check();
+  await expect(create).toHaveText('Create (4)');
+  await create.click();
+  await expect(page.getByRole('button', { name: /Morning traffic/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('tbody tr')).toHaveCount(4);
 });
 
 test('Vietnamese layout keeps tables and the selector inside a narrow viewport', async ({ workspace: page }) => {
