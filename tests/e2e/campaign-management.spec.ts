@@ -45,3 +45,64 @@ test('Test Engineer ranks the four demo scenarios and publishes only in this bro
   await expect(main.locator('tbody tr')).toHaveCount(3);
   expect(backend.requests.filter(req => !req.url().endsWith('/auth/me'))).toHaveLength(0);
 });
+
+test('create keeps selections while sorting, browsing pages and previewing local maps', async ({ workspace: page, backend }) => {
+  await page.getByRole('button', { name: 'Create campaign' }).click();
+  const picker = page.getByRole('dialog');
+  const create = picker.getByRole('button', { name: /^Create \(/ });
+  await expect(create).toBeDisabled();
+  await picker.getByLabel('Campaign name').fill('City traffic');
+  await picker.getByRole('checkbox', { name: 'Lead vehicle brakes' }).check();
+  await picker.getByRole('button', { name: 'Next page' }).click();
+  await picker.getByRole('checkbox', { name: 'Busy junction' }).check();
+  await picker.getByRole('button', { name: 'Preview Busy junction' }).click();
+  await expect(picker.getByText('Read-only')).toBeVisible();
+  await expect(picker.getByRole('slider', { name: 'Preview time' })).toBeEnabled();
+  await expect(picker.getByRole('button', { name: /Draw route/ })).toHaveCount(0);
+  await picker.getByRole('button', { name: 'Play', exact: true }).click();
+  await picker.getByRole('button', { name: 'Pause', exact: true }).click();
+  await picker.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(picker.getByRole('checkbox', { name: 'Busy junction' })).toBeChecked();
+  await expect(picker.getByLabel('Campaign name')).toHaveValue('City traffic');
+  await picker.getByLabel('Sort scenarios').selectOption('old');
+  await expect(picker.getByRole('checkbox').first()).toHaveAccessibleName('Queue ahead');
+  await picker.getByLabel('Search scenarios').fill('brakes');
+  await expect(picker.getByRole('checkbox')).toBeChecked();
+  await expect(create).toHaveText('Create (2)');
+  await create.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Yes' }).click();
+  await expect(page.getByRole('button', { name: /City traffic/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('tbody tr')).toHaveText([/Lead vehicle brakes/, /Busy junction/]);
+  await page.getByRole('navigation', { name: 'Campaign pages' }).getByRole('button', { name: 'Next page' }).click();
+  await expect(page.getByRole('button', { name: /Junctions/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('tbody tr')).toHaveCount(3);
+  expect(backend.requests.filter(req => !req.url().endsWith('/auth/me'))).toHaveLength(0);
+});
+
+test('a one-scenario campaign can wait for later and publish after one confirmation', async ({ workspace: page }) => {
+  await page.getByRole('button', { name: 'Create campaign' }).click();
+  await page.getByLabel('Campaign name').fill('One signal');
+  await page.getByRole('checkbox', { name: 'Signal change' }).check();
+  await page.getByRole('button', { name: 'Create (1)' }).click();
+  await page.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.getByRole('button', { name: /Urban traffic/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /One signal/ }).click();
+  await page.getByRole('group', { name: 'Analysis steps' }).getByRole('button', { name: 'Diversity & risk' }).click();
+  await page.getByRole('button', { name: 'Yes' }).click();
+  await expect(page.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Publish' })).toBeEnabled();
+});
+
+test('Vietnamese layout keeps tables and the selector inside a narrow viewport', async ({ workspace: page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.getByRole('button', { name: 'Switch to Vietnamese' }).click();
+  await expect(page.getByRole('heading', { name: 'Quản lý chiến dịch' })).toBeVisible();
+  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: 'Tạo chiến dịch' }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker).toBeVisible();
+  expect(await picker.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+});

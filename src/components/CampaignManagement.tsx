@@ -3,10 +3,12 @@ import { useActionDialog } from "../hooks/useActionDialog";
 import { useLocale } from "../localeContext";
 import { demoScenarios, initialCampaigns, type DemoCampaign } from "../services/campaignDemo";
 import { CampaignAnalysis } from "./CampaignAnalysis";
+import { CampaignPager, CampaignPicker } from "./CampaignPicker";
 import { Icon } from "./Icon";
 import "./CampaignManagement.css";
 
 type Workspace = { campaigns: DemoCampaign[]; selected: string };
+const pageSize = 2;
 
 function validCampaign(item: DemoCampaign) {
   const ids = item?.scenarioIds;
@@ -38,7 +40,10 @@ export function CampaignManagement({ account, onNotify }: {
   const storageKey = "asx.flow2.demo.v1." + account;
   const [workspace, setWorkspace] = useState(() => loadWorkspace(storageKey));
   const { campaigns, selected } = workspace;
-  const current = campaigns.find(c => c.id === selected)!;
+  const selectedIndex = campaigns.findIndex(c => c.id === selected);
+  const current = campaigns[selectedIndex];
+  const page = Math.floor(selectedIndex / pageSize);
+  const [creating, setCreating] = useState(false);
   const { showDialog, dialog } = useActionDialog();
 
   function save(next: Workspace, message?: string) {
@@ -54,6 +59,24 @@ export function CampaignManagement({ account, onNotify }: {
 
   function update(next: DemoCampaign, message?: string) {
     save({ selected, campaigns: campaigns.map(c => c.id === next.id ? next : c) }, message);
+  }
+
+  function create(name: string, scenarioIds: string[]) {
+    const campaign: DemoCampaign = {
+      id: "local-" + (campaigns.length + 1), name, scenarioIds, confirmed: 0, step: 0, published: false,
+      description: scenarioIds.length + " selected",
+    };
+    const next = [campaign, ...campaigns];
+    setCreating(false);
+    save({ campaigns: next, selected });
+    showDialog({
+      title: vi ? "Chuyển chiến dịch thành vector?" : "Turn campaign into vectors?",
+      message: name,
+      icon: "campaigns",
+      dismissLabel: vi ? "Để sau" : "Not now",
+      action: vi ? "Có" : "Yes",
+      onConfirm: () => save({ campaigns: next, selected: campaign.id }),
+    });
   }
 
   function publish() {
@@ -73,9 +96,12 @@ export function CampaignManagement({ account, onNotify }: {
         <h1>{vi ? "Quản lý chiến dịch" : "Campaign Management"}</h1>
         <span className="cm-badge">{vi ? "Dữ liệu mẫu" : "Sample data"}</span>
       </div>
+      <button className="btn btn-primary" onClick={() => setCreating(true)}>
+        <Icon name="plus" size={16} />{vi ? "Tạo chiến dịch" : "Create campaign"}
+      </button>
     </div>
     <div className="cm-cards">
-      {campaigns.map(c => <button key={c.id} className="cm-card" aria-pressed={selected === c.id}
+      {campaigns.slice(page * pageSize, (page + 1) * pageSize).map(c => <button key={c.id} className="cm-card" aria-pressed={selected === c.id}
         onClick={() => save({ campaigns, selected: c.id })}>
         <span className="cm-row">
           <strong>{c.name}</strong>
@@ -85,8 +111,12 @@ export function CampaignManagement({ account, onNotify }: {
         <small>{c.description}</small>
       </button>)}
     </div>
+    <CampaignPager label={vi ? "Trang chiến dịch" : "Campaign pages"} index={page}
+      pages={Math.ceil(campaigns.length / pageSize)}
+      onSelect={index => save({ campaigns, selected: campaigns[index * pageSize].id })} />
     <CampaignAnalysis campaign={current} onChange={update} onPublish={publish} onNotify={onNotify}
       onSave={() => save(workspace, vi ? "Đã lưu trong trình duyệt này." : "Saved in this browser.")} />
+    {creating && <CampaignPicker onClose={() => setCreating(false)} onCreate={create} />}
     {dialog}
   </div>;
 }

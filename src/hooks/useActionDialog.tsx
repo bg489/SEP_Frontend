@@ -5,7 +5,7 @@ import { useModalDialog } from "./useModalDialog";
 import "./useActionDialog.css";
 
 type DialogOptions = { title: string; message: string; icon?: IconName } & (
-  | { action: string; onConfirm: () => void }
+  | { action: string; onConfirm: () => void; dismissLabel?: string }
   | { action?: never; onConfirm?: never }
 );
 
@@ -28,7 +28,7 @@ export function useActionDialog() {
       <p id={id + "-message"}>{options.message}</p>
       <div className="action-buttons">
         <button type="button" className={`btn action-dismiss ${options.action ? "btn-light" : "btn-primary"}`} onClick={dismiss}>
-          {options.action ? (vi ? "Hủy" : "Cancel") : (vi ? "Đóng" : "Close")}
+          {options.action ? options.dismissLabel ?? (vi ? "Hủy" : "Cancel") : (vi ? "Đóng" : "Close")}
         </button>
         {options.action && <button type="button" className="btn btn-primary" onClick={() => {
           dismiss();
