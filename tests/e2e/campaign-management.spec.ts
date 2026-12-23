@@ -69,28 +69,37 @@ test('create keeps selections while sorting, browsing pages and previewing local
   await picker.getByLabel('Search scenarios').fill('brakes');
   await expect(picker.getByRole('checkbox')).toBeChecked();
   await expect(create).toHaveText('Create (2)');
+  await expect(create).toBeDisabled();
+  await picker.getByLabel('Search scenarios').fill('queue');
+  await picker.getByRole('checkbox', { name: 'Queue ahead' }).check();
+  await expect(create).toHaveText('Create (3)');
   await create.click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Yes' }).click();
   await expect(page.getByRole('button', { name: /City traffic/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('tbody tr')).toHaveText([/Lead vehicle brakes/, /Busy junction/]);
+  await expect(page.locator('tbody tr')).toHaveText([/Lead vehicle brakes/, /Busy junction/, /Queue ahead/]);
   await page.getByRole('navigation', { name: 'Campaign pages' }).getByRole('button', { name: 'Next page' }).click();
   await expect(page.getByRole('button', { name: /Junctions/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('tbody tr')).toHaveCount(3);
   expect(backend.requests.filter(req => !req.url().endsWith('/auth/me'))).toHaveLength(0);
 });
 
-test('a one-scenario campaign can wait for later and publish after one confirmation', async ({ workspace: page }) => {
+test('creating a campaign requires at least three selected scenarios even after deselection', async ({ workspace: page }) => {
   await page.getByRole('button', { name: 'Create campaign' }).click();
-  await page.getByLabel('Campaign name').fill('One signal');
-  await page.getByRole('checkbox', { name: 'Signal change' }).check();
-  await page.getByRole('button', { name: 'Create (1)' }).click();
-  await page.getByRole('button', { name: 'Not now' }).click();
-  await expect(page.getByRole('button', { name: /Urban traffic/ })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: /One signal/ }).click();
-  await page.getByRole('group', { name: 'Analysis steps' }).getByRole('button', { name: 'Diversity & risk' }).click();
-  await page.getByRole('button', { name: 'Yes' }).click();
-  await expect(page.getByRole('listitem')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Publish' })).toBeEnabled();
+  const picker = page.getByRole('dialog');
+  const create = picker.locator('button[type=submit]');
+  const scenarios = picker.getByRole('checkbox');
+  await expect(picker.getByText('Select at least 3 scenarios')).toBeVisible();
+  await picker.getByLabel('Campaign name').fill('Morning traffic');
+  for (let i = 0; i < 3; i++) {
+    await expect(create).toBeDisabled();
+    await scenarios.nth(i).check();
+  }
+  await expect(create).toBeEnabled();
+  await scenarios.first().uncheck();
+  await expect(create).toBeDisabled();
+  await picker.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit());
+  await expect(picker).toBeVisible();
+  await expect(page.getByRole('button', { name: /Morning traffic/ })).toHaveCount(0);
 });
 
 test('Vietnamese layout keeps tables and the selector inside a narrow viewport', async ({ workspace: page }) => {
@@ -102,6 +111,7 @@ test('Vietnamese layout keeps tables and the selector inside a narrow viewport',
   await page.getByRole('button', { name: 'Tạo chiến dịch' }).click();
   const picker = page.getByRole('dialog');
   await expect(picker).toBeVisible();
+  await expect(picker.getByText('Chọn ít nhất 3 kịch bản')).toBeVisible();
   expect(await picker.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
   await page.keyboard.press('Escape');
   await expect(picker).toHaveCount(0);

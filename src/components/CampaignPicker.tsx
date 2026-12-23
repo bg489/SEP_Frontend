@@ -24,6 +24,7 @@ export function CampaignPager({ label, index, pages, onSelect }: {
 }
 
 const perPage = 3;
+const minimumScenarios = 3;
 
 export function CampaignPicker({ onClose, onCreate }: {
   onClose: () => void;
@@ -52,7 +53,7 @@ export function CampaignPicker({ onClose, onCreate }: {
       if (sort === "za") return b.name.localeCompare(a.name);
       return sort === "new" ? b.publishedAt.localeCompare(a.publishedAt) : a.publishedAt.localeCompare(b.publishedAt);
     });
-  const canCreate = name.trim().length >= 3 && selected.length > 0;
+  const canCreate = name.trim().length >= 3 && selected.length >= minimumScenarios;
   function toggle(id: string) {
     setSelected(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id]);
   }
@@ -72,7 +73,7 @@ export function CampaignPicker({ onClose, onCreate }: {
             placeholder={vi ? "Ít nhất 3 ký tự" : "At least 3 characters"} onChange={event => setName(event.target.value)} />
         </label>
         <fieldset>
-          <legend>{vi ? "Chọn kịch bản" : "Select scenarios"}</legend>
+          <legend>{vi ? `Chọn ít nhất ${minimumScenarios} kịch bản` : `Select at least ${minimumScenarios} scenarios`}</legend>
           <div className="cm-filters">
             <label>
               <Icon name="search" size={17} />
