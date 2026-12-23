@@ -66,7 +66,7 @@ test('a warning requires confirmation and an edit after validation blocks public
   expect(backend.requests.some(r => r.method() === 'POST' && r.url().endsWith('/versions'))).toBe(false);
 });
 
-test('a load error is recoverable and changing roles restores the regular workspace', async ({ workspace: page, backend }) => {
+test('a load error is recoverable and switching to Test Engineer opens Campaign Management', async ({ workspace: page, backend }) => {
   backend.failNext('GET', '/api/v1/scenarios', 503, 'Temporary failure');
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Could not load');
@@ -74,7 +74,8 @@ test('a load error is recoverable and changing roles restores the regular worksp
   await expect(page.locator('.sd-ready li')).toHaveCount(3);
   await page.getByLabel('Dev role', { exact: true }).selectOption('TEST_ENGINEER');
   await expect(page.locator('.scenario-dashboard')).toHaveCount(0);
-  await expect(page.locator('aside').getByRole('button', { name: 'Campaigns', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Campaign Management', exact: true })).toBeVisible();
+  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Campaign Management']);
 });
 
 test('Vietnamese mobile dashboard fits the screen and calendar remains accessible', async ({ workspace: page }) => {

@@ -1,6 +1,6 @@
 import { test, expect, ids, campaignActionPath } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 test.beforeEach(async ({ workspace: page }) => {
   await page.locator('aside').getByRole('button', { name: 'Campaigns', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Campaign library', exact: true })).toBeVisible();

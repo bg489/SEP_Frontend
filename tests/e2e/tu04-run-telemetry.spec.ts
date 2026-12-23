@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { test, expect, openQueue, resultPanel, runIds, telemetryPath, timestamp } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 function recording(runId: string) {
   const actor = { id: 101, type: 'vehicle', x: 30, y: 0, vx: 0, vy: 0, extent: { x: 2, y: 1 } };
@@ -54,7 +54,7 @@ test('TU04 previews measured metrics and event times and downloads original byte
   expect(await readFile(await file.path(), 'utf8')).toBe(original);
   const requests = operations.matching('GET', path);
   expect(requests).toHaveLength(1);
-  expect(requests[0].headers()['x-asx-dev-role']).toBe('TEST_ENGINEER');
+  expect(requests[0].headers()['x-asx-dev-role']).toBe('ADMIN');
 });
 
 test('TU04 handles a missing artifact and allows a retry', async ({ workspace: page, operations }) => {

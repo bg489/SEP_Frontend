@@ -1,6 +1,6 @@
 import { test, expect, ids, openSection, openQueue, campaignRow, resultPanel } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 const cancelPath = `/api/v1/campaigns/${ids.campaign}/cancel`;
 const cancelButton = 'Cancel campaign';
@@ -8,11 +8,17 @@ const confirmation = 'Confirm cancellation';
 const success = 'Campaign cancelled. Completed evidence is kept.';
 
 for (const role of ['TEST_ENGINEER', 'ADMIN', 'SCENARIO_ENGINEER', 'TEST_REVIEWER'] as const) {
-  const canCancel = role === 'TEST_ENGINEER' || role === 'ADMIN';
   test.describe(`TU02 as ${role}`, () => {
     test.use({ devRole: role });
 
     test('shows cancellation only for authorised roles and cancellable campaigns', async ({ workspace: page, operations }) => {
+      if (role === 'TEST_ENGINEER' || role === 'SCENARIO_ENGINEER') {
+        await expect(campaignRow(page)).toHaveCount(0);
+        expect(operations.matching('GET', '/api/v1/campaigns')).toHaveLength(0);
+        expect(operations.matching('POST', cancelPath)).toHaveLength(0);
+        return;
+      }
+      const canCancel = role === 'ADMIN';
       await openSection(page, canCancel ? 'Campaigns' : 'Run results');
       await expect(campaignRow(page)).toBeVisible();
       await expect(campaignRow(page).getByRole('button', { name: cancelButton, exact: true })).toHaveCount(canCancel ? 1 : 0);

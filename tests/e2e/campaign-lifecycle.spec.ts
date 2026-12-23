@@ -4,7 +4,7 @@ import {
   openQueue, campaignRow, resultPanel,
 } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 const rainLog = '{"type":"end","outcome":"COMPLETED","record":"rain evidence"}\n';
 const highwayLog = '{"type":"end","outcome":"COMPLETED","record":"highway evidence"}\n';
@@ -49,7 +49,7 @@ test('TU08 cancels queued attempts immediately and waits for the worker to stop 
   await dialog.getByRole('button', { name: 'Confirm cancellation', exact: true }).click();
   const request = await requestReceived;
   expect(request.postData()).toBeNull();
-  expect(request.headers()['x-asx-dev-role']).toBe('TEST_ENGINEER');
+  expect(request.headers()['x-asx-dev-role']).toBe('ADMIN');
 
   await expect(campaignRow(page)).toContainText('Cancelled');
   await expect(runRow(page, 'Highway braking', 'Cancelled')).toContainText('Not evaluated');
@@ -158,7 +158,7 @@ for (const failure of [false, true]) {
     await oldLog.release();
     await expect(page.getByLabel('Raw telemetry log')).toHaveText(highwayLog.trim());
     await expect(page.getByRole('alert')).toHaveCount(0);
-    expect(operations.matching('GET', telemetryPath(runIds.highway))[0].headers()['x-asx-dev-role']).toBe('TEST_ENGINEER');
+    expect(operations.matching('GET', telemetryPath(runIds.highway))[0].headers()['x-asx-dev-role']).toBe('ADMIN');
   });
 }
 

@@ -82,6 +82,7 @@ import type {
 
 type Page = AppPage;
 const scenarioManagementTitle = "Scenario Management";
+const campaignManagementTitle = "Campaign Management";
 const sagaTeamClient = { request: api.backendRequest, download: api.backendDownload, media: api.backendMedia };
 const teamScenarios = new TeamScenarioService(sagaTeamClient);
 const rolePages: Record<UserRole, Page[]> = {
@@ -139,44 +140,7 @@ const navByRole: Record<
     { id: "scenarios", label: scenarioManagementTitle, icon: "scenarios", group: "" },
   ],
   "Test Engineer": [
-    { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
-    { id: "backend-data", label: "Backend data", icon: "activity", group: "WORKSPACE" },
-    { id: "coverage", label: "Scenario coverage", icon: "map", group: "WORKSPACE" },
-    {
-      id: "campaigns",
-      label: "Campaigns",
-      icon: "campaigns",
-      group: "TESTING",
-    },
-    {
-      id: "priority",
-      label: "Prioritization",
-      icon: "priority",
-      group: "TESTING",
-    },
-    {
-      id: "execution",
-      label: "Execution queue",
-      icon: "play",
-      group: "TESTING",
-    },
-    { id: "nodes", label: "Worker setup", icon: "nodes", group: "TESTING" },
-    { id: "worker-protocol", label: "Worker API tools", icon: "nodes", group: "TESTING" },
-    { id: "oracles", label: "Test oracles", icon: "oracles", group: "TESTING" },
-    {
-      id: "failures",
-      label: "Failure insights",
-      icon: "failures",
-      group: "ANALYZE",
-    },
-    {
-      id: "report",
-      label: "Campaign reports",
-      icon: "activity",
-      group: "ANALYZE",
-    },
-    ...(usesTeamBackend ? [{ id: "review" as const, label: "Review queue", icon: "shield" as const, group: "ANALYZE" }] : []),
-    { id: "profile", label: "My profile", icon: "users", group: "ACCOUNT" },
+    { id: "campaigns", label: campaignManagementTitle, icon: "campaigns", group: "" },
   ],
   "Test Reviewer": [
     { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
@@ -303,13 +267,18 @@ function AppContent() {
   const auth = useSelector((state: RootState) => state.auth);
   const user = auth.user;
   const [profilePreview, setProfilePreview] = useState<DemoUser | null>(null);
-  const [page, setPage] = useState<Page>("overview");
+  const [requestedPage, setPage] = useState<Page>("overview");
+  const isTestEngineer = user?.role === "Test Engineer";
+  const page = isTestEngineer && requestedPage === "overview" ? "campaigns" : requestedPage;
+  const isCampaignManagement = isTestEngineer && page === "campaigns";
   const isScenarioManagement = teamScenarioPages.includes(page);
   const activeNavPage = isScenarioManagement ? "scenarios" : page;
   const isEngineer = user?.role === "Scenario Engineer";
+  const compactNav = isEngineer || isTestEngineer;
   const engineerDashboard = isEngineer && page === "overview";
   const dashboardTitle = vi ? "Bảng điều khiển" : "Dashboard";
-  const pageTitle = engineerDashboard ? dashboardTitle : isScenarioManagement ? scenarioManagementTitle : titles[page];
+  const pageTitle = engineerDashboard ? dashboardTitle : isScenarioManagement ? scenarioManagementTitle
+    : isCampaignManagement ? campaignManagementTitle : titles[page];
   const [overview, setOverview] = useState<OverviewData>(mockOverview);
   const [teamOverview, setTeamOverview] = useState<{ account: string; data: OverviewData } | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
@@ -1080,7 +1049,7 @@ function AppContent() {
 
   return (
     <div className="app-shell scenario-management-shell">
-      <aside className={isEngineer ? "sidebar scenario-sidebar" : "sidebar"}>
+      <aside className={compactNav ? "sidebar scenario-sidebar" : "sidebar"}>
         <div className="brand">
           <div className="brand-mark">
             <i />
@@ -1094,7 +1063,7 @@ function AppContent() {
             <small>SIMULATION INTELLIGENCE</small>
           </div>
         </div>
-        {!isEngineer && <button
+        {!compactNav && <button
           className="project-switch"
           onClick={() =>
             notify(
@@ -1122,7 +1091,7 @@ function AppContent() {
                     className={"nav-item " + (activeNavPage === n.id ? "active" : "")}
                     key={n.id}
                     aria-current={activeNavPage === n.id ? "page" : undefined}
-                    aria-label={isEngineer ? (n.id === "overview" ? dashboardTitle : scenarioManagementTitle) : undefined}
+                    aria-label={compactNav ? (n.id === "overview" ? dashboardTitle : n.label) : undefined}
                     onClick={() => {
                       navigate(n.id);
                     }}
@@ -1136,7 +1105,7 @@ function AppContent() {
           ),
         )}
         <div className="sidebar-spacer" />
-        {!usesTeamBackend && (role === "Administrator" || role === "Test Engineer") && (
+        {!usesTeamBackend && role === "Administrator" && (
           <div className="worker-mini">
             <span className="worker-mini-icon">
               <Icon name="activity" size={15} />
@@ -1167,7 +1136,7 @@ function AppContent() {
             <b>{user.name}</b>
             <small>{user.role}</small>
           </span>
-          <button onClick={() => navigate("profile")}>
+          <button aria-label={vi ? "Tài khoản" : "Account"} onClick={() => navigate("profile")}>
             <Icon name="more" size={16} />
           </button>
         </div>}
@@ -1208,7 +1177,7 @@ function AppContent() {
                 {apiRequestCount > 1 ? `Loading ${apiRequestCount} requests…` : "Loading…"}
               </span>
             )}
-            {!isEngineer && <>
+            {!compactNav && <>
               <span className="project-pill">
                 <i>U</i> Urban Mobility Lab <Icon name="chevron" size={13} />
               </span>

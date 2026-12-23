@@ -295,6 +295,8 @@ export const test = base.extend<Fixtures>({
     if (devRole === 'SCENARIO_ENGINEER') {
       await expect(page.getByRole('heading', { name: 'Dashboard', exact: true })).toBeVisible();
       await expect(page.locator('.scenario-dashboard')).toHaveAttribute('aria-busy', 'false');
+    } else if (devRole === 'TEST_ENGINEER') {
+      await expect(page.getByRole('heading', { name: 'Campaign Management', exact: true })).toBeVisible();
     } else {
       await expect(page.getByRole('button', { name: 'Refresh overview', exact: true })).toBeEnabled();
     }

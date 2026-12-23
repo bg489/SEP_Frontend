@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, ids, runIds, timestamp, openQueue, openSection, rerunPath, resultPanel, unfinishedRerun, supersededRerun, campaignActionPath } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 function rainRows(page: Page) {
   return page.getByRole('row').filter({ hasText: 'Rain crossing' });
@@ -35,7 +35,7 @@ test('TU06 reruns only the selected run B and links its new attempt to retained 
   await rerun.click();
   const post = await held.received;
   expect(post.postData()).toBeNull();
-  expect(post.headers()['x-asx-dev-role']).toBe('TEST_ENGINEER');
+  expect(post.headers()['x-asx-dev-role']).toBe('ADMIN');
   await expect(rerun).toBeDisabled();
   await expect(highwayRows).toHaveCount(1);
   await rainRows(page).getByRole('button', { name: 'Inspect', exact: true }).click();

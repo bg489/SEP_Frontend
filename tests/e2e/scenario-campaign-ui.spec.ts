@@ -116,7 +116,7 @@ for (const [locale, words] of Object.entries(languages)) {
       });
 
       test.describe('campaign', () => {
-        test.use({ devRole: 'TEST_ENGINEER' });
+        test.use({ devRole: 'ADMIN' });
         test('keyboard, selection across filters, loading, long API errors and retry', async ({ workspace: page, operations }, testInfo) => {
           await openSection(page, 'Campaigns');
           await expect(page.getByRole('button', { name: 'Safety regression', exact: true })).toBeVisible();
