@@ -31,36 +31,49 @@ export type Candidate = {
   score: number;
 };
 
+// Flow2VectorSource outputs for createDemoScene using the bundled towns' CARLA
+// 0.9.16 spawn metadata. The second column counts the peak same-lane,
+// same-direction NPCs on the ego segment, independently of map marker count.
 export const demoScenarios: DemoScenario[] = [
   {
     id: "A", name: "Lead vehicle brakes", town: 3,
     description: "A car ahead brakes sharply in city traffic.",
-    values: [50, 3, 1.2, 0, 8], pass: 2, fail: 8, publishedAt: "2026-11-18T08:00:00Z",
+    values: [50, 1, 10, 0, 0], pass: 2, fail: 8, publishedAt: "2026-11-18T08:00:00Z",
   },
   {
     id: "B", name: "Lane merge", town: 4,
     description: "Two lanes of traffic merge into one.",
-    values: [40, 2, 2.2, 0, 5], pass: 10, fail: 0, publishedAt: "2026-11-17T08:00:00Z",
+    values: [40, 1, 10, 0, 0], pass: 10, fail: 0, publishedAt: "2026-11-17T08:00:00Z",
   },
   {
     id: "C", name: "Signal change", town: 5,
     description: "The traffic light changes as the car approaches the junction.",
-    values: [30, 0, 3.5, 2, 0], pass: 0, fail: 0, publishedAt: "2026-11-16T08:00:00Z",
+    values: [30, 0, 10, 2, 0], pass: 0, fail: 0, publishedAt: "2026-11-16T08:00:00Z",
   },
   {
     id: "D", name: "Sudden cut-in", town: 3,
     description: "A vehicle cuts in from the adjacent lane at speed.",
-    values: [70, 1, 1.6, 0, 4], pass: 3, fail: 7, publishedAt: "2026-11-15T08:00:00Z",
+    values: [70, 1, 10, 0, 0], pass: 3, fail: 7, publishedAt: "2026-11-15T08:00:00Z",
   },
   {
     id: "E", name: "Busy junction", town: 10,
     description: "Cross traffic enters a signalized junction.",
-    values: [40, 2, 1.8, 1, 6], pass: 4, fail: 2, publishedAt: "2026-11-14T08:00:00Z",
+    values: [40, 0, 10, 1, 0], pass: 4, fail: 2, publishedAt: "2026-11-14T08:00:00Z",
   },
   {
     id: "F", name: "Queue ahead", town: 4,
     description: "A line of stopped vehicles blocks the lane ahead.",
-    values: [40, 3, 2.1, 0, 9], pass: 0, fail: 0, publishedAt: "2026-11-13T08:00:00Z",
+    values: [40, 3, 3.0116329470018846, 0, 6.4], pass: 0, fail: 0, publishedAt: "2026-11-13T08:00:00Z",
+  },
+  {
+    id: "G", name: "Late red light", town: 5,
+    description: "The signal turns red as the main vehicle enters the crossing.",
+    values: [60, 0, 10, 2, 0], pass: 0, fail: 0, publishedAt: "2026-11-11T08:00:00Z",
+  },
+  {
+    id: "H", name: "Unexpected stop", town: 5,
+    description: "The main vehicle stops before reaching its destination.",
+    values: [30, 0, 10, 0, 0], pass: 0, fail: 0, publishedAt: "2026-11-12T08:00:00Z",
   },
 ];
 
@@ -80,7 +93,7 @@ export function analyzeCampaign(scenarios: DemoScenario[]) {
   const min = columns.map(column => Math.min(...column));
   const max = columns.map(column => Math.max(...column));
   const normalized = scenarios.map(({ values }) => values.map((value, i) =>
-    max[i] === min[i] ? 0 : (value - min[i]) / (max[i] - min[i]),
+    max[i] - min[i] < 1e-9 ? 0 : (value - min[i]) / (max[i] - min[i]),
   ));
   const distances = normalized.map(a => normalized.map(b =>
     Math.hypot(...a.map((value, i) => value - b[i])),

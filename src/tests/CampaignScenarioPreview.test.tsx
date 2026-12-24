@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { CampaignScenarioPreview } from "../components/CampaignScenarioPreview";
 import { LocaleContext } from "../localeContext";
 import { demoScenarios } from "../services/campaignDemo";
+import { createDemoScene } from "../services/campaignScene";
 
 it.each(demoScenarios)("plays $name on the bundled Town $town roads without editing or API calls", async scenario => {
   const onBack = vi.fn();
@@ -19,7 +20,11 @@ it.each(demoScenarios)("plays $name on the bundled Town $town roads without edit
   expect(map.querySelector("polyline")?.getAttribute("points")?.split(" ").length).toBeGreaterThan(10);
   expect(screen.queryByRole("button", { name: /Draw route/ })).toBeNull();
   const markers = container.querySelectorAll(".rc-marker");
-  expect(markers).toHaveLength(1 + scenario.values[1]);
+  // Cross traffic and opposing traffic remain visible even when they don't
+  // count towards the peak number of NPCs sharing the ego lane.
+  expect(markers).toHaveLength(1 + createDemoScene(scenario).actors.length);
+  if (scenario.id === "A") expect(screen.getByText(/1\/3 NPC vehicles/)).toBeVisible();
+  if (scenario.id === "E") expect(screen.getByText(/0\/2 NPC vehicles/)).toBeVisible();
   markers.forEach(marker => {
     expect(marker).toBeDisabled();
     expect(marker.querySelector(".rc-live-speed")).toHaveTextContent(/\d+ km\/h/);
@@ -50,4 +55,28 @@ it("shows the traffic light change in a Vietnamese preview", async () => {
   expect(light).toHaveAttribute("data-color", "red");
   fireEvent.change(seek, { target: { value: "8" } });
   expect(light).toHaveAttribute("data-color", "green");
+});
+
+it.each([
+  ["G", "red_light", "Traffic-light violation", 3, 4],
+  ["H", "freezing", "Vehicle freezing", 13, 14],
+] as const)("stops the read-only %s preview on the first %s and resets on rewind", async (id, kind, label, from, to) => {
+  const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <CampaignScenarioPreview scenario={demoScenarios.find(s => s.id === id)!} onBack={vi.fn()} />
+  </LocaleContext.Provider>);
+  const seek = await screen.findByRole<HTMLInputElement>("slider", { name: "Preview time" });
+  fireEvent.change(seek, { target: { value: String(from) } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(seek, { target: { value: seek.max } });
+  expect(screen.getByRole("alert")).toHaveTextContent(label);
+  expect(container.querySelector(".route-canvas")).toHaveAttribute("data-risk", kind);
+  expect(seek.valueAsNumber).toBeGreaterThan(from);
+  expect(seek.valueAsNumber).toBeLessThan(to);
+  if (kind === "red_light") {
+    expect(container.querySelector("[data-stop-line]")).toHaveAttribute("data-stop-line", "2403");
+    expect(screen.getByRole("group", { name: "Traffic light 2403" })).toHaveAttribute("data-color", "red");
+  } else expect(container.querySelector(".rc-marker")).toHaveTextContent("0 km/h");
+  fireEvent.click(screen.getByRole("button", { name: "Reset preview" }));
+  expect(seek.valueAsNumber).toBe(0);
+  expect(screen.queryByRole("alert")).toBeNull();
 });
