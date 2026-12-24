@@ -6,6 +6,7 @@ import { schemaUpdate } from "./teamSchemaEditor";
 export type TrajectoryVehicle = "ego" | "npc";
 export const maxTrajectoryPoints = 52;
 export const defaultEgoBlueprint = "vehicle.tesla.model3";
+export const fallbackEgoSpeedKmh = 30;
 
 export function trajectoryNpcIndex(content: TeamObject) {
   const actors = Array.isArray(content.actors) ? content.actors.map(teamObject) : [];
@@ -31,7 +32,7 @@ export function readTrajectorySpeed(content: TeamObject, vehicle: TrajectoryVehi
   if (vehicle === "ego") {
     const ego = teamObject(content.ego_vehicle);
     const speed = mapNumber(ego.target_speed_kmh, parameters) ?? mapNumber(ego.initial_speed_kmh, parameters);
-    return speed && speed >= 5 ? speed : 30;
+    return speed && speed >= 5 ? speed : fallbackEgoSpeedKmh;
   }
   return mapNumber(teamObject(entries(content.actors)[trajectoryNpcIndex(content)]).initial_speed_kmh, parameters) ?? 0;
 }

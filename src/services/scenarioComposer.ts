@@ -1,5 +1,7 @@
 import { mapChoiceIds } from "../data/mapNames";
-import { clearTimedSpeed } from "./scenarioPlayback";
+import { clearTimedSpeed, egoSpeedSettings, speedEdits } from "./scenarioPlayback";
+import { mapNumber } from "./teamMapGeometry";
+import { fallbackEgoSpeedKmh } from "./teamTrajectoryDraft";
 import { defaultWeatherPreset, scenarioWeather } from "./teamScenarioWeather";
 import { teamObject, teamString, type TeamDraft, type TeamJson, type TeamMap, type TeamObject, type TeamValidation } from "./teamContracts";
 
@@ -46,24 +48,48 @@ export function defaultRoute(name: string, count?: number) {
 }
 
 export function newScenarioContent(name: string, mapName: string, count?: number): TeamObject {
+  const speed = 60;
   return {
     schema_version: "1.0",
     metadata: { name, category: "free_driving" },
     source: { type: "manual" },
     map: { name: mapName },
-    route: defaultRoute(mapName, count),
-    ego_vehicle: { blueprint: fallbackVehicle, target_speed_kmh: 60 },
+    route: { ...defaultRoute(mapName, count), speed_limit_kmh: speed },
+    ego_vehicle: { blueprint: fallbackVehicle, target_speed_kmh: speed },
     traffic: {}, actors: [], events: [], parameters: {},
     weather: { preset: defaultWeatherPreset },
     execution: { seed: 42, timeout_s: 15 },
   };
 }
 
-// Preserve hidden template, import and parameter data. Only fill missing required fields.
+// Flow 2 reads route.speed_limit_kmh. A lowered speed must replace a stale peak.
+export function highestEgoSpeedKmh(content: TeamObject): number | undefined {
+  const ego = teamObject(content.ego_vehicle);
+  const parameters = teamObject(content.parameters);
+  const timeout = teamObject(content.execution).timeout_s ?? 15;
+  const { min, max } = egoSpeedSettings;
+  let peak = 0;
+  for (const setting of [ego.initial_speed_kmh, ego.target_speed_kmh]) {
+    const speed = mapNumber(setting, parameters);
+    if (speed !== undefined && speed <= max) peak = Math.max(peak, speed);
+  }
+  for (const edit of speedEdits(content, egoSpeedSettings)) {
+    if (typeof timeout === "number" && edit.at >= timeout) break;
+    peak = Math.max(peak, edit.speed);
+  }
+  return peak >= min ? peak : undefined;
+}
+
+// Preserve hidden template, import and parameter data when completing the editor payload.
 export function completeScenario(content: TeamObject, name: string, category: string): TeamObject {
   const metadata = teamObject(content.metadata);
+  const route = teamObject(content.route);
+  // Legacy drafts without Ego speed settings keep their explicit route limit.
+  // If both are missing use the same default as the 2D preview.
+  const limit = highestEgoSpeedKmh(content) ?? route.speed_limit_kmh ?? fallbackEgoSpeedKmh;
   return {
     ...content,
+    ...(content.route ? { route: { ...route, speed_limit_kmh: limit } } : {}),
     schema_version: content.schema_version ?? "1.0",
     metadata: { ...metadata, name: teamString(metadata.name).trim() || name, category: metadata.category || category },
     source: content.source ?? { type: "manual" },

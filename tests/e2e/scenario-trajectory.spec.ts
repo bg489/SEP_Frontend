@@ -104,7 +104,7 @@ test('draws independent paths, edits each speed, and saves both vehicles', async
   const saved = backend.drafts.get(ids.draft)?.content;
   expect(saved).toMatchObject({
     ego_vehicle: { blueprint: 'vehicle.audi.tt', target_speed_kmh: 45 },
-    route: { start: { spawn_point_index: 0 }, waypoints: [{ spawn_point_index: 1 }], goal: { spawn_point_index: 2 } },
+    route: { start: { spawn_point_index: 0 }, waypoints: [{ spawn_point_index: 1 }], goal: { spawn_point_index: 2 }, speed_limit_kmh: 45 },
     actors: [{ blueprint: 'vehicle.ford.mustang', spawn: { spawn_point_index: 3 }, behavior: 'scripted' }],
     events: [{ type: 'vehicle_crossing', actor_ref: 'npc_1', params: { speed_kmh: 21, destination: { spawn_point_index: 5 } } }],
     extensions: { canvasRoutes: { npc_1: [{ spawn_point_index: 4 }] } },
@@ -440,6 +440,7 @@ test('a paused speed change preserves the approach and accelerates only from the
   await expect(page.getByText('Ready to publish')).toBeVisible();
   expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
     ego_vehicle: { target_speed_kmh: 30 },
+    route: { speed_limit_kmh: 55 },
     extensions: { future: { retained: true }, canvasPlayback: { speeds: [{ id: 'ego', at: expect.closeTo(at, 5), speed: 55 }] } },
   });
 });
