@@ -14,7 +14,7 @@
 }
 .campaign-preview-heading .btn { font-size: 12px; }
 .campaign-preview-heading .btn svg { transform: rotate(180deg); }
-.campaign-preview-heading h3 { font-size: 17px; margin-right: auto; }
+.campaign-preview-heading h3 { font-size: 17px; margin-right: auto; overflow-wrap: anywhere; }
 .campaign-preview-heading span, .campaign-preview-legend span {
   display: inline-flex;
   align-items: center;

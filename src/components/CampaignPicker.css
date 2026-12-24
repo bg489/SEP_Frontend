@@ -16,8 +16,9 @@
 .cm-picker.cm-preview { width: min(1000px, 95vw); }
 .cm-picker > .cm-row { margin-bottom: 20px; }
 .cm-picker h2 { font-size: 21px; }
-.cm-picker form { display: grid; gap: 20px; }
-.cm-field { display: grid; gap: 8px; }
+.cm-picker form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.cm-field { display: grid; gap: 8px; min-width: 0; }
+.cm-picker [role="alert"] { overflow-wrap: anywhere; }
 .cm-field, .cm-picker legend { font-weight: 600; }
 .cm-picker fieldset { display: grid; gap: 10px; padding: 0; border: 0; margin: 0; min-width: 0; }
 .cm-picker legend { padding: 0; margin-bottom: 8px; }
@@ -47,10 +48,12 @@
 }
 .cm-option:hover { border-color: var(--scenario-focus); }
 .cm-option:has(:checked) { background: var(--scenario-selected); border-color: var(--scenario-accent); }
-.cm-option label { display: flex; align-items: center; flex: 1; cursor: pointer; padding: 15px 12px; gap: 12px; }
+.cm-option label { display: flex; align-items: center; flex: 1; cursor: pointer; padding: 15px 12px; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.cm-option label:has(:disabled) { opacity: .6; cursor: not-allowed; }
 .cm-option input { width: 18px; height: 18px; margin: 0; flex: none; }
 .cm-option small { font-size: 12px; line-height: 1.5; }
 .cm-option small:first-of-type { margin-left: 9px; white-space: nowrap; }
+.cm-option small:empty { display: none; }
 .cm-option small:last-child { display: block; margin-top: 4px; }
 .cm-picker button[type=submit] { margin-left: auto; }
 @media (max-width: 520px) {

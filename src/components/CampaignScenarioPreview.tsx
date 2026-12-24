@@ -1,10 +1,13 @@
+import { useEffect, useState } from "react";
 import { mapLabel } from "../data/mapNames";
+import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { useLocale } from "../localeContext";
 import type { DemoScenario } from "../services/campaignDemo";
 import { createDemoScene } from "../services/campaignScene";
-import { actorAppearance } from "../services/scenarioComposer";
+import { actorAppearance, editableActors } from "../services/scenarioComposer";
 import type { RoadData } from "../services/scenarioRoadPlanner";
-import type { TeamApiClient } from "../services/teamContracts";
+import { teamNumber, teamObject, teamString, type TeamApiClient, type TeamExecutionPackage, type TeamObject } from "../services/teamContracts";
+import { TeamScenarioService } from "../services/teamScenarios";
 import { Icon } from "./Icon";
 import { ScenarioRouteCanvas } from "./ScenarioRouteCanvas";
 import "./CampaignScenarioPreview.css";
@@ -24,29 +27,78 @@ const localMaps: TeamApiClient = {
 
 const noEdit = () => {};
 
-export function CampaignScenarioPreview({ scenario, onBack }: { scenario: DemoScenario; onBack: () => void }) {
-  const vi = useLocale().locale === "vi";
-  const { name, actors, seconds, content } = createDemoScene(scenario);
+type HeadingProps = { name: string; map: string; onBack: () => void };
 
+function Heading({ name, map, onBack }: HeadingProps) {
+  const vi = useLocale().locale === "vi";
+  return <div className="campaign-preview-heading">
+    <button className="btn btn-light" type="button" onClick={onBack}>
+      <Icon name="arrow-right" size={15} />{vi ? "Quay lại" : "Back"}
+    </button>
+    <h3>{name}</h3>
+    {map && <span><Icon name="map" size={15} />{map}</span>}
+    <span><Icon name="eye" size={15} />{vi ? "Chỉ xem" : "Read-only"}</span>
+  </div>;
+}
+
+function Legend({ content, peak }: { content: TeamObject; peak?: number }) {
+  const vi = useLocale().locale === "vi";
+  const actors = editableActors(content);
+  return <div className="campaign-preview-legend">
+    {["ego", ...actors.map(actor => teamString(actor.id))].map(id => {
+      const { label, color } = actorAppearance(content, id);
+      return <span key={id}><i style={{ backgroundColor: color }} />{label}</span>;
+    })}
+    {peak !== undefined && actors.length > 0 && <span>{vi
+      ? `Cùng làn và hướng với Ego trên cùng đoạn đường · tối đa ${peak}/${actors.length} xe NPC (ước tính)`
+      : `Up to ${peak}/${actors.length} NPC vehicles share Ego’s lane and direction (est.)`}</span>}
+  </div>;
+}
+
+export function CampaignScenarioPreview({ scenario, onBack }: { scenario: DemoScenario; onBack: () => void }) {
+  const { name, seconds, content } = createDemoScene(scenario);
   return <div className="campaign-scenario-preview">
-    <div className="campaign-preview-heading">
-      <button className="btn btn-light" type="button" onClick={onBack}>
-        <Icon name="arrow-right" size={15} />{vi ? "Quay lại" : "Back"}
-      </button>
-      <h3>{scenario.name}</h3>
-      <span><Icon name="map" size={15} />{mapLabel(name)}</span>
-      <span><Icon name="eye" size={15} />{vi ? "Chỉ xem" : "Read-only"}</span>
-    </div>
+    <Heading name={scenario.name} map={mapLabel(name)} onBack={onBack} />
     <ScenarioRouteCanvas key={scenario.id} client={localMaps} content={content} readOnly activeActor="ego"
       onChange={noEdit} onSelectActor={noEdit} durationSeconds={seconds} />
-    <div className="campaign-preview-legend">
-      {["ego", ...actors.map(actor => actor.id)].map(id => {
-        const { label, color } = actorAppearance(content, id);
-        return <span key={id}><i style={{ backgroundColor: color }} />{label}</span>;
-      })}
-      {actors.length > 0 && <span>{vi
-        ? `Cùng làn và hướng với Ego trên cùng đoạn đường · tối đa ${scenario.values[1]}/${actors.length} xe NPC (ước tính)`
-        : `Up to ${scenario.values[1]}/${actors.length} NPC vehicles share Ego’s lane and direction (est.)`}</span>}
-    </div>
+    <Legend content={content} peak={scenario.values[1]} />
+  </div>;
+}
+
+export function ReadyScenarioPreview({ client, versionId, ...heading }: HeadingProps & {
+  client: TeamApiClient; versionId: string;
+}) {
+  const vi = useLocale().locale === "vi";
+  const oracle = useScenarioOracle(client);
+  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{ versionId: string; retry: number; data?: TeamExecutionPackage }>();
+  useEffect(() => {
+    let current = true;
+    // An editor draft can be newer than the selected version. Preview only
+    // the immutable package the runner receives, with parameters resolved.
+    void Promise.resolve().then(async () => {
+      if (!current) return;
+      const data = await new TeamScenarioService(client).executionPackage(versionId);
+      if (current) setResult({ versionId, retry, data: data.scenarioVersionId === versionId ? data : undefined });
+    }).catch(() => { if (current) setResult({ versionId, retry }); });
+    return () => { current = false; };
+  }, [client, versionId, retry]);
+  const ready = result?.versionId === versionId && result.retry === retry;
+  const data = ready ? result.data : undefined;
+  const content = data?.resolvedContent;
+  return <div className="campaign-scenario-preview">
+    <Heading {...heading} />
+    {!ready ? <p role="status">{vi ? "Đang tải kịch bản…" : "Loading scenario…"}</p>
+      : !content || !data?.runnable || !teamString(teamObject(content.map).name) ? <div className="cm-row" role="alert">
+        <span>{vi ? "Không thể xem trước kịch bản." : "Could not preview this scenario."} {data?.issues?.join(" ")}</span>
+        <button type="button" className="btn btn-light" onClick={() => setRetry(n => n + 1)}>
+          {vi ? "Thử lại" : "Try again"}
+        </button>
+      </div> : <>
+        <ScenarioRouteCanvas key={versionId} client={client} content={content} readOnly activeActor="ego"
+          onChange={noEdit} onSelectActor={noEdit} durationSeconds={teamNumber(teamObject(content.execution).timeout_s)}
+          previewRules={oracle.rules} rulesLoading={oracle.loading} />
+        <Legend content={content} />
+      </>}
   </div>;
 }
