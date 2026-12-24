@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CampaignManagement } from "../components/CampaignManagement";
+import { CampaignAnalysis } from "../components/CampaignAnalysis";
 import { LocaleContext } from "../localeContext";
-import { initialCampaigns } from "../services/campaignDemo";
+import { analyzeCampaign, demoScenarios, initialCampaigns } from "../services/campaignDemo";
 
 function openCampaigns(onNotify = vi.fn()) {
   return render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
@@ -17,6 +18,21 @@ const action = (group: string, name: string) => within(screen.getByRole("group",
 const finish = () => act(() => { vi.advanceTimersByTime(1000); });
 
 afterEach(() => { vi.useRealTimers(); });
+
+it("explains a missing speed limit without inventing a value or hiding a genuine zero", () => {
+  const samples = demoScenarios.slice(0, 3);
+  const scenarios = samples.map((s, i) => ({
+    ...s, versionId: s.id, warnings: [], isDefault: true, values: [i ? s.values[0] : null, ...s.values.slice(1)],
+  }));
+  render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <CampaignAnalysis campaign={initialCampaigns[0]} unlockedStep={0} scenarios={scenarios}
+      analysis={{ ...analyzeCampaign(samples), active: [false, true, false, true, false], accepted: [] }}
+      onChange={vi.fn()} onPublish={vi.fn()} onRecalculate={vi.fn()} onSave={vi.fn()} />
+  </LocaleContext.Provider>);
+  expect(screen.getByText("Missing")).toBeVisible();
+  expect(screen.getByText(/missing speed limit excludes this column/)).toBeVisible();
+  expect(screen.getAllByRole("cell", { name: "0" }).length).toBeGreaterThan(0);
+});
 
 it("unlocks each step only after processing and retains progress when revisiting or reloading", () => {
   vi.useFakeTimers();

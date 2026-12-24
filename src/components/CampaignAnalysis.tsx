@@ -64,7 +64,7 @@ function Vectors({ scenarios, analysis, scaled }: CampaignRanking & { scaled: bo
         <tbody>{scenarios.map((scenario, i) => <tr key={scenario.id}>
           <ScenarioName scenario={scenario} />
           {(scaled ? analysis.normalized[i] : scenario.values).map((value, col) =>
-            <td key={col}>{format(value)}</td>)}
+            <td key={col}>{!scaled && value == null ? <small>{vi ? "Thiếu dữ liệu" : "Missing"}</small> : format(value)}</td>)}
         </tr>)}</tbody>
         {scaled && <tfoot><tr>
           <th scope="row">{vi ? "Khoảng gốc" : "Original min–max"}</th>
@@ -72,6 +72,10 @@ function Vectors({ scenarios, analysis, scaled }: CampaignRanking & { scaled: bo
         </tr></tfoot>}
       </table>
     </div>
+    {!scaled && scenarios.some(s => s.values[0] == null) && <small>
+      {vi ? "Thiếu giới hạn tốc độ nên cả chiến dịch bỏ qua cột này khi tính khoảng cách. Hãy lưu lại kịch bản, xuất bản và chọn phiên bản mới."
+        : "A missing speed limit excludes this column from all campaign distances. Save and republish the affected scenarios, then select the new versions."}
+    </small>}
     {scaled && excluded.length > 0 && <small>
       {vi ? "Không tính vào khoảng cách do thiếu dữ liệu hoặc cùng giá trị" : "Excluded from distance due to missing or constant values"}
       {" · "}{excluded.join(", ")}
