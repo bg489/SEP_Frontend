@@ -17,6 +17,7 @@ import { useLocale } from "./localeContext";
 import { demoMapIds, mapChoiceIds, mapLabel } from "./data/mapNames";
 import { ScenarioDashboard } from "./components/ScenarioDashboard";
 import { CampaignManagement } from "./components/CampaignManagement";
+import { Flow2Campaigns } from "./components/Flow2Campaigns";
 import { TeamScenarioWorkspace } from "./components/TeamScenarioWorkspace";
 import { TeamOperationsWorkspace } from "./components/TeamOperationsWorkspace";
 import { TeamOverview } from "./components/TeamOverview";
@@ -1245,7 +1246,9 @@ function AppContent() {
           {usesTeamBackend && isScenarioManagement && <TeamScenarioWorkspace
             admin={role === "Administrator"}
             key={page === "scenario-editor" ? editorScenarioId : page} service={teamScenarios} page={page} initialScenarioId={page === "scenario-editor" ? editorScenarioId : undefined} onNotify={notify} />}
-          {isCampaignManagement && <CampaignManagement key={overviewAccount} account={overviewAccount} onNotify={notify} />}
+          {isCampaignManagement && (usesTeamBackend
+            ? <Flow2Campaigns key={overviewAccount} client={sagaTeamClient} onNotify={notify} />
+            : <CampaignManagement key={overviewAccount} account={overviewAccount} onNotify={notify} />)}
           {usesTeamBackend && !isCampaignManagement && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
             client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onNotify={notify} />}
           {usesTeamBackend && page === "backend-data" && <BackendDataWorkspace client={sagaTeamClient} role={role} onRefreshSession={async () => { await api.backendRefreshSession(); dispatch(bootstrapAuthRequested()); }} />}
