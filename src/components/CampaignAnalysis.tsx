@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "../localeContext";
 import { analyzeCampaign, demoScenarios, type DemoCampaign, type DemoScenario } from "../services/campaignDemo";
 import { Icon } from "./Icon";
@@ -7,6 +8,7 @@ type Analysis = ReturnType<typeof analyzeCampaign>;
 type AnalysisProps = { scenarios: DemoScenario[]; analysis: Analysis };
 type Props = {
   campaign: DemoCampaign;
+  unlockedStep: number;
   onChange: (next: DemoCampaign) => void;
   onSave: () => void;
   onPublish: () => void;
@@ -27,7 +29,7 @@ function Vectors({ scenarios, analysis, scaled }: AnalysisProps & { scaled: bool
   const seconds = vi ? "Giây · ước tính" : "Seconds · est.";
   const features = [
     [vi ? "Giới hạn tốc độ" : "Speed limit", "km/h", collision],
-    [vi ? "Xe cùng lúc" : "Concurrent vehicles", vi ? "Cùng đoạn đường · ước tính" : "Same segment · est.",
+    [vi ? "Số xe NPC cùng lúc tối đa" : "Peak concurrent NPCs", vi ? "Cùng làn và hướng với Ego · ước tính" : "Ego’s lane and direction · est.",
       vi ? "Va chạm · Lấn làn" : "Collision · Lane invasion"],
     [vi ? "TTC nhỏ nhất" : "Min. TTC", seconds, collision],
     [vi ? "Ép đổi đèn" : "Light overrides", vi ? "Số lệnh" : "Commands",
@@ -60,7 +62,7 @@ function Vectors({ scenarios, analysis, scaled }: AnalysisProps & { scaled: bool
         </tr>)}</tbody>
         {scaled && <tfoot><tr>
           <th scope="row">{vi ? "Khoảng gốc" : "Original min–max"}</th>
-          {analysis.min.map((value, i) => <td key={i}>{value} – {analysis.max[i]}</td>)}
+          {analysis.min.map((value, i) => <td key={i}>{format(value)} – {format(analysis.max[i])}</td>)}
         </tr></tfoot>}
       </table>
     </div>
@@ -146,14 +148,30 @@ function PriorityList({ scenarios, analysis, confirmed }: AnalysisProps & { conf
   </>;
 }
 
-export function CampaignAnalysis({ campaign, onChange, onSave, onPublish, onNotify }: Props) {
+export function CampaignAnalysis({ campaign, unlockedStep, onChange, onSave, onPublish, onNotify }: Props) {
   const vi = useLocale().locale === "vi";
   const labels = vi ? ["Vector", "Min–max", "Đa dạng và rủi ro", "Xếp ưu tiên"]
     : ["Vector", "Min–max", "Diversity & risk", "Prioritization"];
   const { step, confirmed, published, scenarioIds } = campaign;
   const scenarios = scenarioIds.map(id => demoScenarios.find(s => s.id === id)!);
   const analysis = analyzeCampaign(scenarios);
-  const move = (step: number) => onChange({ ...campaign, step });
+  const [busy, setBusy] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  // This component is keyed by campaign. Cancel outstanding mock work when switching.
+  useLayoutEffect(() => () => window.clearTimeout(timer.current), []);
+  function processStep(nextCampaign: DemoCampaign, message?: string) {
+    if (timer.current !== undefined) return;
+    setBusy(true);
+    timer.current = window.setTimeout(() => {
+      timer.current = undefined;
+      setBusy(false);
+      onChange(nextCampaign);
+      if (message) onNotify(message);
+    }, 650);
+  }
+  function move(target: number) {
+    if (target !== step) processStep({ ...campaign, step: target });
+  }
   const next = analysis.rounds[confirmed];
   const pair = confirmed > 0 && next?.length === 2;
   const first = next && scenarios[next[0].index].name;
@@ -164,24 +182,26 @@ export function CampaignAnalysis({ campaign, onChange, onSave, onPublish, onNoti
   const confirm = <div className="cm-row cm-confirm">
     <strong>{question}</strong>
     <div className="cm-actions">
-      <button className="btn btn-light" onClick={() => {
-        onChange({ ...campaign });
-        onNotify(vi ? "Đã tính lại. Dữ liệu mẫu và thứ tự giữ nguyên." : "Recalculated with the same sample data. The order is unchanged.");
-      }}>{vi ? "Tính lại" : "Calculate again"}</button>
+      <button className="btn btn-light" onClick={() => processStep(campaign,
+        vi ? "Đã tính lại. Dữ liệu mẫu và thứ tự giữ nguyên." : "Recalculated with the same sample data. The order is unchanged."
+      )}>{vi ? "Tính lại" : "Calculate again"}</button>
       <button className="btn btn-primary" onClick={() =>
-        onChange({ ...campaign, step: 3, confirmed: confirmed + (pair ? 2 : 1) })}>{vi ? "Có" : "Yes"}</button>
+        processStep({ ...campaign, step: 3, confirmed: confirmed + (pair ? 2 : 1) })}>{vi ? "Có" : "Yes"}</button>
     </div>
   </div>;
   const save = !published && <button className="btn btn-light" onClick={onSave}>{vi ? "Lưu" : "Save"}</button>;
 
   return <section className="cm-analysis" aria-label={campaign.name}>
     <div className="cm-steps" role="group" aria-label={vi ? "Các bước phân tích" : "Analysis steps"}>
-      {labels.map((label, index) => <button key={index} disabled={index === 3 && !confirmed}
+      {labels.map((label, index) => <button key={index} disabled={busy || index > unlockedStep}
         aria-current={step === index ? "step" : undefined} onClick={() => move(index)}>
-        <span aria-hidden="true">{index + 1}</span>{label}
+        <span aria-hidden="true">{index < unlockedStep ? <Icon name="check" size={14} /> : index + 1}</span>{label}
       </button>)}
     </div>
-    <div className="cm-body">
+    {busy && <div className="cm-loading" role="status">
+      <i className="button-spinner" aria-hidden="true" />{vi ? "Đang xử lý…" : "Processing…"}
+    </div>}
+    <fieldset className="cm-body" aria-label={labels[step]} disabled={busy} aria-busy={busy}>
       {step < 2 && <>
         <Vectors scenarios={scenarios} analysis={analysis} scaled={step === 1} />
         <div className="cm-actions">{save}
@@ -204,6 +224,6 @@ export function CampaignAnalysis({ campaign, onChange, onSave, onPublish, onNoti
             <button className="btn btn-primary" onClick={onPublish}>{vi ? "Xuất bản" : "Publish"}</button>
           </div>}
       </>}
-    </div>
+    </fieldset>
   </section>;
 }

@@ -16,10 +16,13 @@ test('Test Engineer ranks the four demo scenarios and publishes only in this bro
   await expect(main.getByRole('table').locator('thead tr').last().locator('th')).toHaveCount(6);
   await expect(main).not.toContainText(/wind|wetness|weather/i);
 
-  await steps.getByRole('button', { name: 'Min–max' }).click();
-  await expect(main.locator('tbody tr').first().locator('td')).toHaveText(['0.5', '1', '0', '0', '1']);
-  await steps.getByRole('button', { name: 'Diversity & risk' }).click();
-  await expect(main.getByRole('table', { name: 'Euclidean distance' }).locator('tbody tr').first()).toContainText('2.062');
+  await expect(steps.getByRole('button', { name: 'Min–max' })).toBeDisabled();
+  await expect(steps.getByRole('button', { name: 'Diversity & risk' })).toBeDisabled();
+  await main.locator('.cm-body').getByRole('button', { name: 'Min–max' }).click();
+  await expect(main.locator('tbody tr').first().locator('td')).toHaveText(['0.5', '1', '0', '0', '0']);
+  await expect(steps.getByRole('button', { name: 'Diversity & risk' })).toBeDisabled();
+  await main.locator('.cm-body').getByRole('button', { name: 'Diversity & risk' }).click();
+  await expect(main.getByRole('table', { name: 'Euclidean distance' }).locator('tbody tr').first()).toContainText('1.5');
   await expect(main.getByRole('table', { name: 'Risk by scenario' }).locator('tr').filter({ hasText: 'Signal change' })).toContainText('0.5 *');
   await expect(main.getByText('Start with Lead vehicle brakes?')).toBeVisible();
   await button('Calculate again').click();
@@ -30,7 +33,7 @@ test('Test Engineer ranks the four demo scenarios and publishes only in this bro
   await expect(main.getByText('Add Sudden cut-in and Lane merge in this order?')).toBeVisible();
   await button('Yes').click();
   const ranked = main.getByRole('list', { name: 'Final list' }).getByRole('listitem');
-  await expect(ranked).toHaveText([/Lead vehicle brakes.*First scenario/, /Signal change.*1.2027/, /Sudden cut-in.*0.9997/, /Lane merge.*0.4946/]);
+  await expect(ranked).toHaveText([/Lead vehicle brakes.*First scenario/, /Signal change.*0\.95/, /Sudden cut-in.*0\.8872/, /Lane merge.*0\.3794/]);
   await button('Save').click();
   await button('Publish').click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
@@ -65,7 +68,7 @@ test('create keeps selections while sorting, browsing pages and previewing local
   await expect(picker.getByRole('checkbox', { name: 'Busy junction' })).toBeChecked();
   await expect(picker.getByLabel('Campaign name')).toHaveValue('City traffic');
   await picker.getByLabel('Sort scenarios').selectOption('old');
-  await expect(picker.getByRole('checkbox').first()).toHaveAccessibleName('Queue ahead');
+  await expect(picker.getByRole('checkbox').first()).toHaveAccessibleName('Late red light');
   await picker.getByLabel('Search scenarios').fill('brakes');
   await expect(picker.getByRole('checkbox')).toBeChecked();
   await expect(create).toHaveText('Create (2)');
@@ -110,6 +113,21 @@ test('creating a campaign requires at least three selected scenarios even after 
   await create.click();
   await expect(page.getByRole('button', { name: /Morning traffic/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('tbody tr')).toHaveCount(4);
+});
+
+test('the read-only previews pause on the signal and unexpected stop examples', async ({ workspace: page }) => {
+  await page.getByRole('button', { name: 'Create campaign' }).click();
+  const picker = page.getByRole('dialog');
+  for (const [name, violation] of [['Late red light', 'Traffic-light violation'], ['Unexpected stop', 'Vehicle freezing']]) {
+    await picker.getByLabel('Search scenarios').fill(name);
+    await picker.getByRole('button', { name: 'Preview ' + name }).click();
+    const slider = picker.getByRole('slider', { name: 'Preview time' });
+    await expect(slider).toBeEnabled();
+    await slider.press('End');
+    await expect(picker.getByRole('alert')).toContainText(violation);
+    await expect(picker.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+    await picker.getByRole('button', { name: 'Back', exact: true }).click();
+  }
 });
 
 test('Vietnamese layout keeps tables and the selector inside a narrow viewport', async ({ workspace: page }) => {

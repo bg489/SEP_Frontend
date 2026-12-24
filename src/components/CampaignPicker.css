@@ -21,7 +21,7 @@
 .cm-field, .cm-picker legend { font-weight: 600; }
 .cm-picker fieldset { display: grid; gap: 10px; padding: 0; border: 0; margin: 0; min-width: 0; }
 .cm-picker legend { padding: 0; margin-bottom: 8px; }
-.cm-picker :is(input:not([type=checkbox]), select) {
+.cm-picker .cm-field input, .cm-filters :is(input, select) {
   display: block;
   width: 100%;
   min-width: 0;
@@ -33,11 +33,11 @@
   border: 1px solid var(--scenario-line);
   border-radius: 9px;
 }
-.cm-picker input::placeholder { color: var(--scenario-muted); }
+.cm-picker input::placeholder, .cm-filters input::placeholder { color: var(--scenario-muted); }
 .cm-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 25%); gap: 10px; }
 .cm-filters label { display: flex; align-items: center; position: relative; }
-.cm-filters svg { position: absolute; left: 11px; color: var(--scenario-muted); }
-.cm-picker .cm-filters input[type=search] { padding-left: 35px; }
+.cm-filters svg { position: absolute; left: 11px; pointer-events: none; color: var(--scenario-muted); }
+.cm-filters input[type=search] { padding-left: 35px; }
 .cm-option {
   display: flex;
   align-items: center;

@@ -1,4 +1,5 @@
 .cm-analysis {
+  position: relative;
   background: white;
   border: 1px solid var(--scenario-line);
   border-radius: var(--radius);
@@ -36,15 +37,33 @@
   background: var(--scenario-surface);
 }
 .cm-steps button:not(:disabled):hover { background: var(--scenario-surface); }
+.cm-steps button:disabled { cursor: not-allowed; opacity: .56; }
 .cm-steps button[aria-current="step"] { background: var(--scenario-selected); color: var(--scenario-accent-hover); }
 .cm-steps [aria-current] span { color: white; background: var(--scenario-accent); border-color: transparent; }
 .cm-body {
+  margin: 0;
+  border: 0;
+  min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   padding: clamp(14px, 2cqi, 24px);
   gap: 18px;
   font-variant-numeric: tabular-nums;
 }
+.cm-body[aria-busy=true] { opacity: .22; }
+.cm-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  color: var(--scenario-accent-hover);
+  font-weight: 600;
+  cursor: progress;
+}
+.cm-loading .button-spinner { border-color: var(--scenario-line); border-top-color: currentColor; }
 .cm-body h2 { font-size: 17px; }
 .cm-body small { font-size: 12px; }
 .cm-scroll { overflow-x: auto; }
