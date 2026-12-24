@@ -14,7 +14,12 @@ for (const role of ['TEST_ENGINEER', 'ADMIN', 'SCENARIO_ENGINEER', 'TEST_REVIEWE
     test('shows cancellation only for authorised roles and cancellable campaigns', async ({ workspace: page, operations }) => {
       if (role === 'TEST_ENGINEER' || role === 'SCENARIO_ENGINEER') {
         await expect(campaignRow(page)).toHaveCount(0);
-        expect(operations.matching('GET', '/api/v1/campaigns')).toHaveLength(0);
+        if (role === 'TEST_ENGINEER') {
+          await expect.poll(() => operations.matching('GET', '/api/v1/campaigns').length).toBeGreaterThan(0);
+          await expect(page.getByRole('button', { name: cancelButton, exact: true })).toHaveCount(0);
+        } else {
+          expect(operations.matching('GET', '/api/v1/campaigns')).toHaveLength(0);
+        }
         expect(operations.matching('POST', cancelPath)).toHaveLength(0);
         return;
       }

@@ -43,6 +43,8 @@ const create = { name: 'Contract-only campaign', description: 'No backend writes
 await request('create campaign', () => api.createCampaign(create), 'POST', '/api/v1/campaigns', create);
 const patch = { name: 'Updated', description: '', strategy: 'risk_first', scenarioVersionIds: [versionId], sutType: 'autopilot', sutBehavior: 'normal', sutCarlaVersion: '0.9.16', iterations: 20, baseSeed: null };
 await request('patch all campaign fields', () => api.updateCampaign(campaignId, patch), 'PATCH', `/api/v1/campaigns/${campaignId}`, patch);
+await request('publish reviewed campaign', () => api.publishCampaign(campaignId, [versionId]), 'POST',
+  `/api/v1/campaigns/${campaignId}/publish`, { expectedOrder: [versionId] });
 await request('start campaign', () => api.startCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/start`);
 await request('rerun campaign', () => api.rerunCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/rerun`);
 await request('cancel campaign', () => api.cancelCampaign(campaignId), 'POST', `/api/v1/campaigns/${campaignId}/cancel`);
@@ -122,8 +124,8 @@ await assert.rejects(failing.reevaluateRun(runId, oracleConfigId), reason => rea
 await assert.rejects(failing.rerunRun(campaignId, runId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.cancelCampaign(campaignId), reason => reason === failed); assertions += 1;
 await assert.rejects(failing.runTelemetry(runId), reason => reason === failed); assertions += 1;
-equal(expectedEndpoints.size, 18, 'all 18 owned HTTP method/route contracts are exercised');
+equal(expectedEndpoints.size, 19, 'all 19 owned HTTP method/route contracts are exercised');
 equal(create.scenarioVersionIds, [versionId], 'factory does not mutate caller campaign data');
-console.log(`Operations contracts: ${expectedEndpoints.size}/18 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
+console.log(`Operations contracts: ${expectedEndpoints.size}/19 endpoint contracts passed; ${assertions} assertions passed; zero backend/network calls.`);
 console.log('ASX_COVERAGE:' + JSON.stringify(calls.map(call => `${call.method} ${call.path}`)));
 for (const endpoint of [...expectedEndpoints].sort()) console.log(`  ${endpoint}`);
