@@ -49,6 +49,10 @@
 }
 .cm-card strong { min-width: 0; flex: 1; overflow-wrap: anywhere; font-size: 16px; }
 .cm-card small { font-size: 13px; line-height: 1.45; }
+.cm-card small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cm-empty[role=alert] { color: #9a3527; border-color: #e7bdb5; overflow-wrap: anywhere; }
+.cm-empty[role=status] { justify-content: center; min-height: 105px; }
+.cm-empty .button-spinner { border-color: var(--scenario-line); border-top-color: currentColor; }
 .cm-card .cm-row { min-height: 22px; flex-wrap: nowrap; }
 .cm-card:hover { border-color: var(--scenario-focus); }
 .cm-card[aria-pressed=true] {
