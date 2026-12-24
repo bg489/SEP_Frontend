@@ -1,10 +1,12 @@
 import { previewHz, type ActorMotion } from "./scenarioMotion";
 import type { CanvasActor } from "./scenarioRoutes";
+import type { LaneCrossing, SolidMarkings } from "./scenarioLaneMarkings";
 import type { SignalStop } from "./scenarioSignals";
 import type { scenarioSimulation } from "./scenarioSimulation";
 import { mapDistance } from "./teamMapGeometry";
 
 export interface DrivingRules {
+  laneInvasion: boolean;
   redLight: boolean;
   freezing: boolean;
   freezingMaxStillS: number;
@@ -12,6 +14,7 @@ export interface DrivingRules {
 }
 
 export type DrivingRisk =
+  | { kind: "lane_invasion"; actorId: string; at: number; crossing: LaneCrossing }
   | { kind: "red_light"; actorId: string; at: number; stop: SignalStop }
   | { kind: "freezing"; actorId: string; at: number; stillFor: number };
 
@@ -44,20 +47,30 @@ function tailCrosses(previous: Pose, current: Pose, stop: SignalStop, extent: nu
     current.distance - 0.8 * extent >= stop.distance;
 }
 
+// Limit yaw per metre using an estimated wheelbase (60% of length) and
+// 35° steering. Wrap at ±180° to follow the shorter turn.
+function boundedYaw(from: number, to: number, limit: number) {
+  const delta = ((to - from) % 360 + 540) % 360 - 180;
+  return from + Math.max(-limit, Math.min(limit, delta));
+}
+
 /** Run once per timeline edit, independent of frame rate, scrubbing or pauses. */
 export function firstDrivingRisk(actors: readonly CanvasActor[], duration: number, rules: DrivingRules,
-  simulation: Simulation): DrivingRisk | null {
+  simulation: Simulation, markings?: SolidMarkings): DrivingRisk | null {
   const ego = actors.find(actor => actor.kind === "ego");
   if (!ego || ego.path.length < 2 || duration <= 0) return null;
   const motion = simulation.motions.get(ego.id);
   const stops = simulation.stops.get(ego.id) ?? [];
-  if (!motion?.segments.length || (!rules.freezing && (!rules.redLight || !stops.length))) return null;
+  const stripes = rules.laneInvasion ? markings : undefined;
+  if (!motion?.segments.length || (!stripes && !rules.freezing && (!rules.redLight || !stops.length))) return null;
 
   const extent = motion.segments[0].size[0];
+  const yawPerMetre = Math.tan(35 * Math.PI / 180) * 180 / (Math.PI * 1.2 * extent);
   const goal = ego.path[ego.path.length - 1];
   const end = Math.min(duration, motion.arrival ?? duration);
   const startTick = Math.max(1, Math.ceil(simulation.warmup * previewHz));
   let previous = motion.positionAt((startTick - 1) / previewHz);
+  let footprint = previous;
   let next = 0;
   let pending: { stop: SignalStop; entry: Pose; crossed: boolean } | undefined;
   let stillSince: number | undefined;
@@ -66,6 +79,18 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
     const at = tick / previewHz;
     const pose = motion.positionAt(at);
     if (!pose) break;
+    if (stripes && footprint && pose.distance > footprint.distance) {
+      // GRP joins can change bearing by 35° in a single frame. Anticipate
+      // the next two ticks when the turn would otherwise be too sharp, then
+      // enforce the same steering limit from the previous pose.
+      const ahead = motion.positionAt(at + 2 / previewHz) ?? pose;
+      const target = boundedYaw(ahead.yaw, pose.yaw, (ahead.distance - pose.distance) * yawPerMetre);
+      const yaw = boundedYaw(footprint.yaw, target, (pose.distance - footprint.distance) * yawPerMetre);
+      const current = { ...pose, yaw };
+      const crossing = stripes.crossing(footprint, current, extent, motion.segments[0].size[1]);
+      if (crossing) return { kind: "lane_invasion", at, actorId: ego.id, crossing };
+      footprint = current;
+    }
     const speed = pose.speed / 3.6;
     const front = pose.distance + extent;
     while (next < stops.length && stops[next].distance < front - epsilon) {

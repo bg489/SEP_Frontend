@@ -2,6 +2,7 @@ import { collisionTime } from "./runTelemetry";
 import type { CanvasActor } from "./scenarioRoutes";
 import { buildMotion, type ActorMotion, type MotionSegment } from "./scenarioMotion";
 import { firstDrivingRisk, type DrivingRisk, type DrivingRules } from "./scenarioDrivingChecks";
+import type { SolidMarkings } from "./scenarioLaneMarkings";
 import type { scenarioSimulation } from "./scenarioSimulation";
 
 interface ContactRules {
@@ -131,8 +132,8 @@ export function firstPreviewRisk(actors: readonly CanvasActor[], duration: numbe
 
 /** The same motion, light program and simulation clock drive both maps. */
 export function firstSimulationRisk(actors: readonly CanvasActor[], duration: number, rules: PreviewRules,
-  simulation: ReturnType<typeof scenarioSimulation>): PreviewRisk | null {
+  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings): PreviewRisk | null {
   const contact = firstPreviewRisk(actors, duration, rules, simulation.motions);
-  const driving = firstDrivingRisk(actors, contact?.at ?? duration, rules, simulation);
+  const driving = firstDrivingRisk(actors, contact?.at ?? duration, rules, simulation, markings);
   return contact && (!driving || contact.at <= driving.at) ? contact : driving;
 }

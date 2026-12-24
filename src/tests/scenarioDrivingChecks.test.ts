@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { changeLight, setTimedSpeed } from "../services/scenarioPlayback";
 import { firstSimulationRisk } from "../services/scenarioPreviewRisk";
 import type { CanvasActor } from "../services/scenarioRoutes";
-import type { TrafficSignal } from "../services/scenarioSignals";
+import { scenarioSignals, type TrafficSignal } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { scenarioOracle } from "../services/teamScenarioOracle";
 import type { TeamObject } from "../services/teamContracts";
+import { loadScenarioRoads } from "../services/loadScenarioRoads";
+import { SolidMarkings } from "../services/scenarioLaneMarkings";
 
 const ego: CanvasActor = {
   id: "ego", kind: "ego", blueprint: "vehicle.tesla.model3", speed: 36, min: 5, max: 130,
@@ -21,6 +23,52 @@ function risk(content: TeamObject, duration = 25, signals: TrafficSignal[] = [],
   const simulation = scenarioSimulation(content, actors, [], [], signals, duration);
   return firstSimulationRisk(actors, duration, checks, simulation);
 }
+
+describe("lane-invasion preview", () => {
+  it("keeps the car within its lane through overlapping samples and the Town 3 roundabout exit", async () => {
+    const planner = await loadScenarioRoads("Town03");
+    const start = { x: -2.648, y: -50.371, z: 0.275 };
+    const goal = { x: 44.424, y: 7.184, z: 0.275 };
+    const path = planner.playbackPath(start, planner.trace([start, goal])!);
+    const actors = [{ ...ego, path }];
+    const simulation = scenarioSimulation({}, actors, [], [], scenarioSignals("Town03"), 25);
+    expect(firstSimulationRisk(actors, 25, rules, simulation, planner.markings)).toBeNull();
+  });
+
+  it("detects a bus overhang across the solid marking on the Town 10 bend, but allows a shorter car", async () => {
+    const planner = await loadScenarioRoads("Town10HD");
+    const start = { index: 9, x: -114.589, y: 70.06, z: 0.6 };
+    const goal = { index: 14, x: -56.866, y: 140.536, z: 0.6 };
+    const path = planner.playbackPath(start, planner.trace([start, goal])!);
+    const actor = { ...ego, path, blueprint: "vehicle.mitsubishi.fusorosa" };
+    const evaluate = (vehicle: CanvasActor, checks = rules) => {
+      const simulation = scenarioSimulation({}, [vehicle], [], [], scenarioSignals("Town10HD"), 60);
+      return firstSimulationRisk([vehicle], 60, checks, simulation, planner.markings);
+    };
+    const hit = evaluate(actor);
+    expect(hit).toMatchObject({ kind: "lane_invasion", actorId: "ego", at: 5.75 });
+    expect(evaluate(actor, { ...rules, laneInvasion: false })).toBeNull();
+    expect(evaluate({ ...ego, path })).toBeNull();
+  });
+
+  it("sweeps the ego corners and excludes markings above or outside the crossing", () => {
+    const marks = new SolidMarkings([[[16, 0, 0], [16, 2, 0]]]);
+    const from = { x: 13, y: 0, z: 0, yaw: 0 }, to = { ...from, x: 15 };
+    expect(marks.crossing(from, to, 2, 1)?.point).toMatchObject({ x: 16, y: 1 });
+    expect(marks.crossing({ ...from, z: 5 }, { ...to, z: 5 }, 2, 1)).toBeNull();
+    expect(marks.crossing({ ...from, y: 4 }, { ...to, y: 4 }, 2, 1)).toBeNull();
+  });
+
+  it("respects warmup and does not displace an earlier collision", () => {
+    const marks = new SolidMarkings([[[40, -5, 0], [40, 5, 0]]]);
+    const early = scenarioSimulation({ execution: { warmup_s: 5 } }, [ego], [], [], [], 10);
+    expect(firstSimulationRisk([ego], 10, rules, early, marks)).toBeNull();
+    const npc: CanvasActor = { ...ego, kind: "vehicle", id: "npc", speed: 0, path: [{ x: 30, y: 0 }] };
+    const actors = [ego, npc];
+    const simulation = scenarioSimulation({}, actors, [], [], [], 10);
+    expect(firstSimulationRisk(actors, 10, { ...rules, ttc: false }, simulation, marks)?.kind).toBe("collision");
+  });
+});
 
 describe("CARLA traffic-light preview", () => {
   it("requires a red crossing and continued motion, even without any NPC", () => {

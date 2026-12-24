@@ -1,4 +1,5 @@
 import type { MapPoint } from "./teamMapGeometry";
+import type { SolidMarkings } from "./scenarioLaneMarkings";
 
 type XYZ = [number, number, number];
 export interface RoadData {
@@ -80,7 +81,10 @@ export class ScenarioRoadPlanner {
   private readonly pivots = new Map<Lane, Position>();
   private readonly anchors = new Map<string, Position>();
 
-  constructor(data: RoadData) {
+  readonly markings?: SolidMarkings;
+
+  constructor(data: RoadData, markings?: SolidMarkings) {
+    this.markings = markings;
     this.vertices = data.vertices.map(point);
     this.outgoing = this.vertices.map(() => []);
     this.incoming = this.vertices.map(() => []);

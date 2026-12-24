@@ -339,8 +339,8 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     () => scenarioSimulation(content, drivers, traffic, points, signals, duration),
     [content, drivers, traffic, points, signals, duration]);
   const { motions, ambient, stateAt, stops, speeds } = simulation;
-  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation),
-    [pending, rulesLoading, valid, drivers, duration, previewRules, simulation]);
+  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings),
+    [pending, rulesLoading, valid, drivers, duration, previewRules, simulation, planner]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
   const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, routeKey);
   function changeDrawing(next: MapPoint[] | null) {
@@ -397,6 +397,10 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const nextLight = warning?.kind === "freezing" ? undefined :
     stops.get(actor.id)?.find(s => s.distance >= travelled)?.signal.id;
   const violation = warning?.kind === "red_light" ? warning.stop : null;
+  const invasion = warning?.kind === "lane_invasion" ? {
+    ...screenPoint(warning.crossing.point),
+    line: warning.crossing.line.map(screenPoint).map(p => `${p.x},${p.y}`).join(" "),
+  } : null;
   const alertAbove = warning && markers.some(m => m.kind === "ego" && m.y > size.height / 2 - 20);
   const stopLine = violation && (() => {
     const lane = violation.lane, yaw = lane.yaw * Math.PI / 180;
@@ -454,6 +458,11 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           return <circle key={point.index} cx={x} cy={y} r={clamp(scale * 1.2, 1.6, 4.5)} fill="#fff" stroke="#105339" strokeWidth={1}/>;
         })}
         {tracks}
+        {invasion && <g data-lane-invasion="">
+          <polyline points={invasion.line} stroke="white" strokeWidth={7} strokeLinecap="round"/>
+          <polyline points={invasion.line} stroke={warningColor} strokeWidth={3} strokeLinecap="round"/>
+          <circle cx={invasion.x} cy={invasion.y} r={24} stroke={warningColor} strokeWidth={3} fill="none"/>
+        </g>}
         {stopLine && violation && <g data-stop-line={violation.signal.id}
           transform={`translate(${stopLine.x} ${stopLine.y}) rotate(${stopLine.angle})`}>
           {[8, 4].map(width => <line key={width} x1={0} x2={0}
@@ -552,6 +561,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
         <strong>{t("Preview paused · This scenario may FAIL", "Đã dừng xem trước · Kịch bản này có khả năng FAIL")}</strong>
         <span>Ego{warning.actorId !== "ego" && " / " + actors.find(a => a.id === warning.actorId)?.label} · {warning.at.toFixed(2)} s · {
           warning.kind === "red_light" ? t("Traffic-light violation", "Vượt đèn đỏ") + " #" + warning.stop.signal.id
+          : warning.kind === "lane_invasion" ? t("Lane invasion · Solid line crossed", "Lấn làn · Cắt vạch liền")
           : warning.kind === "freezing" ? t("Vehicle freezing", "Xe đứng yên bất thường") + " · " + warning.stillFor.toFixed(2) + " s"
           : warning.kind === "collision" ? t("Possible collision", "Nguy cơ va chạm")
           : t(`Estimated TTC ${warning.ttc!.toFixed(2)} s`, `TTC ước tính ${warning.ttc!.toFixed(2)} giây`)}</span>

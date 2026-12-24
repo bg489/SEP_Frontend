@@ -39,6 +39,7 @@ export function scenarioOracle(configs: readonly OracleConfig[]) {
   const goal = latest?.routeGoalToleranceM;
   const rules: PreviewRules = {
     collision: !latest || isOracleCheckEnabled(latest, "collision"),
+    laneInvasion: !latest || isOracleCheckEnabled(latest, "lane_invasion"),
     ttc: !latest || isOracleCheckEnabled(latest, "ttc"),
     redLight: !latest || isOracleCheckEnabled(latest, "red_light"),
     freezing: !latest || isOracleCheckEnabled(latest, "freezing"),
