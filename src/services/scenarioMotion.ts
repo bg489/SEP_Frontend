@@ -45,8 +45,12 @@ export interface ActorMotion {
 // The browser has no engine, tyres or PID feedback. Approximate longitudinal
 // response with bounded acceleration and braking (m/s²), evaluated at 20 Hz.
 // Cruise remains exact. A late red can require stronger emergency braking.
-const step = 0.05;
+export const previewHz = 20;
+const step = 1 / previewHz;
 const brake = 3.5;
+// BehaviorAgent requests a bounded emergency brake. The preview has no
+// vehicle physics, so use an estimated deceleration ceiling in m/s².
+const emergencyBrake = 8;
 const epsilon = 1e-8;
 const units = (actor: CanvasActor) => actor.kind === "pedestrian" ? 1 : 3.6;
 const moved = (part: Travel, dt: number) => (part.speed + part.acceleration * dt / 2) * dt;
@@ -135,7 +139,7 @@ function advance(d: Driver, until: number) {
       d.speed = target = 0;
     } else if (gap <= stopping) {
       target = 0;
-      rate = d.speed ** 2 / (2 * gap);
+      rate = Math.min(emergencyBrake, d.speed ** 2 / (2 * gap));
     }
     if (Math.abs(target - d.speed) < epsilon) d.speed = target;
     const acceleration = Math.sign(target - d.speed) * rate;

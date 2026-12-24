@@ -29,14 +29,18 @@ function patchPlayback(content: TeamObject, patch: TeamObject): TeamObject {
   return { ...content, extensions };
 }
 
+// Zero is available for a stop on the preview timeline. The initial speed
+// submitted to the scenario API retains its original limits.
+export const timedSpeedMin = (actor: CanvasActor) => actor.kind === "ego" ? 0 : actor.min;
+
 export function speedEdits(content: TeamObject, actor: CanvasActor) {
   return (commands(content, "speeds").filter(x => x.id === actor.id && Number(x.at) > 0
-    && typeof x.speed === "number" && x.speed >= actor.min && x.speed <= actor.max) as SpeedEdit[])
+    && typeof x.speed === "number" && x.speed >= timedSpeedMin(actor) && x.speed <= actor.max) as SpeedEdit[])
     .sort((a, b) => a.at - b.at);
 }
 
 export function setTimedSpeed(content: TeamObject, actor: CanvasActor, at: number, speed: number) {
-  if (!Number.isFinite(at) || at <= 0 || !Number.isFinite(speed) || speed < actor.min || speed > actor.max) return content;
+  if (!Number.isFinite(at) || at <= 0 || !Number.isFinite(speed) || speed < timedSpeedMin(actor) || speed > actor.max) return content;
   const speeds = commands(content, "speeds").filter(x => x.id !== actor.id || x.at !== at);
   const prior = speedEdits(content, actor).findLast(x => x.at < at)?.speed ?? actor.speed;
   if (prior !== speed) speeds.push({ id: actor.id, at, speed });

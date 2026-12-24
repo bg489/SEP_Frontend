@@ -444,6 +444,43 @@ test('a paused speed change preserves the approach and accelerates only from the
   });
 });
 
+test('a timed stop can freeze Ego before the destination and a new speed clears it', async ({ workspace: page, backend }) => {
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } } };
+  const map = await openDraft(page);
+  const ego = map.getByRole('button', { name: /^Speed · Ego/ });
+  const input = map.getByRole('spinbutton', { name: 'Speed' });
+  await scrub(map, 1);
+  await ego.click();
+  await input.fill('0');
+  await input.press('Enter');
+  await scrub(map, 20);
+  await expect(map).toHaveAttribute('data-risk', 'freezing');
+  await expect(map.getByRole('alert')).toContainText('Vehicle freezing');
+  await expect(ego).toHaveAttribute('data-speed', '0.00');
+  await scrub(map, 6);
+  await ego.click();
+  await input.fill('30');
+  await input.press('Enter');
+  await scrub(map, 20);
+  await expect(map.getByRole('alert')).toHaveCount(0);
+  expect(Number(await ego.getAttribute('data-distance'))).toBeGreaterThan(50);
+});
+
+test('Ego running through a late red pauses the editable map at the affected signal', async ({ workspace: page, backend }) => {
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = { ...draft.content, route: { start: { spawn_point_index: 6 }, goal: { spawn_point_index: 7 } } };
+  const map = await openDraft(page);
+  const panel = map.getByRole('group', { name: 'Traffic light 387' });
+  await scrub(map, 2.7);
+  await panel.getByRole('button', { name: 'Red' }).click();
+  await scrub(map, 9);
+  await expect(map.getByRole('alert')).toContainText('Traffic-light violation #387');
+  await expect(map.locator('[data-stop-line="387"]')).toHaveCount(1);
+  await map.getByRole('button', { name: 'Reset preview' }).click();
+  await expect(map.getByRole('alert')).toHaveCount(0);
+});
+
 test('a forced red stops Ego, changing to green mid-count releases it and seeking restores the old phase', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, route: { start: { spawn_point_index: 6 }, goal: { spawn_point_index: 7 } } };

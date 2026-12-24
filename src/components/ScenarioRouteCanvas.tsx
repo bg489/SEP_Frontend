@@ -3,7 +3,7 @@ import { mapImage, pedestrianImage, vehicleImage } from "../data/scenarioImages"
 import { mapLabel } from "../data/mapNames";
 import { createWalkways, loadWalkways, type WalkwayData } from "../services/scenarioWalkways";
 import { useLocale } from "../localeContext";
-import { firstPreviewRisk, type PreviewRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
+import { firstSimulationRisk, type PreviewRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
 import { scenarioOracle } from "../services/teamScenarioOracle";
 import { routeProjection } from "../services/scenarioRouteMap";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
@@ -18,7 +18,7 @@ import { trajectoryDuration } from "../services/teamTrajectoryPreview";
 import { maxScenarioTimeout } from "../services/teamScenarioTime";
 import { backgroundActors } from "../services/scenarioBackground";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
-import { changeLight, setTimedSpeed, speedEdits } from "../services/scenarioPlayback";
+import { changeLight, setTimedSpeed, speedEdits, timedSpeedMin } from "../services/scenarioPlayback";
 import { scenarioSignals } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { ScenarioTrafficLights } from "./ScenarioTrafficLights";
@@ -335,11 +335,12 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const duration = Math.min(maxScenarioTimeout, durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : routeTime);
   const traffic = useMemo(() => backgroundActors(content, points, planner, nav, duration),
     [content, points, planner, nav, duration]);
-  const { motions, ambient, stateAt, stops, speeds } = useMemo(
+  const simulation = useMemo(
     () => scenarioSimulation(content, drivers, traffic, points, signals, duration),
     [content, drivers, traffic, points, signals, duration]);
-  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstPreviewRisk(drivers, duration, previewRules, motions),
-    [pending, rulesLoading, valid, drivers, duration, previewRules, motions]);
+  const { motions, ambient, stateAt, stops, speeds } = simulation;
+  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation),
+    [pending, rulesLoading, valid, drivers, duration, previewRules, simulation]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
   const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, routeKey);
   function changeDrawing(next: MapPoint[] | null) {
@@ -393,7 +394,17 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     return [{ ...a, ...pos, heading, speed: target, actual: at.speed, distance: at.distance }];
   });
   const travelled = markers.find(m => m.id === actor.id)?.distance ?? 0;
-  const nextLight = stops.get(actor.id)?.find(s => s.distance >= travelled)?.signal.id;
+  const nextLight = warning?.kind === "freezing" ? undefined :
+    stops.get(actor.id)?.find(s => s.distance >= travelled)?.signal.id;
+  const violation = warning?.kind === "red_light" ? warning.stop : null;
+  const alertAbove = warning && markers.some(m => m.kind === "ego" && m.y > size.height / 2 - 20);
+  const stopLine = violation && (() => {
+    const lane = violation.lane, yaw = lane.yaw * Math.PI / 180;
+    const center = screenPoint(lane);
+    const forward = screenPoint({ x: lane.x + Math.cos(yaw), y: lane.y + Math.sin(yaw), z: lane.z });
+    const angle = Math.atan2(forward.y - center.y, forward.x - center.x) * 180 / Math.PI;
+    return { ...center, angle, radius: Math.max(26, lane.width * mapDistance(center, forward) / 2) };
+  })();
   const selected = !readOnly && actor.id === speedId && markers.find(marker => marker.id === speedId);
   const canAdjust = (a: CanvasActor) => !readOnly && !drawing && (a.kind !== "pedestrian" || a.crossing >= 0);
   const inView = ({ x, y }: { x: number; y: number }) => x >= 0 && x <= size.width && y >= 0 && y <= size.height;
@@ -443,6 +454,12 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           return <circle key={point.index} cx={x} cy={y} r={clamp(scale * 1.2, 1.6, 4.5)} fill="#fff" stroke="#105339" strokeWidth={1}/>;
         })}
         {tracks}
+        {stopLine && violation && <g data-stop-line={violation.signal.id}
+          transform={`translate(${stopLine.x} ${stopLine.y}) rotate(${stopLine.angle})`}>
+          {[8, 4].map(width => <line key={width} x1={0} x2={0}
+            y1={-stopLine.radius} y2={stopLine.radius}
+            stroke={width === 8 ? "white" : warningColor} strokeWidth={width} strokeLinecap="round" />)}
+        </g>}
         {!drawing && traffic.map(a => {
           const at = ambient.get(a.id)?.positionAt(time);
           if (!at) return null;
@@ -474,7 +491,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       </svg>
       {!drawing && !selected && <ScenarioTrafficLights signals={signals} stateAt={stateAt} time={time}
         vi={vi} width={size.width} height={size.height} screenPoint={screenPoint} metresToPixels={metresToPixels}
-        focus={lightId ?? nextLight ?? ""} onSelect={id => setLightId(id === lightId ? "" : id)}
+        focus={lightId ?? violation?.signal.id ?? nextLight ?? ""} onSelect={id => setLightId(id === lightId ? "" : id)}
         onEdit={playing || readOnly ? undefined : (pole, color, seconds) => {
           setLightId(pole.id);
           onChange(changeLight(content, signals, pole, time, color, seconds));
@@ -528,12 +545,15 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
         : actor.kind === "ego" ? t("Add points or apply the route.", "Thêm điểm hoặc áp dụng tuyến.")
         : t("The simulator routes to the last point.", "Mô phỏng sẽ tự tìm đường đến điểm cuối."))}
     </div>}
-    {warning && <div className="rc-risk" role="alert">
+    {warning && <div className="rc-risk" role="alert"
+      style={alertAbove ? { top: size.width >= 790 ? 12 : 61, bottom: "auto" } : undefined}>
       <Icon name="warning" size={20} />
       <div>
         <strong>{t("Preview paused · This scenario may FAIL", "Đã dừng xem trước · Kịch bản này có khả năng FAIL")}</strong>
-        <span>Ego / {actors.find(a => a.id === warning.actorId)?.label} · {warning.at.toFixed(2)} s · {warning.kind === "collision"
-          ? t("Possible collision", "Nguy cơ va chạm")
+        <span>Ego{warning.actorId !== "ego" && " / " + actors.find(a => a.id === warning.actorId)?.label} · {warning.at.toFixed(2)} s · {
+          warning.kind === "red_light" ? t("Traffic-light violation", "Vượt đèn đỏ") + " #" + warning.stop.signal.id
+          : warning.kind === "freezing" ? t("Vehicle freezing", "Xe đứng yên bất thường") + " · " + warning.stillFor.toFixed(2) + " s"
+          : warning.kind === "collision" ? t("Possible collision", "Nguy cơ va chạm")
           : t(`Estimated TTC ${warning.ttc!.toFixed(2)} s`, `TTC ước tính ${warning.ttc!.toFixed(2)} giây`)}</span>
         {warning.kind === "ttc" && <span>{previewRules.estimated
           ? t("Estimated threshold", "Ngưỡng ước tính") : t("Oracle threshold", "Ngưỡng Oracle")} {previewRules.ttcThresholdS} s</span>}
@@ -568,7 +588,8 @@ interface SpeedProps extends MapPoint {
 function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onClose, onSave, onValidityChange }: SpeedProps) {
   const [draft, setDraft] = useState(String(actor.speed));
   const speed = draft.trim() ? Number(draft) : NaN;
-  const invalid = !Number.isFinite(speed) || speed < actor.min || speed > actor.max;
+  const min = time > 0 ? timedSpeedMin(actor) : actor.min;
+  const invalid = !Number.isFinite(speed) || speed < min || speed > actor.max;
   useEffect(() => {
     onValidityChange?.(!invalid);
     return () => { if (invalid) onValidityChange?.(true); };
@@ -578,11 +599,11 @@ function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onC
   function update(value: string) {
     setDraft(value);
     const number = value.trim() ? Number(value) : NaN;
-    if (Number.isFinite(number) && number >= actor.min && number <= actor.max) onSave(number);
+    if (Number.isFinite(number) && number >= min && number <= actor.max) onSave(number);
   }
   function step(direction: number) {
     const value = (invalid ? actor.speed : speed) + direction * (pedestrian ? 0.1 : 1);
-    update(String(clamp(Math.round(value * 10) / 10, actor.min, actor.max)));
+    update(String(clamp(Math.round(value * 10) / 10, min, actor.max)));
   }
   return <div className="rc-speed" style={{ left: clamp(x - 94, 8, width - 196), top: clamp(y < 148 ? y + 30 : y - 132, 8, height - 105) }}>
     <div><strong>{title} · {label}</strong>
@@ -590,7 +611,7 @@ function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onC
     </div>
     <div>
       <button type="button" aria-label={vi ? "Giảm tốc độ" : "Decrease speed"} disabled={speed <= actor.min} onClick={() => step(-1)}>−</button>
-      <input type="number" min={actor.min} max={actor.max} step="any" aria-label={title} value={draft} aria-invalid={invalid}
+      <input type="number" min={min} max={actor.max} step="any" aria-label={title} value={draft} aria-invalid={invalid}
         onChange={event => update(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter") {
@@ -601,7 +622,7 @@ function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onC
       <button type="button" aria-label={vi ? "Tăng tốc độ" : "Increase speed"} disabled={speed >= actor.max} onClick={() => step(1)}>+</button>
     </div>
     <small role={invalid ? "alert" : undefined}>{time > 0 && !invalid
-      ? time.toFixed(2) + " s · " + tCurrentSpeed(vi, actual) : actor.min + "–" + actor.max} {pedestrian ? "m/s" : "km/h"}</small>
+      ? time.toFixed(2) + " s · " + tCurrentSpeed(vi, actual) : min + "–" + actor.max} {pedestrian ? "m/s" : "km/h"}</small>
   </div>;
 }
 

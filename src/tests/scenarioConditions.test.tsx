@@ -77,22 +77,27 @@ describe("Scenario time and Oracle", () => {
   it("uses the highest numeric version and only its rules, regardless of list order or active status", () => {
     const older = { ...oracleV7, isActive: true };
     const latest = { ...oracleV10, isActive: false };
-    const rules = { estimated: false, collision: true, ttc: true, ttcThresholdS: 3 };
+    const rules = { estimated: false, collision: true, ttc: true, ttcThresholdS: 3,
+      redLight: true, freezing: true, freezingMaxStillS: 8, routeGoalToleranceM: 15 };
     expect(scenarioOracle([older, latest])).toEqual({ latest, rules });
     expect(scenarioOracle([latest, older])).toEqual({ latest, rules });
     expect(scenarioOracle([oracleV7, oracleV10, { ...oracleV7, version: 8 }])).toEqual({ latest: oracleV10, rules });
     expect(scenarioOracle([older, { ...latest, disabledChecks: ["ttc"] }]).rules.ttc).toBe(false);
     const legacy = { ...oracleV7, disabledChecks: undefined, enabledChecks: ["speeding"] };
-    expect(scenarioOracle([legacy]).rules).toMatchObject({ collision: false, ttc: false });
+    expect(scenarioOracle([legacy]).rules).toMatchObject({ collision: false, ttc: false, redLight: false, freezing: false });
+    expect(scenarioOracle([{ ...latest, disabledChecks: ["freezing", "red_light"] }]).rules)
+      .toMatchObject({ redLight: false, freezing: false });
     expect(scenarioOracle([{ ...legacy, disabledChecks: [] }]).rules).toMatchObject({ collision: true, ttc: true });
   });
 
   it("marks the fallback threshold as estimated when the list is empty or the latest threshold is invalid", () => {
     expect(scenarioOracle([])).toEqual({
-      latest: undefined, rules: { estimated: true, collision: true, ttc: true, ttcThresholdS: 2 },
+      latest: undefined, rules: { estimated: true, collision: true, ttc: true, ttcThresholdS: 2,
+        redLight: true, freezing: true, freezingMaxStillS: 10, routeGoalToleranceM: 5 },
     });
     expect(scenarioOracle([oracleV7, { ...oracleV10, ttcThresholdS: 0 }]).rules).toEqual({
       estimated: true, collision: true, ttc: true, ttcThresholdS: 2,
+      redLight: true, freezing: true, freezingMaxStillS: 8, routeGoalToleranceM: 15,
     });
   });
 
