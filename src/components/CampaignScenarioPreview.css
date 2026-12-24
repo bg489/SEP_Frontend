@@ -1,0 +1,33 @@
+.campaign-scenario-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.campaign-preview-heading, .campaign-preview-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  color: var(--scenario-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.campaign-preview-heading .btn { font-size: 12px; }
+.campaign-preview-heading .btn svg { transform: rotate(180deg); }
+.campaign-preview-heading h3 { font-size: 17px; margin-right: auto; overflow-wrap: anywhere; }
+.campaign-preview-heading span, .campaign-preview-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.campaign-preview-legend { justify-content: center; }
+.campaign-preview-legend i { width: 14px; height: 4px; border-radius: 4px; }
+.campaign-scenario-preview .rc-scene, .campaign-scenario-preview .route-placeholder {
+  height: clamp(320px, 52vh, 500px);
+}
+.campaign-scenario-preview .rc-marker {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  border-width: 2px;
+}

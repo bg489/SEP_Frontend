@@ -28,7 +28,7 @@ describe("Scenario map choices", () => {
       .toEqual(["Town 1", "Town 10"]);
     fireEvent.click(dialog.getByRole("button", { name: "Town 10" }));
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
-      map: { name: "Town10HD" }, route: { start: { spawn_point_index: 121 }, goal: { spawn_point_index: 48 } },
+      map: { name: "Town10HD" }, route: { start: { spawn_point_index: 121 }, goal: { spawn_point_index: 48 }, speed_limit_kmh: 60 },
     }));
   });
 

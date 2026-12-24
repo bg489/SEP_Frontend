@@ -2,7 +2,7 @@ import { teamObject, teamString, type TeamObject, type TeamJson } from "./teamCo
 import { mapDistance, mapLocation, mapNumber, type MapPoint } from "./teamMapGeometry";
 import type { TeamSpawnPoint } from "./teamReferenceData";
 import { maxTrajectoryPoints, readTrajectorySpeed, defaultEgoBlueprint } from "./teamTrajectoryDraft";
-import { clearTimedSpeed } from "./scenarioPlayback";
+import { clearTimedSpeed, egoSpeedSettings } from "./scenarioPlayback";
 
 const list = (value: TeamJson | undefined) => Array.isArray(value) ? value : [];
 const actors = (content: TeamObject) => list(content.actors).map(teamObject);
@@ -62,9 +62,9 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
   };
   const route = teamObject(content.route);
   const result: CanvasActor[] = [{
-    id: "ego", kind: "ego", blueprint: teamString(teamObject(content.ego_vehicle).blueprint) || defaultEgoBlueprint,
+    ...egoSpeedSettings, blueprint: teamString(teamObject(content.ego_vehicle).blueprint) || defaultEgoBlueprint,
     ...resolve([route.start, ...list(route.waypoints), route.goal]),
-    speed: readTrajectorySpeed(content, "ego"), min: 5, max: 130, crossing: -1, delay: 0,
+    speed: readTrajectorySpeed(content, "ego"), crossing: -1, delay: 0,
   }];
   const allEvents = events(content);
   const previews = teamObject(teamObject(content.extensions).canvasRoutes);

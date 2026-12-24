@@ -3,7 +3,7 @@ import { mapImage, pedestrianImage, vehicleImage } from "../data/scenarioImages"
 import { mapLabel } from "../data/mapNames";
 import { createWalkways, loadWalkways, type WalkwayData } from "../services/scenarioWalkways";
 import { useLocale } from "../localeContext";
-import { firstPreviewRisk, type PreviewRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
+import { firstSimulationRisk, type PreviewRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
 import { scenarioOracle } from "../services/teamScenarioOracle";
 import { routeProjection } from "../services/scenarioRouteMap";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
@@ -18,7 +18,7 @@ import { trajectoryDuration } from "../services/teamTrajectoryPreview";
 import { maxScenarioTimeout } from "../services/teamScenarioTime";
 import { backgroundActors } from "../services/scenarioBackground";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
-import { changeLight, setTimedSpeed, speedEdits } from "../services/scenarioPlayback";
+import { changeLight, setTimedSpeed, speedEdits, timedSpeedMin } from "../services/scenarioPlayback";
 import { scenarioSignals } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { ScenarioTrafficLights } from "./ScenarioTrafficLights";
@@ -42,7 +42,9 @@ interface Props {
 
 const empty: TeamSpawnPoint[] = [];
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-const kmh = (actor: CanvasActor) => actor.kind === "pedestrian" ? actor.speed * 3.6 : actor.speed;
+const kmh = (actor: CanvasActor, speed = actor.speed) => actor.kind === "pedestrian" ? speed * 3.6 : speed;
+const speedLabel = (actor: CanvasActor, speed: number) =>
+  Number(kmh(actor, speed).toFixed(actor.kind === "pedestrian" ? 2 : 0)) + " km/h";
 const formatTime = (seconds: number) => {
   const whole = Math.floor(seconds);
   return [Math.floor(whole / 60), whole % 60].map(n => String(n).padStart(2, "0")).join(":");
@@ -83,21 +85,26 @@ export function ScenarioRouteCanvas(props: Props) {
   return <RouteStage key={name} {...props} name={name} points={points} planner={result.planner} />;
 }
 
-function usePlayback(duration: number, risk: PreviewRisk | null, routeKey: string) {
-  const initial = { time: 0, from: null as number | null, risk, duration, routeKey, stopped: false };
+function usePlayback(duration: number, first: PreviewRisk | null, afterTtc: PreviewRisk | null, routeKey: string) {
+  const initial = { time: 0, from: null as number | null, first, risk: first, duration, routeKey, stopped: false };
   const [state, setState] = useState(initial);
-  const { time, from, stopped } = state;
+  const { time, from, stopped, risk } = state;
   // Re-evaluate a changed risk without rewinding an edit made during a pause.
   if (state.routeKey !== routeKey || state.duration !== duration) setState(initial);
-  else if (state.risk !== risk) seek(time);
+  else if (state.first !== first) seek(time);
   function seek(to: number) {
+    // Rewinding past the warning, resetting or editing re-arms the TTC check.
+    const target = to > 0 && state.first === first && first && to >= first.at ? risk : first;
     // A range input may emit the clamped time again with fewer decimal places.
-    if (to > 0 && risk && to + 1e-8 >= risk.at) setState({ ...initial, time: risk.at, stopped: true });
-    else setState({ ...initial, time: to });
+    if (to > 0 && target && to + 1e-8 >= target.at) setState({ ...initial, risk: target, time: target.at, stopped: true });
+    else setState({ ...initial, risk: target, time: to });
   }
   function setPlaying(play: boolean) {
-    const begin = play && (stopped || time >= duration) ? 0 : time;
-    setState({ ...initial, time: begin, from: play ? begin : null, stopped: !play && stopped });
+    if (play && stopped && risk?.kind === "ttc" && afterTtc) {
+      setState({ ...initial, risk: afterTtc, time, from: time });
+    } else if (play && (stopped || time >= duration)) {
+      setState({ ...initial, from: 0 });
+    } else setState({ ...state, from: play ? time : null });
   }
   useEffect(() => {
     if (from == null) return;
@@ -333,13 +340,19 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const duration = Math.min(maxScenarioTimeout, durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : routeTime);
   const traffic = useMemo(() => backgroundActors(content, points, planner, nav, duration),
     [content, points, planner, nav, duration]);
-  const { motions, ambient, stateAt, stops, speeds } = useMemo(
+  const simulation = useMemo(
     () => scenarioSimulation(content, drivers, traffic, points, signals, duration),
     [content, drivers, traffic, points, signals, duration]);
-  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstPreviewRisk(drivers, duration, previewRules, motions),
-    [pending, rulesLoading, valid, drivers, duration, previewRules, motions]);
+  const { motions, ambient, stateAt, stops, speeds } = simulation;
+  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings),
+    [pending, rulesLoading, valid, drivers, duration, previewRules, simulation, planner]);
+  // A projected TTC can be a near miss. Check the same motion for contact and
+  // other violations independently before offering to play through the warning.
+  const afterTtc = useMemo(() => risk?.kind === "ttc"
+    ? firstSimulationRisk(drivers, duration, { ...previewRules, ttc: false }, simulation, planner.markings) : null,
+    [risk, drivers, duration, previewRules, simulation, planner]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
-  const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, routeKey);
+  const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, afterTtc, routeKey);
   function changeDrawing(next: MapPoint[] | null) {
     setPlaying(false);
     setSpeedId("");
@@ -391,9 +404,24 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     return [{ ...a, ...pos, heading, speed: target, actual: at.speed, distance: at.distance }];
   });
   const travelled = markers.find(m => m.id === actor.id)?.distance ?? 0;
-  const nextLight = stops.get(actor.id)?.find(s => s.distance >= travelled)?.signal.id;
+  const nextLight = warning?.kind === "freezing" ? undefined :
+    stops.get(actor.id)?.find(s => s.distance >= travelled)?.signal.id;
+  const violation = warning?.kind === "red_light" ? warning.stop : null;
+  const invasion = warning?.kind === "lane_invasion" ? {
+    ...screenPoint(warning.crossing.point),
+    line: warning.crossing.line.map(screenPoint).map(p => `${p.x},${p.y}`).join(" "),
+  } : null;
+  const alertAbove = warning && markers.some(m => m.kind === "ego" && m.y > size.height / 2 - 20);
+  const stopLine = violation && (() => {
+    const lane = violation.lane, yaw = lane.yaw * Math.PI / 180;
+    const center = screenPoint(lane);
+    const forward = screenPoint({ x: lane.x + Math.cos(yaw), y: lane.y + Math.sin(yaw), z: lane.z });
+    const angle = Math.atan2(forward.y - center.y, forward.x - center.x) * 180 / Math.PI;
+    return { ...center, angle, radius: Math.max(26, lane.width * mapDistance(center, forward) / 2) };
+  })();
   const selected = !readOnly && actor.id === speedId && markers.find(marker => marker.id === speedId);
   const canAdjust = (a: CanvasActor) => !readOnly && !drawing && (a.kind !== "pedestrian" || a.crossing >= 0);
+  const inView = ({ x, y }: { x: number; y: number }) => x >= 0 && x <= size.width && y >= 0 && y <= size.height;
 
   return <section className="route-canvas" data-risk={warning?.kind} aria-label={t("Routes and speed", "Tuyến đường và tốc độ")}
     onKeyDown={event => {
@@ -439,6 +467,18 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           const { x, y } = screenPoint(point);
           return <circle key={point.index} cx={x} cy={y} r={clamp(scale * 1.2, 1.6, 4.5)} fill="#fff" stroke="#105339" strokeWidth={1}/>;
         })}
+        {tracks}
+        {invasion && <g data-lane-invasion="">
+          <polyline points={invasion.line} stroke="white" strokeWidth={7} strokeLinecap="round"/>
+          <polyline points={invasion.line} stroke={warningColor} strokeWidth={3} strokeLinecap="round"/>
+          <circle cx={invasion.x} cy={invasion.y} r={24} stroke={warningColor} strokeWidth={3} fill="none"/>
+        </g>}
+        {stopLine && violation && <g data-stop-line={violation.signal.id}
+          transform={`translate(${stopLine.x} ${stopLine.y}) rotate(${stopLine.angle})`}>
+          {[8, 4].map(width => <line key={width} x1={0} x2={0}
+            y1={-stopLine.radius} y2={stopLine.radius}
+            stroke={width === 8 ? "white" : warningColor} strokeWidth={width} strokeLinecap="round" />)}
+        </g>}
         {!drawing && traffic.map(a => {
           const at = ambient.get(a.id)?.positionAt(time);
           if (!at) return null;
@@ -446,15 +486,23 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           const rad = at.yaw * Math.PI / 180;
           const ahead = screenPoint({ x: at.x + Math.cos(rad), y: at.y + Math.sin(rad), z: at.z });
           const angle = Math.atan2(ahead.y - p.y, ahead.x - p.x) * 180 / Math.PI;
-          return <g key={a.id} data-background={a.kind} aria-hidden="true" transform={`translate(${p.x} ${p.y}) rotate(${angle})`}
-            stroke="white" strokeWidth="1.3">
-            {a.kind === "pedestrian" ? <circle r="4" fill="#8251ac"/> : <>
-              <rect x="-7" y="-4" width="14" height="8" rx="2" fill="#294563"/>
-              <path d="M2 -2.5 V2.5" stroke="#bce5ff" strokeWidth="2"/>
-            </>}
+          const label = speedLabel(a, at.speed);
+          const width = label.length * 5.5 + 8;
+          const dx = clamp(p.x, width / 2, size.width - width / 2) - p.x;
+          return <g key={a.id} data-background={a.kind} aria-hidden="true" transform={`translate(${p.x} ${p.y})`}>
+            <g transform={`rotate(${angle})`} stroke="white" strokeWidth="1.3">
+              {a.kind === "pedestrian" ? <circle r="4" fill="#8251ac"/> : <>
+                <rect x="-7" y="-4" width="14" height="8" rx="2" fill="#294563"/>
+                <path d="M2 -2.5 V2.5" stroke="#bce5ff" strokeWidth="2"/>
+              </>}
+            </g>
+            {inView(p) && <g className="rc-traffic-speed"
+              transform={`translate(${dx} ${p.y > size.height - 82 ? -18 : 18})`}>
+              <rect x={-width / 2} y="-8" width={width} height="16" rx="5" />
+              <text textAnchor="middle" y="3.5">{label}</text>
+            </g>}
           </g>;
         })}
-        {tracks}
         {draftPath && nextLeg && <polyline points={nextLeg.map(screenPoint).map(p => p.x + "," + p.y).join(" ")}
           fill="none" stroke={actor.color} strokeWidth={2.5} strokeDasharray="6 5"/>}
         {drawing && hover && <circle cx={screenPoint(hover).x} cy={screenPoint(hover).y} r={7}
@@ -462,25 +510,33 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       </svg>
       {!drawing && !selected && <ScenarioTrafficLights signals={signals} stateAt={stateAt} time={time}
         vi={vi} width={size.width} height={size.height} screenPoint={screenPoint} metresToPixels={metresToPixels}
-        focus={lightId ?? nextLight ?? ""} onSelect={id => setLightId(id === lightId ? "" : id)}
+        focus={lightId ?? violation?.signal.id ?? nextLight ?? ""} onSelect={id => setLightId(id === lightId ? "" : id)}
         onEdit={playing || readOnly ? undefined : (pole, color, seconds) => {
           setLightId(pole.id);
           onChange(changeLight(content, signals, pole, time, color, seconds));
         }}/>}
-      {markers.map(marker => {
+      {markers.map((marker, index) => {
         const avatar = marker.kind === "pedestrian" ? pedestrianImage(marker.blueprint) : vehicleImage(marker.blueprint);
-        const description = marker.label + " · " + marker.speed + (marker.kind === "pedestrian" ? " m/s" : " km/h");
+        const description = marker.label + " · " + Number(kmh(marker).toFixed(2)) + " km/h";
+        const liveSpeed = speedLabel(marker, marker.actual);
+        const halfWidth = liveSpeed.length * 3 + 6;
+        const dx = clamp(marker.x, halfWidth, size.width - halfWidth) - marker.x;
+        // Keep the speed clear of the timeline, the open editor and nearby labels.
+        const above = marker.y > 50 && (selected && selected.id === marker.id ? marker.y < 148 :
+          marker.y > size.height - 102 || markers.some((other, i) =>
+            i < index && Math.abs(other.x - marker.x) < 65 && Math.abs(other.y - marker.y) < 20));
         return <button key={marker.id} type="button" className={`rc-marker${actor.id === marker.id ? " active" : ""}`}
           disabled={!canAdjust(marker)} title={description} aria-label={t("Speed", "Tốc độ") + " · " + description}
+          aria-description={t("Current speed", "Tốc độ hiện tại") + " " + liveSpeed}
           data-speed={marker.actual.toFixed(2)} data-distance={marker.distance.toFixed(3)}
           style={{ left: marker.x, top: marker.y, borderColor: warning ? warningColor : marker.color }}
           onClick={() => { setPlaying(false); onSelectActor(marker.id); setSpeedId(marker.id); }}>
           {marker.path.length > 1 && <i className="rc-heading" aria-hidden="true" style={{ color: warning ? warningColor : marker.color, transform: "rotate(" + marker.heading + "rad)" }}/>}
           {avatar ? <img src={avatar} alt=""/> : <Icon name={marker.kind === "pedestrian" ? "users" : "car"} size={20}/>}
-          {actor.id === marker.id && time > 0 && !selected && !drawing && !warning &&
-            <span className="rc-live-speed" aria-hidden="true" style={marker.y > size.height - 102 ? { bottom: "calc(100% + 5px)" } : undefined}>
-              {Number(marker.actual.toFixed(marker.kind === "pedestrian" ? 1 : 0))} {marker.kind === "pedestrian" ? "m/s" : "km/h"}
-            </span>}
+          {!drawing && inView(marker) &&
+            <span className="rc-live-speed" aria-hidden="true" style={{
+              bottom: above ? "calc(100% + 5px)" : undefined, transform: `translateX(${dx}px)`,
+            }}>{liveSpeed}</span>}
         </button>;
       })}
       {selected && <SpeedControl key={selected.id + "/" + time} actor={selected} label={selected.label}
@@ -508,15 +564,23 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
         : actor.kind === "ego" ? t("Add points or apply the route.", "Thêm điểm hoặc áp dụng tuyến.")
         : t("The simulator routes to the last point.", "Mô phỏng sẽ tự tìm đường đến điểm cuối."))}
     </div>}
-    {warning && <div className="rc-risk" role="alert">
+    {warning && <div className="rc-risk" role="alert"
+      style={alertAbove ? { top: size.width >= 790 ? 12 : 61, bottom: "auto" } : undefined}>
       <Icon name="warning" size={20} />
       <div>
         <strong>{t("Preview paused · This scenario may FAIL", "Đã dừng xem trước · Kịch bản này có khả năng FAIL")}</strong>
-        <span>Ego / {actors.find(a => a.id === warning.actorId)?.label} · {warning.at.toFixed(2)} s · {warning.kind === "collision"
-          ? t("Possible collision", "Nguy cơ va chạm")
+        <span>Ego{warning.actorId !== "ego" && " / " + actors.find(a => a.id === warning.actorId)?.label} · {warning.at.toFixed(2)} s · {
+          warning.kind === "red_light" ? t("Traffic-light violation", "Vượt đèn đỏ") + " #" + warning.stop.signal.id
+          : warning.kind === "lane_invasion" ? t("Lane invasion · Solid line crossed", "Lấn làn · Cắt vạch liền")
+          : warning.kind === "freezing" ? t("Vehicle freezing", "Xe đứng yên bất thường") + " · " + warning.stillFor.toFixed(2) + " s"
+          : warning.kind === "collision" ? t("Possible collision", "Nguy cơ va chạm")
           : t(`Estimated TTC ${warning.ttc!.toFixed(2)} s`, `TTC ước tính ${warning.ttc!.toFixed(2)} giây`)}</span>
         {warning.kind === "ttc" && <span>{previewRules.estimated
           ? t("Estimated threshold", "Ngưỡng ước tính") : t("Oracle threshold", "Ngưỡng Oracle")} {previewRules.ttcThresholdS} s</span>}
+        {warning.kind === "ttc" && afterTtc && <span>{afterTtc.kind === "collision" && afterTtc.actorId === warning.actorId
+          ? t(`Press Play to see the predicted collision at ${afterTtc.at.toFixed(2)} s.`,
+            `Nhấn Phát để xem va chạm dự kiến ở giây ${afterTtc.at.toFixed(2)}.`)
+          : t("Press Play to continue.", "Nhấn Phát để xem tiếp.")}</span>}
       </div>
       <button type="button" aria-label={t("Reset preview", "Về đầu bản xem trước")} title={t("Reset preview", "Về đầu bản xem trước")}
         onClick={() => seek(0)}><Icon name="refresh" size={16}/></button>
@@ -548,7 +612,8 @@ interface SpeedProps extends MapPoint {
 function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onClose, onSave, onValidityChange }: SpeedProps) {
   const [draft, setDraft] = useState(String(actor.speed));
   const speed = draft.trim() ? Number(draft) : NaN;
-  const invalid = !Number.isFinite(speed) || speed < actor.min || speed > actor.max;
+  const min = time > 0 ? timedSpeedMin(actor) : actor.min;
+  const invalid = !Number.isFinite(speed) || speed < min || speed > actor.max;
   useEffect(() => {
     onValidityChange?.(!invalid);
     return () => { if (invalid) onValidityChange?.(true); };
@@ -558,11 +623,11 @@ function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onC
   function update(value: string) {
     setDraft(value);
     const number = value.trim() ? Number(value) : NaN;
-    if (Number.isFinite(number) && number >= actor.min && number <= actor.max) onSave(number);
+    if (Number.isFinite(number) && number >= min && number <= actor.max) onSave(number);
   }
   function step(direction: number) {
     const value = (invalid ? actor.speed : speed) + direction * (pedestrian ? 0.1 : 1);
-    update(String(clamp(Math.round(value * 10) / 10, actor.min, actor.max)));
+    update(String(clamp(Math.round(value * 10) / 10, min, actor.max)));
   }
   return <div className="rc-speed" style={{ left: clamp(x - 94, 8, width - 196), top: clamp(y < 148 ? y + 30 : y - 132, 8, height - 105) }}>
     <div><strong>{title} · {label}</strong>
@@ -570,7 +635,7 @@ function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onC
     </div>
     <div>
       <button type="button" aria-label={vi ? "Giảm tốc độ" : "Decrease speed"} disabled={speed <= actor.min} onClick={() => step(-1)}>−</button>
-      <input type="number" min={actor.min} max={actor.max} step="any" aria-label={title} value={draft} aria-invalid={invalid}
+      <input type="number" min={min} max={actor.max} step="any" aria-label={title} value={draft} aria-invalid={invalid}
         onChange={event => update(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter") {
@@ -581,7 +646,7 @@ function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onC
       <button type="button" aria-label={vi ? "Tăng tốc độ" : "Increase speed"} disabled={speed >= actor.max} onClick={() => step(1)}>+</button>
     </div>
     <small role={invalid ? "alert" : undefined}>{time > 0 && !invalid
-      ? time.toFixed(2) + " s · " + tCurrentSpeed(vi, actual) : actor.min + "–" + actor.max} {pedestrian ? "m/s" : "km/h"}</small>
+      ? time.toFixed(2) + " s · " + tCurrentSpeed(vi, actual) : min + "–" + actor.max} {pedestrian ? "m/s" : "km/h"}</small>
   </div>;
 }
 

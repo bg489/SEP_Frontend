@@ -3,7 +3,7 @@ import {
   openSection, openQueue, campaignRow, resultPanel,
 } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 test('Campaigns opens run history without a second sidebar item or a preemptive queue request', async ({ workspace: page, operations }) => {
   operations.queue();

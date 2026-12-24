@@ -1,6 +1,6 @@
 import { test, expect, ids, rankPath, openSection, timestamp } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 test.beforeEach(async ({ workspace: page }) => {
   await openSection(page, 'Prioritization');
   await expect(page.getByRole('heading', { name: 'Rank the execution suite', exact: true })).toBeVisible();

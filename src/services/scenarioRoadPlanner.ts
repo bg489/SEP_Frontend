@@ -1,4 +1,5 @@
 import type { MapPoint } from "./teamMapGeometry";
+import type { SolidMarkings } from "./scenarioLaneMarkings";
 
 type XYZ = [number, number, number];
 export interface RoadData {
@@ -56,6 +57,18 @@ function behind(shape: MapPoint[], index: number, start: MapPoint, end: MapPoint
   return (end.x - start.x) * (b.x - a.x) + (end.y - start.y) * (b.y - a.y) < 0;
 }
 
+// Adjacent GRP edges can overlap by one sample. Only skip a point when
+// it goes backwards and the next segment retraces that same piece of lane.
+function retracesLane(before: MapPoint, last: MapPoint, sample: MapPoint, next: MapPoint) {
+  if ((last.x - before.x) * (sample.x - last.x) + (last.y - before.y) * (sample.y - last.y) >= 0) return false;
+  const reverse = distance(last, sample);
+  if (reverse > 2.05) return false;
+  const forward = distance(last, next);
+  // Allow 2 cm of excess distance for curved lane samples. Use XYZ so a
+  // crossing on another deck cannot remove a waypoint on this road.
+  return forward <= 4 && reverse + forward - distance(sample, next) < 0.02;
+}
+
 /** Browser preview of CARLA 0.9.16 GlobalRoutePlanner, sampled at 2 m like the worker.
  * Graph generation lives in scripts/export-carla-roads.py. Never substitute an
  * off-road chord when the lanes do not connect or an endpoint cannot be localized.
@@ -68,7 +81,10 @@ export class ScenarioRoadPlanner {
   private readonly pivots = new Map<Lane, Position>();
   private readonly anchors = new Map<string, Position>();
 
-  constructor(data: RoadData) {
+  readonly markings?: SolidMarkings;
+
+  constructor(data: RoadData, markings?: SolidMarkings) {
+    this.markings = markings;
     this.vertices = data.vertices.map(point);
     this.outgoing = this.vertices.map(() => []);
     this.incoming = this.vertices.map(() => []);
@@ -230,11 +246,15 @@ export class ScenarioRoadPlanner {
    */
   playbackPath(start: MapPoint, path: MapPoint[]): MapPoint[] {
     if (path.length < 2) return path;
-    const spawn = this.localize(start)?.point;
-    if (!spawn || distance(spawn, path[0]) < 0.001) return path;
-    // Skip a sample behind the vehicle instead of reversing to reach it.
-    if (behind(path, 0, spawn, path[0])) return [spawn, ...path.slice(1)];
-    return [spawn, ...path];
+    const spawn = this.localize(start)?.point ?? path[0];
+    const first = distance(spawn, path[0]) < 0.001 || behind(path, 0, spawn, path[0]) ? 1 : 0;
+    const motion = [spawn];
+    for (let i = first; i < path.length; i++) {
+      const n = motion.length;
+      if (n >= 2 && i + 1 < path.length && retracesLane(motion[n - 2], motion[n - 1], path[i], path[i + 1])) continue;
+      motion.push(path[i]);
+    }
+    return motion;
   }
 
   private direct(src: Position, dst: Position): MapPoint[] | null {

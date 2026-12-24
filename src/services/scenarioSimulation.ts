@@ -1,5 +1,5 @@
 import type { CanvasActor } from "./scenarioRoutes";
-import { buildMotion, buildMotions, type ActorMotion } from "./scenarioMotion";
+import { buildMotion, buildMotions, previewHz, type ActorMotion } from "./scenarioMotion";
 import { signalStops, type SignalStop, type TrafficSignal } from "./scenarioSignals";
 import { signalProgram, speedEdits, type LightEdit } from "./scenarioPlayback";
 import { teamObject, type TeamObject } from "./teamContracts";
@@ -30,11 +30,11 @@ function scriptedLights(content: TeamObject, events: TeamObject[], points: TeamS
       const location = mapLocation(trigger.location, points, parameters);
       const radius = mapNumber(trigger.distance_m, parameters);
       if (location && radius != null) {
-        for (let tick = 0; tick <= duration * 20; tick++) {
-          const pos = motion.positionAt(tick / 20);
+        for (let tick = 0; tick <= duration * previewHz; tick++) {
+          const pos = motion.positionAt(tick / previewHz);
           if (!pos) break;
           if (Math.hypot(pos.x - location.x, pos.y - location.y, pos.z - (location.z ?? pos.z)) <= radius) {
-            at = tick / 20;
+            at = tick / previewHz;
             break;
           }
         }
@@ -67,5 +67,6 @@ export function scenarioSimulation(content: TeamObject, actors: readonly CanvasA
   // or cause a false collision/TTC stop in a deterministic preview.
   const ambient = buildMotions(traffic, duration, undefined,
     a => a.kind === "pedestrian" ? [] : controls(signalStops(a.path, signals), stateAt));
-  return { motions, ambient, stateAt, stops, speeds };
+  const warmup = mapNumber(teamObject(content.execution).warmup_s, teamObject(content.parameters)) ?? 2;
+  return { motions, ambient, stateAt, stops, speeds, warmup };
 }

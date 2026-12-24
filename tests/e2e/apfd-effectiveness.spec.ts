@@ -1,7 +1,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, failureAnalysisPath, ids, openSection, rankPath, test } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 const metric = (section: Locator, label: string) => section.getByText(label, { exact: true })
   .locator('xpath=..').locator('strong, dd');

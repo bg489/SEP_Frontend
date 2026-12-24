@@ -1,6 +1,8 @@
 import type { TeamObject } from "../services/teamContracts";
 import { describe, expect, it } from "vitest";
-import { changeTown, chooseActor, completeScenario, defaultRoute, newScenarioContent, sameScenario } from "../services/scenarioComposer";
+import { changeTown, chooseActor, completeScenario, defaultRoute, highestEgoSpeedKmh, newScenarioContent, sameScenario } from "../services/scenarioComposer";
+import { canvasActors, changeCanvasSpeed } from "../services/scenarioRoutes";
+import { setTimedSpeed } from "../services/scenarioPlayback";
 
 describe("Scenario editor payload", () => {
   it("uses a compatible route and hidden defaults for a new profile", () => {
@@ -8,11 +10,49 @@ describe("Scenario editor payload", () => {
       metadata: { name: "Demo", category: "free_driving" },
       map: { name: "Town04" }, source: { type: "manual" },
       execution: { seed: 42, timeout_s: 15 },
-      route: { start: { spawn_point_index: 78 }, goal: { spawn_point_index: 89 } },
+      route: { start: { spawn_point_index: 78 }, goal: { spawn_point_index: 89 }, speed_limit_kmh: 60 },
       ego_vehicle: { blueprint: "vehicle.tesla.model3", target_speed_kmh: 60 },
       weather: { preset: "ClearNoon" },
     });
     expect(defaultRoute("Town04", 2)).toEqual({ start: { spawn_point_index: 0 }, goal: { spawn_point_index: 1 } });
+  });
+
+  it("saves the highest Ego setting and recalculates it when a speed is lowered", () => {
+    const scene = newScenarioContent("Demo", "Town03");
+    const [ego] = canvasActors(scene, []);
+    const slower = changeCanvasSpeed(scene, ego, 35);
+    const faster = setTimedSpeed(slower, ego, 3, 80);
+    const saved = completeScenario(setTimedSpeed(faster, ego, 7, 0), "Demo", "free_driving");
+    expect(saved.route).toEqual({ ...defaultRoute("Town03"), speed_limit_kmh: 80 });
+    expect(saved.ego_vehicle).toMatchObject({ target_speed_kmh: 35 });
+    const edited = setTimedSpeed(saved, ego, 3, 20);
+    expect(completeScenario(edited, "Demo", "free_driving").route).toMatchObject({ speed_limit_kmh: 35 });
+    expect(saved.route).toMatchObject({ speed_limit_kmh: 80 });
+  });
+
+  it("resolves Ego parameters and ignores NPC speeds, malformed edits and commands outside the run", () => {
+    const draft = {
+      route: defaultRoute("Town03"), execution: { timeout_s: 15 },
+      parameters: { start: { value: 55 }, target: { value: 40 } },
+      ego_vehicle: { initial_speed_kmh: { $param: "start" }, target_speed_kmh: { $param: "target" } },
+      actors: [{ id: "npc_1", type: "vehicle", initial_speed_kmh: 120 }],
+      extensions: { canvasPlayback: { speeds: [
+        { id: "npc_1", at: 2, speed: 130 }, { id: "ego", at: 4, speed: 131 },
+        { id: "ego", at: 15, speed: 110 }, { id: "ego", at: 1, speed: 0 },
+      ] } },
+    };
+    expect(completeScenario(draft, "Demo", "free_driving")).toMatchObject({
+      route: { speed_limit_kmh: 55 }, ego_vehicle: draft.ego_vehicle, extensions: draft.extensions,
+    });
+    expect(draft.route).not.toHaveProperty("speed_limit_kmh");
+  });
+
+  it("uses the preview default only when a legacy draft has no Ego speed or route limit", () => {
+    const draft = { route: defaultRoute("Town03"), ego_vehicle: { initial_speed_kmh: 0 } };
+    expect(highestEgoSpeedKmh(draft)).toBeUndefined();
+    expect(completeScenario(draft, "Demo", "free_driving").route).toEqual({ ...draft.route, speed_limit_kmh: 30 });
+    const route = { ...draft.route, speed_limit_kmh: 70 };
+    expect(completeScenario({ ...draft, route }, "Demo", "free_driving").route).toEqual(route);
   });
 
   it("defaults missing or invalid hidden weather fields without replacing valid settings", () => {

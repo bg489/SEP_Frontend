@@ -1,20 +1,27 @@
 import { collisionTime } from "./runTelemetry";
 import type { CanvasActor } from "./scenarioRoutes";
 import { buildMotion, type ActorMotion, type MotionSegment } from "./scenarioMotion";
+import { firstDrivingRisk, type DrivingRisk, type DrivingRules } from "./scenarioDrivingChecks";
+import type { SolidMarkings } from "./scenarioLaneMarkings";
+import type { scenarioSimulation } from "./scenarioSimulation";
 
-export interface PreviewRules {
+interface ContactRules {
   collision: boolean;
   ttc: boolean;
   ttcThresholdS: number;
   estimated?: boolean;
 }
 
-export interface PreviewRisk {
+export type PreviewRules = ContactRules & DrivingRules;
+
+interface ContactRisk {
   at: number;
   actorId: string;
   kind: "collision" | "ttc";
   ttc?: number;
 }
+
+export type PreviewRisk = ContactRisk | DrivingRisk;
 
 type Segment = MotionSegment & { vx: number; vy: number; vz: number };
 
@@ -75,7 +82,7 @@ function closeCrossing(a: Segment, b: Segment, ttc: number) {
   return Math.abs(dz) <= (a.size[2] + b.size[2]) / 2;
 }
 
-function checkInterval(ego: MotionSegment, other: MotionSegment, id: string, rules: PreviewRules, duration: number): PreviewRisk | null {
+function checkInterval(ego: MotionSegment, other: MotionSegment, id: string, rules: ContactRules, duration: number): ContactRisk | null {
   const start = Math.max(ego.start, other.start), end = Math.min(duration, ego.end, other.end);
   if (end <= start) return null;
   const a = pose(ego, start, end), b = pose(other, start, end);
@@ -98,13 +105,13 @@ function checkInterval(ego: MotionSegment, other: MotionSegment, id: string, rul
 }
 
 /** Merge each NPC timeline with the ego's, stopping at the first predicted violation. */
-export function firstPreviewRisk(actors: readonly CanvasActor[], duration: number, rules: PreviewRules,
-  motions?: ReadonlyMap<string, ActorMotion>): PreviewRisk | null {
+export function firstPreviewRisk(actors: readonly CanvasActor[], duration: number, rules: ContactRules,
+  motions?: ReadonlyMap<string, ActorMotion>): ContactRisk | null {
   const main = actors.find(actor => actor.kind === "ego");
   if (!main || !main.path.length || actors.length < 2 || duration <= 0 || (!rules.ttc && !rules.collision)) return null;
   const segments = (actor: CanvasActor) => (motions?.get(actor.id) ?? buildMotion(actor, duration)).segments;
   const ego = segments(main);
-  let first: PreviewRisk | null = null;
+  let first: ContactRisk | null = null;
   for (const actor of actors) {
     if (actor === main) continue;
     const other = segments(actor);
@@ -121,4 +128,12 @@ export function firstPreviewRisk(actors: readonly CanvasActor[], duration: numbe
     }
   }
   return first;
+}
+
+/** The same motion, light program and simulation clock drive both maps. */
+export function firstSimulationRisk(actors: readonly CanvasActor[], duration: number, rules: PreviewRules,
+  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings): PreviewRisk | null {
+  const contact = firstPreviewRisk(actors, duration, rules, simulation.motions);
+  const driving = firstDrivingRisk(actors, contact?.at ?? duration, rules, simulation, markings);
+  return contact && (!driving || contact.at <= driving.at) ? contact : driving;
 }

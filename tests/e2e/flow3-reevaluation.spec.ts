@@ -2,7 +2,7 @@ import type { Page, Request, Route, TestInfo } from '@playwright/test';
 import type { OracleConfig, RunResult } from '../../src/services/teamOperations';
 import { test, expect, ids, runIds, timestamp, openSection, campaignRow, resultPanel, videoPath } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER', viewport: { width: 1440, height: 1000 } });
+test.use({ devRole: 'ADMIN', viewport: { width: 1440, height: 1000 } });
 
 const baseline: OracleConfig = {
   id: '00000000-0000-4000-8000-000000000801', version: 1, name: 'Campaign baseline', description: null,
@@ -89,7 +89,7 @@ test('Flow 3 saves an alternative Oracle evaluation while retaining the original
     await submit.click();
     const posted = await request;
     expect(posted.postDataJSON()).toEqual({ oracleConfigId: alternative.id });
-    expect(posted.headers()['x-asx-dev-role']).toBe('TEST_ENGINEER');
+    expect(posted.headers()['x-asx-dev-role']).toBe('ADMIN');
     await expect(result.getByRole('button', { name: 'Reevaluating…', exact: true })).toBeDisabled();
     await expect(cards).toHaveCount(1);
 
@@ -141,8 +141,6 @@ test('Flow 3 explains missing telemetry without replacing the existing result', 
 });
 
 test.describe('as Administrator', () => {
-  test.use({ devRole: 'ADMIN' });
-
   test('Flow 3 does not show a completed reevaluation on a different run selected while it was pending', async ({ workspace: page, operations }) => {
     operations.queue();
     const release = await holdReevaluation(page, async route => {

@@ -35,9 +35,16 @@ export function scenarioOracle(configs: readonly OracleConfig[]) {
     !best || config.version > best.version ? config : best, undefined);
   const threshold = latest?.ttcThresholdS;
   const known = threshold != null && Number.isFinite(threshold) && threshold > 0;
+  const still = latest?.freezingMaxStillS;
+  const goal = latest?.routeGoalToleranceM;
   const rules: PreviewRules = {
     collision: !latest || isOracleCheckEnabled(latest, "collision"),
+    laneInvasion: !latest || isOracleCheckEnabled(latest, "lane_invasion"),
     ttc: !latest || isOracleCheckEnabled(latest, "ttc"),
+    redLight: !latest || isOracleCheckEnabled(latest, "red_light"),
+    freezing: !latest || isOracleCheckEnabled(latest, "freezing"),
+    freezingMaxStillS: still != null && Number.isFinite(still) && still > 0 ? still : 10,
+    routeGoalToleranceM: goal != null && Number.isFinite(goal) && goal >= 0 ? goal : 5,
     // Same fallback as 108_flow3_oracle.sql. Only used for the 2D estimate.
     ttcThresholdS: known ? threshold : 2, estimated: !known,
   };

@@ -5,7 +5,7 @@ import {
   openSection, openQueue, resultPanel,
 } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 async function openCompletedResult(page: Page) {
   await openQueue(page);
@@ -77,7 +77,7 @@ test('FE-UT-054: preview fetches authenticated MP4 as a Blob, reports codec erro
   await expect(dialog).toContainText(runIds.completed);
   await expect(dialog.locator('video')).toHaveAttribute('src', /^blob:/);
   await expect(dialog.locator('video')).toHaveAttribute('controls', '');
-  expect(operations.matching('GET', videoPath(runIds.completed))[0].headers()['x-asx-dev-role']).toBe('TEST_ENGINEER');
+  expect(operations.matching('GET', videoPath(runIds.completed))[0].headers()['x-asx-dev-role']).toBe('ADMIN');
   await expect(dialog.getByRole('alert')).toContainText('The browser cannot play this camera recording.');
   const blob = await dialog.locator('video').getAttribute('src');
   await dialog.getByRole('button', { name: 'Close video', exact: true }).click();
@@ -201,7 +201,7 @@ for (const failure of ['API', 'network'] as const) {
     await upload.click();
     const request = await pending.received;
     expect(request.headers()['content-type']).toBe('video/mp4');
-    expect(request.headers()['x-asx-dev-role']).toBe('TEST_ENGINEER');
+    expect(request.headers()['x-asx-dev-role']).toBe('ADMIN');
     expect(request.postDataBuffer()).toEqual(mp4);
     await expect(page.getByRole('button', { name: 'Uploading MP4…', exact: true })).toBeDisabled();
     await expect(page.getByRole('status').filter({ hasText: 'MP4 stored by the backend.' })).toHaveCount(0);

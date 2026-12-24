@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { test, expect, ids, openSection, campaignRow, rankPath, resultPanel } from './operations.fixtures';
 
-test.use({ devRole: 'TEST_ENGINEER' });
+test.use({ devRole: 'ADMIN' });
 
 const campaignPath = `/api/v1/campaigns/${ids.campaign}`;
 const rain = '00000000-0000-4000-8000-000000000102';

@@ -148,6 +148,15 @@ describe("CARLA road preview", () => {
     }
   });
 
+  it("skips short retraced samples in playback without changing the GRP route or cutting a bend", () => {
+    const planner = new ScenarioRoadPlanner({ town: "join", vertices: [], edges: [], spawns: [] });
+    const route = [0, 2, 1.72, 3.55, 1.92, 3.75].map(x => xyz([x, 0, 0]));
+    const bend = [xyz([3.25, 1, 0]), xyz([2.75, 2, 0])];
+    const motion = planner.playbackPath(route[0], [...route, ...bend]);
+    expect(motion).toEqual([route[0], route[1], route[3], route[5], ...bend]);
+    expect(route.map(p => p.x)).toEqual([0, 2, 1.72, 3.55, 1.92, 3.75]);
+  });
+
   it("never reverses on a dead end, even when two stops share the nearest sample", () => {
     const planner = new ScenarioRoadPlanner({
       town: "one-way", vertices: [[0, 0, 0], [4, 0, 0]],
