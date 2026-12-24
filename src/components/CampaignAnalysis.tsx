@@ -27,11 +27,12 @@ function ScenarioName({ scenario }: { scenario: RankedScenario }) {
 function Vectors({ scenarios, analysis, scaled }: CampaignRanking & { scaled: boolean }) {
   const vi = useLocale().locale === "vi";
   const collision = vi ? "Va chạm" : "Collision";
+  const collisionAndLaneInvasion = vi ? "Va chạm · Lấn làn" : "Collision · Lane invasion";
   const seconds = vi ? "Giây · ước tính" : "Seconds · est.";
   const features = [
-    [vi ? "Giới hạn tốc độ" : "Speed limit", "km/h", collision],
+    [vi ? "Giới hạn tốc độ" : "Speed limit", "km/h", collisionAndLaneInvasion],
     [vi ? "Số xe NPC cùng lúc tối đa" : "Peak concurrent NPCs", vi ? "Cùng làn và hướng với Ego · ước tính" : "Ego’s lane and direction · est.",
-      vi ? "Va chạm · Lấn làn" : "Collision · Lane invasion"],
+      collisionAndLaneInvasion],
     [vi ? "TTC nhỏ nhất" : "Min. TTC", seconds, collision],
     [vi ? "Ép đổi đèn" : "Light overrides", vi ? "Số lệnh" : "Commands",
       vi ? "Vi phạm đèn tín hiệu" : "Traffic light violation"],

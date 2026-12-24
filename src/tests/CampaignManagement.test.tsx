@@ -5,8 +5,8 @@ import { CampaignAnalysis } from "../components/CampaignAnalysis";
 import { LocaleContext } from "../localeContext";
 import { analyzeCampaign, demoScenarios, initialCampaigns } from "../services/campaignDemo";
 
-function openCampaigns(onNotify = vi.fn()) {
-  return render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+function openCampaigns(onNotify = vi.fn(), locale: "en" | "vi" = "en") {
+  return render(<LocaleContext.Provider value={{ locale, setLocale: vi.fn() }}>
     <CampaignManagement account="test" onNotify={onNotify} />
   </LocaleContext.Provider>);
 }
@@ -18,6 +18,16 @@ const action = (group: string, name: string) => within(screen.getByRole("group",
 const finish = () => act(() => { vi.advanceTimersByTime(1000); });
 
 afterEach(() => { vi.useRealTimers(); });
+
+it.each([
+  ["en", "Speed limit", "Collision · Lane invasion"],
+  ["vi", "Giới hạn tốc độ", "Va chạm · Lấn làn"],
+] as const)("lists both potential violations above the speed limit in %s", (locale, label, risks) => {
+  openCampaigns(vi.fn(), locale);
+  const header = screen.getByRole<HTMLTableCellElement>("columnheader", { name: new RegExp(label) });
+  const row = header.closest("thead")!.rows[0];
+  expect(row.cells[header.cellIndex]).toHaveTextContent(risks);
+});
 
 it("explains a missing speed limit without inventing a value or hiding a genuine zero", () => {
   const samples = demoScenarios.slice(0, 3);
