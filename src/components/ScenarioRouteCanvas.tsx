@@ -85,21 +85,26 @@ export function ScenarioRouteCanvas(props: Props) {
   return <RouteStage key={name} {...props} name={name} points={points} planner={result.planner} />;
 }
 
-function usePlayback(duration: number, risk: PreviewRisk | null, routeKey: string) {
-  const initial = { time: 0, from: null as number | null, risk, duration, routeKey, stopped: false };
+function usePlayback(duration: number, first: PreviewRisk | null, afterTtc: PreviewRisk | null, routeKey: string) {
+  const initial = { time: 0, from: null as number | null, first, risk: first, duration, routeKey, stopped: false };
   const [state, setState] = useState(initial);
-  const { time, from, stopped } = state;
+  const { time, from, stopped, risk } = state;
   // Re-evaluate a changed risk without rewinding an edit made during a pause.
   if (state.routeKey !== routeKey || state.duration !== duration) setState(initial);
-  else if (state.risk !== risk) seek(time);
+  else if (state.first !== first) seek(time);
   function seek(to: number) {
+    // Rewinding past the warning, resetting or editing re-arms the TTC check.
+    const target = to > 0 && state.first === first && first && to >= first.at ? risk : first;
     // A range input may emit the clamped time again with fewer decimal places.
-    if (to > 0 && risk && to + 1e-8 >= risk.at) setState({ ...initial, time: risk.at, stopped: true });
-    else setState({ ...initial, time: to });
+    if (to > 0 && target && to + 1e-8 >= target.at) setState({ ...initial, risk: target, time: target.at, stopped: true });
+    else setState({ ...initial, risk: target, time: to });
   }
   function setPlaying(play: boolean) {
-    const begin = play && (stopped || time >= duration) ? 0 : time;
-    setState({ ...initial, time: begin, from: play ? begin : null, stopped: !play && stopped });
+    if (play && stopped && risk?.kind === "ttc" && afterTtc) {
+      setState({ ...initial, risk: afterTtc, time, from: time });
+    } else if (play && (stopped || time >= duration)) {
+      setState({ ...initial, from: 0 });
+    } else setState({ ...state, from: play ? time : null });
   }
   useEffect(() => {
     if (from == null) return;
@@ -341,8 +346,13 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const { motions, ambient, stateAt, stops, speeds } = simulation;
   const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings),
     [pending, rulesLoading, valid, drivers, duration, previewRules, simulation, planner]);
+  // A projected TTC can be a near miss. Check the same motion for contact and
+  // other violations independently before offering to play through the warning.
+  const afterTtc = useMemo(() => risk?.kind === "ttc"
+    ? firstSimulationRisk(drivers, duration, { ...previewRules, ttc: false }, simulation, planner.markings) : null,
+    [risk, drivers, duration, previewRules, simulation, planner]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
-  const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, routeKey);
+  const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, afterTtc, routeKey);
   function changeDrawing(next: MapPoint[] | null) {
     setPlaying(false);
     setSpeedId("");
@@ -567,6 +577,10 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           : t(`Estimated TTC ${warning.ttc!.toFixed(2)} s`, `TTC ước tính ${warning.ttc!.toFixed(2)} giây`)}</span>
         {warning.kind === "ttc" && <span>{previewRules.estimated
           ? t("Estimated threshold", "Ngưỡng ước tính") : t("Oracle threshold", "Ngưỡng Oracle")} {previewRules.ttcThresholdS} s</span>}
+        {warning.kind === "ttc" && afterTtc && <span>{afterTtc.kind === "collision" && afterTtc.actorId === warning.actorId
+          ? t(`Press Play to see the predicted collision at ${afterTtc.at.toFixed(2)} s.`,
+            `Nhấn Phát để xem va chạm dự kiến ở giây ${afterTtc.at.toFixed(2)}.`)
+          : t("Press Play to continue.", "Nhấn Phát để xem tiếp.")}</span>}
       </div>
       <button type="button" aria-label={t("Reset preview", "Về đầu bản xem trước")} title={t("Reset preview", "Về đầu bản xem trước")}
         onClick={() => seek(0)}><Icon name="refresh" size={16}/></button>
