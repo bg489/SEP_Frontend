@@ -1,10 +1,11 @@
 import { fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { Flow3Comparison } from "../components/Flow3Comparison";
 import { Flow3Preview } from "../components/Flow3Preview";
 import { useFlow3Previews } from "../hooks/useFlow3Previews";
 import { LocaleContext } from "../localeContext";
 import { previewSummary } from "../services/flow3Preview";
-import type { OracleConfig } from "../services/teamOperations";
+import type { OracleConfig, TeamCampaign, TeamRun } from "../services/teamOperations";
 
 const oracle: OracleConfig = {
   id: "pinned", name: "Campaign checks", version: 3, description: null, createdAt: "",
@@ -53,6 +54,65 @@ it("previews the selected package with the pinned checks and the same live clock
   const summary = await previewSummary(client, "v1", oracle);
   expect(summary.risks).toEqual(["speeding", "ttc", "collision"]);
   expect(client.request).toHaveBeenCalledTimes(2);
+});
+
+const run = { id: "run-1", scenarioVersionId: "v1", mapName: "Town01" } as TeamRun;
+const campaign = { id: "campaign-1", oracleConfigId: "pinned" } as TeamCampaign;
+function recordedClient() {
+  const raw = [
+    { kind: "header", format: "asx.telemetry/1", run_id: run.id },
+    ...[0, 3, 7].map(t => ({ kind: "tick", t, post_stop: false, ego: { ...start, x: start.x + t, vx: 1, vy: 0 } })),
+    { kind: "end", outcome: "COMPLETED", t: 7 },
+  ].map(item => JSON.stringify(item)).join("\n");
+  return { ...fixture(), media: vi.fn().mockResolvedValue({
+    stream: () => new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(raw));
+        controller.close();
+      },
+    }),
+  }) };
+}
+
+it("compares both maps at the same elapsed second past a projected warning and holds the shorter recording", async () => {
+  const client = recordedClient();
+  const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <Flow3Comparison client={client} run={run} campaign={campaign} oracle={oracle} />
+  </LocaleContext.Provider>);
+  const slider = screen.getByRole<HTMLInputElement>("slider");
+  await waitFor(() => expect(slider.max).toBe("10"));
+  const replay = screen.getByRole("region", { name: "CARLA replay" });
+  await waitFor(() => expect(replay.querySelector("h4")).toHaveTextContent("7.00 s"));
+  expect(screen.getAllByRole("slider")).toHaveLength(1);
+  const collision = container.querySelector('.f3p-rules [data-check="collision"]');
+  expect(collision).toHaveTextContent("Clear");
+  expect(container.querySelector('.f3p-rules [data-check="ttc"]')).not.toHaveTextContent("Warning at");
+  fireEvent.click(screen.getByRole("button", { name: "Play comparison" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pause comparison" }));
+  fireEvent.change(slider, { target: { value: "3" } });
+  expect(container.querySelector(".f3p-readings")).toHaveTextContent("3.00 s");
+  expect(replay.querySelector(".f3t-info")).toHaveTextContent("3.00 s");
+  expect(container.querySelector(".rc-risk")).toBeNull();
+  fireEvent.change(slider, { target: { value: "9" } });
+  expect(collision).toHaveTextContent("Risk");
+  expect(container.querySelector(".f3p-readings")).toHaveTextContent("9.00 s");
+  expect(replay.querySelector(".f3t-info")).toHaveTextContent("7.00 s");
+  expect(replay.querySelector("h4")).toHaveTextContent("Ended");
+  fireEvent.change(slider, { target: { value: "0" } });
+  expect(collision).toHaveTextContent("Clear");
+  expect(client.media).toHaveBeenCalledTimes(1);
+});
+
+it.each(["simulation", "replay"])("keeps the other comparison playable if %s is missing", async missing => {
+  const client = missing === "replay" ? fixture() : recordedClient();
+  if (missing === "simulation") client.request.mockRejectedValue(new Error("Package offline"));
+  const { container } = render(<LocaleContext.Provider value={{ locale: "vi", setLocale: vi.fn() }}>
+    <Flow3Comparison client={client} run={run} campaign={campaign} oracle={oracle} />
+  </LocaleContext.Provider>);
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Thời điểm đối chiếu" });
+  await waitFor(() => expect(slider.max).toBe(missing === "replay" ? "10" : "7"));
+  fireEvent.change(slider, { target: { value: "3" } });
+  expect(container.querySelector(missing === "replay" ? ".f3p-readings" : ".f3t-info")).toHaveTextContent("3.00 s");
 });
 
 it("avoids map work for results and counts ego, configured actors and background traffic", async () => {

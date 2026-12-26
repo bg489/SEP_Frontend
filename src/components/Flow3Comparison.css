@@ -1,0 +1,79 @@
+.f3-dialog:has(.f3-tabs) { width: min(1460px, 96vw); }
+.f3-compare {
+  --f3-compare-height: clamp(260px, 37dvh, 380px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  font-variant-numeric: tabular-nums;
+}
+.f3-compare-controls, .f3-compare > section > h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+.f3-compare > section > h4 svg { color: var(--scenario-accent); }
+.f3-compare > section > h4 span {
+  margin-left: auto;
+  color: var(--scenario-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.f3-compare-controls {
+  grid-column: 1 / -1;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  gap: 12px;
+  background: var(--scenario-surface, #f3f8f6);
+  border: 1px solid var(--scenario-line);
+  border-radius: 12px;
+  padding: 9px 14px 9px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+  margin: 0;
+}
+.f3-compare-controls button {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: var(--scenario-accent);
+  color: white;
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.f3-compare-controls button:hover { background: var(--scenario-accent-hover); }
+.f3-compare-controls input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--scenario-accent);
+}
+.f3-compare-controls :disabled { cursor: default; opacity: .55; }
+.f3-compare .f3p-grid { grid-template-columns: minmax(0, 1fr); }
+.f3-compare .f3p-preview .rc-scene { min-height: 0; height: calc(var(--f3-compare-height) - 2px); }
+.f3-compare .f3p-message, .f3-compare .route-placeholder {
+  min-height: var(--f3-compare-height);
+  border-radius: 14px;
+  background: var(--scenario-surface, #f3f8f6);
+}
+@media (max-width: 780px) {
+  .f3-compare {
+    --f3-compare-height: clamp(180px, 28dvh, 330px);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  /* Keep both maps together on phones, ahead of the longer Oracle panels. */
+  .f3-compare > section:first-of-type, .f3-compare .f3p-preview, .f3-compare .f3p-grid { display: contents; }
+  .f3-compare > section:first-of-type > h4, .f3-compare .f3p-legend { margin: 0; }
+  .f3-compare .f3p-details, .f3-compare .f3p-legend { order: 1; }
+  .f3-compare .f3p-details .f3p-readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .f3-compare-controls { gap: 8px; }
+  .f3-compare-controls strong { display: none; }
+}
