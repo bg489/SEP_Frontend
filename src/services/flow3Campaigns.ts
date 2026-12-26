@@ -13,6 +13,12 @@ export function dateLabel(value?: string) {
   return new Date(value).toLocaleDateString("en-GB");
 }
 
+export function timeLimitLabel(seconds?: number) {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return "—";
+  const whole = Math.round(seconds);
+  return String(Math.floor(whole / 60)).padStart(2, "0") + " m " + String(whole % 60).padStart(2, "0") + " s";
+}
+
 export function failureMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }

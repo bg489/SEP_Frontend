@@ -50,7 +50,7 @@ test('applies a blocked stop to Last Run, totals and review without writing back
   await dialog.getByRole('searchbox').fill('safety');
   await dialog.getByRole('button', { name: 'Preview' }).click();
   await expect(dialog.locator('tbody td:has(.f3-last-run)')).toHaveText('Last Run: Vehicle freezing');
-  const forecast = dialog.locator('tbody tr').last().locator('td').nth(4);
+  const forecast = dialog.locator('tbody tr').last().locator('td').nth(5);
   await expect(forecast.locator(':scope > :is(.f3-pass, .f3-warn, .f3-fail)')).toBeVisible();
   expect(writes).toEqual([]);
 });
@@ -146,6 +146,9 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   await dialog.getByRole('button', { name: 'Preview' }).click();
   await dialog.getByRole('combobox').selectOption('reverse');
   await expect(dialog.locator('tbody tr').first()).toContainText('Highway braking');
+  await expect(dialog.getByRole('columnheader', { name: 'Time Limit' })).toBeVisible();
+  await expect(dialog.locator('td.f3-time-limit')).toHaveText(['00 m 25 s', '00 m 25 s']);
+  await expect(dialog.locator('td.f3-time-limit').first()).toHaveAttribute('title', 'Complete the route within 25 seconds');
   await expect(dialog.locator('tbody td:has(.f3-last-run)')).toHaveText(['Last Run: None', 'Last Run: Lane invasion']);
   await dialog.getByRole('button', { name: 'Preview' }).last().click();
   await expect(dialog.locator('.f3p-preview')).toBeVisible();
@@ -156,6 +159,7 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   await dialog.getByRole('button', { name: 'Run Campaign' }).click();
   await expect(main.locator('.f3p-preview')).toBeVisible();
   await expect(main.locator('tbody td:has(.f3-last-run)')).toHaveText(['Last Run: Lane invasion', 'Last Run: None']);
+  await expect(main.locator('td.f3-time-limit')).toHaveText(['00 m 25 s', '00 m 25 s']);
   await button('Open Worker').click();
   await expect(button('Start Real Testing')).toBeEnabled();
   await page.screenshot({ path: info.outputPath('ready.png'), fullPage: true });
@@ -168,6 +172,8 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   await button('Start Real Testing').click();
   await expect(main.locator('.f3t-info')).toContainText('18.0');
   await expect(main.locator('tr[data-selected=true]')).toContainText('Highway braking');
+  await expect(main.getByRole('columnheader', { name: 'Time Limit' })).toBeVisible();
+  await expect(main.locator('tr[data-selected=true] td.f3-time-limit')).toHaveText('00 m 25 s');
   const map = main.locator('.f3t-map');
   const image = map.locator('image');
   await expect(map.locator('[data-light="470"]')).toHaveAttribute('data-color', 'red');
@@ -188,7 +194,8 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   item.status = 'Completed';
   await expect(main.getByText('Completed', { exact: true })).toBeVisible();
   await expect(main.getByText('Publish Test Result')).toHaveCount(0);
-  await expect(main.locator('.f3-table tbody tr').first().locator('td').nth(6)).toHaveText('Collision');
+  await expect(main.locator('.f3-table tbody tr').first().locator('td').nth(7)).toHaveText('Collision');
+  await expect(main.locator('td.f3-time-limit')).toHaveText(['00 m 25 s', '00 m 25 s']);
   await expect(map.getByRole('button', { name: 'Zoom in' })).toBeVisible();
   await map.hover();
   const beforeZoom = Number(await image.getAttribute('width'));
@@ -203,6 +210,7 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   await expect(row.locator('td.f3-fail')).toHaveText('1');
   await row.getByText('Review').click();
   await expect(dialog.locator('tbody tr')).toHaveCount(2);
+  await expect(dialog.getByRole('columnheader', { name: 'Time Limit' })).toHaveCount(0);
   await expect(dialog.locator('tbody tr').first().locator('td').nth(5)).toHaveText('Collision');
   const slider = dialog.getByRole('slider');
   const planned = dialog.locator('.rc-scene');
@@ -270,6 +278,7 @@ test('worker checks fail closed on narrow Vietnamese screens and never start a d
   await dialog.getByRole('radio', { name: item.name }).check();
   await dialog.getByRole('button', { name: 'Chạy chiến dịch' }).click();
   await expect(main.locator('.f3p-preview')).toBeVisible();
+  await expect(main.getByRole('columnheader', { name: 'Giới hạn thời gian' })).toBeVisible();
   await main.getByRole('button', { name: 'Kiểm tra lại' }).click();
   await expect(main.getByRole('button', { name: 'Bắt đầu kiểm thử thực tế' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);

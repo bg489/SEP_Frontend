@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { mapLabel } from "../data/mapNames";
 import { useLocale } from "../localeContext";
-import { campaignEvaluation, dateLabel, failureMessage, firstFailure, isActive, verdict } from "../services/flow3Campaigns";
+import { campaignEvaluation, dateLabel, failureMessage, firstFailure, isActive, timeLimitLabel, verdict } from "../services/flow3Campaigns";
 import type { TimedFinding } from "../services/flow3Findings";
 import { flow3Outcome, type Flow3Outcome } from "../services/flow3Outcome";
 import { operationsApi, type LastScenarioRun, type TeamRun } from "../services/teamOperations";
@@ -13,6 +13,13 @@ import { Flow3Telemetry } from "./Flow3Telemetry";
 import { usePages } from "../hooks/useFlow3Pages";
 import { Filters, NoRows, Status, Violations, type CampaignProps } from "./Flow3Shared";
 import { Icon } from "./Icon";
+
+function TimeLimitCell({ seconds }: { seconds?: number }) {
+  const vi = useLocale().locale === "vi";
+  const title = seconds == null || seconds <= 0 ? undefined
+    : vi ? `Thời gian tối đa để hoàn thành tuyến đường là ${seconds} giây` : `Complete the route within ${seconds} seconds`;
+  return <td className="f3-time-limit" title={title}>{timeLimitLabel(seconds)}</td>;
+}
 
 function PotentialViolation({ last, risks }: { last?: LastScenarioRun; risks?: string[] }) {
   const vi = useLocale().locale === "vi";
@@ -51,7 +58,7 @@ export function ScenarioPreviewList({ client, campaign, oracle, inPicker = false
       onOrder={s => { setOrder(s); setPage(0); }} />}
     <div className="f3-table"><table>
       <thead><tr><th>#</th><th>{vi ? "Tên" : "Name"}</th><th>{vi ? "Đối tượng" : "Objects"}</th>
-        <th>{vi ? "Bản đồ" : "Map"}</th>
+        <th>{vi ? "Bản đồ" : "Map"}</th><th>{vi ? "Giới hạn thời gian" : "Time Limit"}</th>
         <th>{vi ? "Vi phạm dự đoán" : "Potential Violation"}</th>
         <th>{vi ? "Ngày xuất bản" : "Date of Publish"}</th>
         {!inPicker && <th>{vi ? "Dự đoán" : "Estimate"}</th>}<th aria-label={vi ? "Xem trước" : "Preview"} /></tr></thead>
@@ -66,7 +73,8 @@ export function ScenarioPreviewList({ client, campaign, oracle, inPicker = false
         }}>
           <td>{campaign.scenarioVersionIds.indexOf(id) + 1}</td>
           <td><strong>{s.scenarioName}</strong><small>{s.scenarioCode} · v{s.versionNumber}</small></td>
-          <td title={meta?.error}>{meta?.objects ?? "—"}</td><td>{mapLabel(s.mapName) || "—"}</td>
+          <td title={meta?.error}>{meta?.objects ?? "—"}</td><td className="f3-town">{mapLabel(s.mapName) || "—"}</td>
+          <TimeLimitCell seconds={meta?.timeoutSeconds} />
           <td title={meta?.error}><PotentialViolation last={history?.get(id)} risks={risks} /></td>
           <td>{dateLabel(meta?.publishedAt)}</td>
           {!inPicker && <td><Status value={!viewed.has(id) ? "Queued" : risks ? danger ? "FAIL" : "PASS" : "—"} /></td>}
@@ -159,6 +167,7 @@ export function RunList({ client, campaign, oracle, runs, review = false }: Camp
     <div className="f3-table"><table>
       <thead><tr><th>{vi ? "STT" : "Order"}</th><th>{vi ? "Tên" : "Name"}</th><th>{vi ? "Đối tượng" : "Objects"}</th>
         <th>{vi ? "Bản đồ" : "Map"}</th>
+        {!review && <th>{vi ? "Giới hạn thời gian" : "Time Limit"}</th>}
         {!review && <th>{vi ? "Vi phạm dự đoán" : "Potential Violation"}</th>}
         <th>{vi ? "Trạng thái" : "Status"}</th><th>{vi ? "Vi phạm thực tế" : "Real Violation"}</th>
         <th>{vi ? "Ngày xuất bản" : "Date of Publish"}</th></tr></thead>
@@ -173,7 +182,8 @@ export function RunList({ client, campaign, oracle, runs, review = false }: Camp
           <td>{query ? runs.indexOf(r) + 1 : offset + index + 1}</td>
           <td>{running ? <strong>{r.scenarioName}</strong> : <button className="f3-link" aria-pressed={r.id === focus?.id}>{r.scenarioName}</button>}
             <small>{r.scenarioCode} · v{r.versionNumber}{(campaign.iterations ?? 1) > 1 && (vi ? " · Lượt " : " · Iteration ") + r.iteration}</small></td>
-          <td title={meta?.error}>{meta?.objects ?? "—"}</td><td>{mapLabel(r.mapName) || "—"}</td>
+          <td title={meta?.error}>{meta?.objects ?? "—"}</td><td className="f3-town">{mapLabel(r.mapName) || "—"}</td>
+          {!review && <TimeLimitCell seconds={meta?.timeoutSeconds} />}
           {!review && <td><PotentialViolation last={history?.get(r.scenarioVersionId)} risks={meta?.risks} /></td>}
           <td><Status value={state} /></td>
           <td>{state === "ERROR" ? r.errorMessage || evaluation?.errorReason || "—"

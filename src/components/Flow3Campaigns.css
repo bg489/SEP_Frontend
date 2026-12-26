@@ -80,7 +80,8 @@
 }
 .f3-table td { border-top: 1px solid var(--scenario-line); }
 .f3-table th { padding-block: 12px; background: var(--scenario-surface); white-space: nowrap; font-size: 12px; color: var(--scenario-muted); font-weight: 600; }
-.f3-table td:has(.btn), .f3-table td:last-child { white-space: nowrap; }
+.f3-table table:has(.f3-time-limit) :is(th, td) { padding-inline: clamp(9px, 1cqi, 14px); }
+.f3-table td:has(.btn), .f3-table td:last-child, .f3-table td.f3-town, .f3-table td.f3-time-limit { white-space: nowrap; }
 .f3-table td:has(.btn) { text-align: right; }
 .f3-table td:has(strong), .f3-table td:has(.f3-link) { min-width: 148px; }
 .f3-table small { display: block; margin-top: 3px; font-weight: 400; font-size: 12px; color: var(--scenario-muted); }

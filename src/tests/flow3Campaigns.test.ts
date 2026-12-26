@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { campaignEvaluation, canStart, currentRuns, filteredCampaigns, firstFailure, outcomeCounts } from "../services/flow3Campaigns";
+import { campaignEvaluation, canStart, currentRuns, filteredCampaigns, firstFailure, outcomeCounts, timeLimitLabel } from "../services/flow3Campaigns";
 import type { OracleConfig, RunResult, TeamCampaign, TeamRun } from "../services/teamOperations";
 
 const campaign = { id: "one", name: "Run 2", code: "CMP-02", status: "Queued", createdAt: "2026-11-01", oracleConfigId: "original" } as TeamCampaign;
 
 describe("Flow 3 campaign state", () => {
+  it.each([
+    [undefined, "—"], [0, "—"], [25, "00 m 25 s"], [59.8, "01 m 00 s"], [65, "01 m 05 s"], [3600, "60 m 00 s"],
+  ] as const)("formats the configured limit of %s seconds as %s", (seconds, label) => {
+    expect(timeLimitLabel(seconds)).toBe(label);
+  });
+
   it("never starts an unready worker, another campaign or an already running campaign", () => {
     const ready = { state: "Ready", campaignId: "one" } as const;
     expect(canStart(ready, campaign)).toBe(true);

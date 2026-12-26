@@ -20,6 +20,7 @@ import { TeamScenarioService } from "./teamScenarios";
 
 export interface PreviewSummary {
   objects?: number;
+  timeoutSeconds?: number;
   publishedAt?: string;
   risks?: string[];
   error?: string;
@@ -152,7 +153,9 @@ export async function previewSummary(client: TeamApiClient, versionId: string, o
   const row: PreviewSummary = {};
   try {
     const data = await previewPackage(client, versionId);
-    row.objects = previewObjects(data.resolvedContent);
+    const content = data.resolvedContent;
+    row.objects = previewObjects(content);
+    row.timeoutSeconds = mapNumber(teamObject(content.execution).timeout_s, teamObject(content.parameters));
     row.publishedAt = data.publishedAt;
     if (!metrics) return row;
     const key = JSON.stringify(oracle ?? null);

@@ -123,7 +123,7 @@ it("avoids map work for results and counts ego, configured actors and background
   const { result, rerender } = renderHook((metrics: boolean) =>
     useFlow3Previews(client, ["v1", "v1"], { ...oracle, disabledChecks: ["collision", "ttc"] }, metrics),
     { initialProps: false });
-  await waitFor(() => expect(result.current.v1).toEqual({ objects: 9, publishedAt }));
+  await waitFor(() => expect(result.current.v1).toEqual({ objects: 9, timeoutSeconds: 10, publishedAt }));
   expect(client.request).toHaveBeenCalledTimes(1);
   rerender(true);
   await waitFor(() => expect(result.current.v1?.risks).toEqual(["speeding"]));
@@ -136,7 +136,7 @@ it("rejects another version, can retry, and keeps metadata when the map cannot b
   client.request.mockResolvedValueOnce({ ...scene, scenarioVersionId: "wrong" }).mockResolvedValueOnce(scene)
     .mockRejectedValueOnce(new Error("Map offline"));
   expect(await previewSummary(client, "v1", oracle)).toEqual({ error: "unavailable" });
-  expect(await previewSummary(client, "v1", oracle)).toEqual({ error: "unavailable", objects: 2, publishedAt });
+  expect(await previewSummary(client, "v1", oracle)).toEqual({ error: "unavailable", objects: 2, timeoutSeconds: 10, publishedAt });
   expect((await previewSummary(client, "v1", oracle)).risks).toContain("collision");
 });
 
@@ -147,7 +147,10 @@ it("bounds concurrent package requests and reuses versions after reordering", as
     peak = Math.max(peak, ++active);
     await new Promise(resolve => setTimeout(resolve, 5));
     active--;
-    return { ...scene, scenarioVersionId: path.split("/").at(-2) };
+    const scenarioVersionId = path.split("/").at(-2);
+    return { ...scene, scenarioVersionId, resolvedContent: scenarioVersionId === "v1" ? {
+      ...content, execution: { timeout_s: { $param: "limit" }, warmup_s: 2 }, parameters: { limit: { value: 90 } },
+    } : content };
   });
   const ids = Array.from({ length: 9 }, (_, index) => "v" + index);
   const { result, rerender } = renderHook((rows: string[]) => useFlow3Previews(client, rows, undefined, false),
@@ -156,7 +159,8 @@ it("bounds concurrent package requests and reuses versions after reordering", as
   rerender([...ids].reverse());
   expect(peak).toBeLessThanOrEqual(3);
   expect(client.request).toHaveBeenCalledTimes(ids.length);
-  expect(result.current.v0).toEqual({ publishedAt, objects: 2 });
+  expect(result.current.v0).toEqual({ publishedAt, objects: 2, timeoutSeconds: 10 });
+  expect(result.current.v1.timeoutSeconds).toBe(90);
 });
 
 it("uses the playback acceleration and leaves missing or disabled estimates explicit in Vietnamese", async () => {
