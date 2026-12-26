@@ -1,0 +1,138 @@
+.flow3 h2 { font-size: 22px; overflow-wrap: anywhere; }
+.flow3 h3 { font-size: 16px; overflow-wrap: anywhere; }
+.flow3 h3 small { color: var(--scenario-muted); font-weight: 500; font-size: 13px; }
+.f3-card, .f3-dialog {
+  min-width: 0;
+  padding: clamp(15px, 2cqi, 26px);
+  background: white;
+  border: 1px solid var(--scenario-line);
+  border-radius: 17px;
+  color: var(--scenario-ink);
+  box-shadow: 0 4px 16px #142d2605;
+}
+.f3-card, .f3-dialog[open], .f3-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+.f3-start { justify-items: center; text-align: center; gap: 10px; padding-block: clamp(58px, 10vh, 130px); }
+.f3-start > span {
+  color: var(--scenario-accent);
+  display: grid;
+  place-items: center;
+  height: 66px;
+  width: 66px;
+  border-radius: 20px;
+  background: var(--scenario-selected);
+  margin-bottom: 8px;
+}
+.f3-start p, .f3-worker p, .f3-empty, .f3-caption { color: var(--scenario-muted); line-height: 1.55; }
+.f3-caption, .f3-worker p { font-size: 13px; }
+.f3-caption, .f3-choice { display: flex; align-items: center; gap: 8px; }
+.f3-caption { margin-block: 3px; }
+.f3-choice { flex-wrap: wrap; }
+.f3-choice input { width: 16px; height: 16px; margin: 0 4px 0 0; }
+.f3-dialog {
+  width: min(1170px, 95vw);
+  max-width: none;
+  max-height: 92dvh;
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 16px 65px #12282025;
+}
+.f3-dialog::backdrop { background: #0d211a69; backdrop-filter: blur(3px); }
+.f3-dialog-head { padding-bottom: 14px; border-bottom: 1px solid var(--scenario-line); }
+.f3-dialog-head .btn:last-child { padding: 0; width: 39px; }
+.f3-back svg { transform: rotate(180deg); }
+.f3-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.f3-filters label { flex: 1 1 200px; position: relative; color: var(--scenario-muted); }
+.f3-filters label svg { position: absolute; top: 50%; left: 14px; transform: translateY(-50%); }
+.f3-filters input, .f3-filters select {
+  border: 1px solid var(--scenario-line);
+  border-radius: 10px;
+  font: inherit;
+  font-size: 14px;
+  padding: 0 12px;
+  color: var(--scenario-ink);
+  background: white;
+  height: 42px;
+}
+.f3-filters input { padding-left: 40px; width: 100%; }
+.f3-filters select { min-width: 170px; }
+.f3-table { overflow: auto; border-radius: 12px; border: 1px solid var(--scenario-line); }
+.f3-table table { width: 100%; border-spacing: 0; border-collapse: separate; font-size: 13px; font-variant-numeric: tabular-nums; }
+.f3-table th, .f3-table td {
+  text-align: left;
+  padding: 13px 14px;
+  vertical-align: middle;
+  line-height: 1.4;
+  background: transparent;
+  min-width: min-content;
+  max-width: 285px;
+  overflow-wrap: anywhere;
+  color: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: normal;
+  border: none;
+}
+.f3-table td { border-top: 1px solid var(--scenario-line); }
+.f3-table th { padding-block: 12px; background: var(--scenario-surface); white-space: nowrap; font-size: 12px; color: var(--scenario-muted); font-weight: 600; }
+.f3-table td:has(.btn), .f3-table td:last-child { white-space: nowrap; }
+.f3-table td:has(.btn) { text-align: right; }
+.f3-table td:has(strong), .f3-table td:has(.f3-link) { min-width: 148px; }
+.f3-table small { display: block; margin-top: 3px; font-weight: 400; font-size: 12px; color: var(--scenario-muted); }
+.f3-last-run > span:first-child { color: #67717a; font-weight: 500; }
+.f3-table tr[data-selected]:has(button), .f3-table label { cursor: pointer; }
+.f3-table tr[data-selected]:has(button):hover { background: var(--scenario-surface); }
+.f3-table tr[data-selected=true], .f3-table tr[data-selected=true]:hover { background: var(--scenario-selected); }
+.f3-table tr[data-selected=true] td:first-child { box-shadow: inset 3px 0 var(--scenario-accent); }
+.f3-table .btn { height: 34px; padding: 0 12px; font-size: 12px; }
+.f3-link { border: 0; padding: 0; text-align: left; background: transparent; color: var(--scenario-accent-hover); font-weight: 650; }
+.f3-link:hover { text-decoration: underline; }
+.f3-empty { padding: 32px 12px; text-align: center; }
+.flow3 .cm-pager { justify-self: center; }
+.f3-status, .f3-tabs {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 20px;
+  background: #f0f3f2;
+  color: var(--scenario-muted);
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.f3-status:is([data-state="Ready"], [data-state="Completed"], [data-state="PASS"]) { background: #dcf5e5; color: #14603c; }
+.f3-status:is([data-state="Running"], [data-state="Processing"], [data-state="Starting"], [data-state="Claimed"]) { color: #155d83; background: #e5f4fc; gap: 6px; }
+.f3-status:is([data-state="Running"], [data-state="Processing"])::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.f3-status:is([data-state="FAIL"], [data-state="Failed"], [data-state="Closed"]), .f3-error { color: #a52b23; background: #fff0ed; }
+.f3-status[data-state="ERROR"] { color: #8b5010; background: #ffefdb; }
+.f3-error { border-radius: 10px; padding: 12px; overflow-wrap: anywhere; }
+.flow3 .f3-pass { color: #167144; font-weight: 600; }
+.flow3 .f3-fail { color: #b03429; font-weight: 600; }
+.flow3 .f3-warn { color: #8b5010; font-weight: 600; }
+.f3-worker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  background: var(--scenario-surface);
+  border-radius: 12px;
+  padding: 16px;
+}
+.f3-worker p { margin-top: 5px; overflow-wrap: anywhere; }
+.f3-detail { margin-top: 3px; }
+.f3-tabs { padding: 4px; border-radius: 10px; }
+.f3-tabs button { color: inherit; background: none; border: none; border-radius: 7px; padding: 8px 14px; }
+.f3-tabs button[aria-pressed=true] { color: var(--scenario-accent-hover); background: white; box-shadow: 0 1px 3px #142d2620; }
+.f3-video { width: 100%; max-height: 59dvh; border-radius: var(--radius); background: #142d26; }
+@media (max-width: 700px) {
+  .f3-dialog { padding: 13px; }
+  .f3-filters select { width: 100%; }
+  .f3-worker .cm-actions, .f3-worker .btn { width: 100%; }
+  .f3-table td, .f3-table th { padding: 10px; }
+}

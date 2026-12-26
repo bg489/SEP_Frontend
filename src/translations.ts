@@ -223,6 +223,7 @@ const entries: [string, string][] = [
 
   ["Scenario Management", "Quản lý kịch bản"],
   ["Campaign Management", "Quản lý chiến dịch"],
+  ["Run Campaign", "Chạy chiến dịch"],
   ["Scenario library", "Thư viện kịch bản"],
   ["Scenario editor", "Trình chỉnh sửa kịch bản"],
   ["Import scenarios", "Nhập kịch bản"],

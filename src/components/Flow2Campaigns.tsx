@@ -11,7 +11,7 @@ import { CampaignAnalysis, type AnalysisProgress } from "./CampaignAnalysis";
 import { CampaignBrowser } from "./CampaignBrowser";
 import { Icon } from "./Icon";
 
-type Props = { client: TeamApiClient; onNotify: (message: string) => void };
+type Props = { client: TeamApiClient; onNotify: (message: string) => void; onRun: (id: string) => void };
 
 function statusLabel(status: string, vi: boolean) {
   if (!vi) return status;
@@ -112,7 +112,7 @@ function DraftRanking({ client, campaign, pending, onSave, onPublish }: {
     onPublish={() => onPublish(order)} />;
 }
 
-export function Flow2Campaigns({ client, onNotify }: Props) {
+export function Flow2Campaigns({ client, onNotify, onRun }: Props) {
   const vi = useLocale().locale === "vi";
   const { showDialog, dialog } = useActionDialog();
   const { pending, run } = useAsyncAction();
@@ -146,14 +146,12 @@ export function Flow2Campaigns({ client, onNotify }: Props) {
     setConflict("");
   }
 
-  function write(campaign: TeamCampaign, action: "save" | "publish" | "start", order: string[] = []) {
+  function write(campaign: TeamCampaign, action: "save" | "publish", order: string[]) {
     void run("update", async () => {
       setError("");
       setConflict("");
       try {
-        const updated = action === "start"
-          ? await operationsApi(client).startCampaign(campaign.id)
-          : await saveFlow2Order(client, campaign, order, action === "publish");
+        const updated = await saveFlow2Order(client, campaign, order, action === "publish");
         setList(items => items?.map(item => item.id === updated.id ? updated : item));
         setSelected(updated.id);
         if (action === "save") onNotify(vi ? "Đã lưu bản nháp." : "Draft saved.");
@@ -162,7 +160,6 @@ export function Flow2Campaigns({ client, onNotify }: Props) {
           setPublishedId(updated.id);
           onNotify(vi ? "Đã xuất bản chiến dịch." : "Campaign published.");
         }
-        if (action === "start") onNotify(vi ? "Đã bắt đầu chiến dịch." : "Campaign started.");
       } catch (cause) {
         // A PATCH may already have succeeded. Never retry Publish silently.
         if (cause instanceof TeamApiError && cause.status === 409) {
@@ -174,15 +171,12 @@ export function Flow2Campaigns({ client, onNotify }: Props) {
     });
   }
 
-  function confirm(campaign: TeamCampaign, order?: string[]) {
-    const publishing = !!order;
-    const action = publishing ? (vi ? "Xuất bản" : "Publish") : (vi ? "Bắt đầu" : "Start");
-    const detail = publishing
-      ? (vi ? "Thứ tự sẽ được khóa. Bạn có thể bắt đầu chạy sau." : "This locks the running order. You can start the campaign later.")
-      : (vi ? "Hệ thống sẽ tạo các lượt chạy mô phỏng theo thứ tự đã chốt." : "This queues simulation runs in the published order.");
+  function confirm(campaign: TeamCampaign, order: string[]) {
+    const action = vi ? "Xuất bản" : "Publish";
+    const detail = vi ? "Thứ tự sẽ được khóa. Bạn có thể bắt đầu chạy sau." : "This locks the running order. You can start the campaign later.";
     showDialog({
       title: action + " " + campaign.name + "?", action, message: detail, icon: "campaigns",
-      onConfirm: () => write(campaign, publishing ? "publish" : "start", order),
+      onConfirm: () => write(campaign, "publish", order),
     });
   }
 
@@ -204,7 +198,7 @@ export function Flow2Campaigns({ client, onNotify }: Props) {
         {item.status === "Draft"
           ? <DraftRanking key={item.id} campaign={item} client={client} pending={pending}
               onSave={ids => write(item, "save", ids)} onPublish={ids => confirm(item, ids)} />
-          : <PublishedOrder campaign={item} pending={pending} onStart={() => confirm(item)} />}
+          : <PublishedOrder campaign={item} pending={pending} onStart={() => onRun(item.id)} />}
       </>}
     </CampaignBrowser>
     {dialog}

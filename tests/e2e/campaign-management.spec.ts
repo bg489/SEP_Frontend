@@ -19,7 +19,7 @@ async function selectThree(page: Page) {
 
 test('Test Engineer sees only Flow 2 campaigns, never the sample or legacy workspace', async ({ workspace: page, backend }) => {
   const sidebar = page.locator('aside.sidebar');
-  await expect(sidebar.locator('.nav-item')).toHaveText(['Campaign Management']);
+  await expect(sidebar.locator('.nav-item')).toHaveText(['Campaign Management', 'Run Campaign']);
   await expect(sidebar.locator('.project-switch, .nav-group label, .worker-mini')).toHaveCount(0);
   await expect(sidebar.locator('.sidebar-profile')).toContainText('Test Engineer');
   await expect.poll(() => backend.requests.some(req => req.method() === 'GET' && req.url().endsWith(campaigns))).toBe(true);
@@ -30,7 +30,7 @@ test('Test Engineer sees only Flow 2 campaigns, never the sample or legacy works
   expect(backend.requests.some(req => req.method() !== 'GET')).toBe(false);
 });
 
-test('uses the API ranking rounds, saves the order before publish and starts only after confirmation', async ({ workspace: page, backend }) => {
+test('uses the API ranking rounds, saves the order before publish and starts only after worker readiness', async ({ workspace: page, backend }) => {
   const main = page.getByRole('main');
   const steps = main.getByRole('group', { name: 'Analysis steps' });
   const button = (name: string) => action(page, name);
@@ -94,11 +94,16 @@ test('uses the API ranking rounds, saves the order before publish and starts onl
   await page.getByRole('button', { name: 'Open development workspace' }).click();
   await expect(ranked).toHaveText([/Highway braking/, /Library scenario 1/, /Library scenario 2/, /Rain crossing/]);
   await expect(button('Publish')).toHaveCount(0);
+  let ready = false;
+  await page.route('**/api/v1/flow3/worker**', async route => {
+    if (route.request().method() === 'POST') ready = true;
+    await route.fulfill({ json: { state: ready ? 'Ready' : 'Closed', campaignId: ids.created } });
+  });
   await button('Start').click();
-  await confirm(page, 'Cancel').click();
+  await expect(button('Start Real Testing')).toHaveCount(0);
+  await button('Open Worker').click();
   expect(calls(created + '/start')).toHaveLength(0);
-  await button('Start').click();
-  await confirm(page, 'Start').click();
+  await button('Start Real Testing').click();
   await expect(main.getByText('Running', { exact: true }).first()).toBeVisible();
   expect(calls(created + '/start')).toHaveLength(1);
   expect(backend.campaigns.get(ids.created)).toMatchObject({ status: 'Running', runCount: 4, scenarioVersionIds: order });
@@ -202,7 +207,7 @@ test('Vietnamese layout keeps real campaign vectors and the selector inside a na
   await page.setViewportSize({ width: 320, height: 760 });
   await page.getByRole('button', { name: 'Switch to Vietnamese' }).click();
   await expect(page.getByRole('heading', { name: 'Quản lý chiến dịch' })).toBeVisible();
-  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch']);
+  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch', 'Chạy chiến dịch']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Tạo chiến dịch' }).click();
   const picker = page.getByRole('dialog');

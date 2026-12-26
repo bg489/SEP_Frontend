@@ -75,7 +75,7 @@ test('a load error is recoverable and switching to Test Engineer opens Campaign 
   await page.getByLabel('Dev role', { exact: true }).selectOption('TEST_ENGINEER');
   await expect(page.locator('.scenario-dashboard')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Campaign Management', exact: true })).toBeVisible();
-  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Campaign Management']);
+  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Campaign Management', 'Run Campaign']);
 });
 
 test('Vietnamese mobile dashboard fits the screen and calendar remains accessible', async ({ workspace: page }) => {
