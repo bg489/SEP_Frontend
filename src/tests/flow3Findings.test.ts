@@ -78,6 +78,16 @@ describe("Flow 3 evidence from full-resolution telemetry", () => {
     expect(telemetryFindings(data, { ...config, disabledChecks: ["freezing"] }, "Town05").stop).toBeUndefined();
   });
 
+  it("excludes only the controlling red signal when a replay has signal IDs but no Ego light field", () => {
+    const frames: Frame[] = [0, 25, 26, 46, 46.05].map(t => ({
+      t, speed: 0, ego: { x: 0, y: 0 }, signalId: "ego-light",
+      signals: { "ego-light": t < 26 ? "red" : "green", other: "red" },
+    }));
+    const findings = analyze({ header, frames, events: [] });
+    expect(findings.stoppedFor?.slice(0, 4)).toEqual([0, 0, 0, 20]);
+    expect(findings.detected).toEqual({ freezing: 46.05 });
+  });
+
   it("excludes warmup and goal ticks but keeps counting after the blocker moves away", () => {
     const feed = telemetryCollector(header.run_id);
     feed.append({ ...header, warmup_s: 30 });
