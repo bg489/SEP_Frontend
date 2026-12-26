@@ -1,0 +1,188 @@
+"""Exercise the Flow 3 client with the sibling checkout's fake CARLA world."""
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+with patch.object(sys, "path", [str(SCRIPTS), str(SCRIPTS.parents[1] / "Backend" / "tools"), *sys.path]):
+    import flow3_carla as client
+    import test_carla_record_run as fixtures
+
+
+ORACLE = {
+    "disabledChecks": [],
+    "speedingToleranceKmh": 10,
+    "speedingMinDurationS": 2,
+    "freezingMaxStillS": 2,
+    "routeGoalToleranceM": 5,
+}
+
+
+class CampaignCheckTests(unittest.TestCase):
+    def test_freezing_requires_one_continuous_interval_outside_the_goal(self):
+        checks = client.CampaignChecks({**ORACLE, "freezingMaxStillS": 20})
+        header = {"warmup_s": 1, "goal": {"x": 55, "y": 0}}
+        ego = {"x": 0, "y": 0, "vx": 0, "vy": 0, "speed_limit_kmh": 30}
+        for t, x, vx in [(0, 0, 0), (1, 0, 0), (21, 0, 0), (21.05, 0, 1),
+                         (21.1, 50, 0), (42, 50, 0), (42.05, 49, 0), (62.05, 49, 0)]:
+            self.assertIsNone(checks.motion_failure(header, {**ego, "x": x, "vx": vx}, t), t)
+        self.assertEqual(checks.motion_failure(header, {**ego, "x": 49}, 62.1), "freezing")
+
+    def test_speeding_uses_route_limit_and_resets_when_back_within_tolerance(self):
+        checks = client.CampaignChecks(ORACLE)
+        header = {"warmup_s": 0, "route_speed_limit_kmh": 26, "goal": {"x": 55, "y": 0}}
+        ego = {"x": 0, "y": 0, "vx": 0, "vy": 11, "speed_limit_kmh": 10}
+        # 10 m/s equals the 36 km/h tolerated limit.
+        for t, vy in [(0, 10), (2.05, 10), (2.1, 11), (4, 10), (4.05, 11), (6.05, 11)]:
+            self.assertIsNone(checks.motion_failure(header, {**ego, "vy": vy}, t), t)
+        self.assertEqual(checks.motion_failure(header, ego, 6.1), "speeding")
+
+    def test_warning_and_disabled_events_do_not_stop_the_run(self):
+        checks = client.CampaignChecks({**ORACLE, "disabledChecks": ["red_light", "collision"]})
+        for kind in ("ttc", "red_light", "collision"):
+            self.assertFalse(checks.event_failure({"type": kind}))
+        for marking, expected in (("Solid", True), ("SolidSolid", True), ("Broken", False)):
+            event = {"type": "lane_invasion", "markings": [marking]}
+            self.assertEqual(checks.event_failure(event), expected)
+
+
+class RouteFinishTests(unittest.TestCase):
+    def test_westbound_finish_requires_a_forward_crossing_at_the_end_of_the_route(self):
+        # On a loop the car may pass the same flag or an overpass earlier.
+        last = fixtures.Transform(fixtures.Vector(12), SimpleNamespace(yaw=180))
+        finish = client.RouteFinish({"x": 10, "y": 0}, last, 100, 5)
+        for progress, x, y, z in [(10, 11, 0, 0), (11, 10, 0, 0), (12, 9, 0, 0),
+                                   (96, 11, 0, 6), (97, 9, 0, 6), (98, 11, 6, 0), (99, 9, 6, 0),
+                                   (100, 10.4, 1, 0)]:
+            self.assertFalse(finish.reached(fixtures.Vector(x, y, z), progress))
+        self.assertTrue(finish.reached(fixtures.Vector(9.7, 1), 100.3))
+
+
+class SignalTests(unittest.TestCase):
+    def test_only_forward_crossings_inside_the_lane_count(self):
+        lines = [((10, -2), (10, 2))]
+        self.assertFalse(client.crossed_stop_line((9, 0), (10, 0), lines))
+        self.assertTrue(client.crossed_stop_line((10, 0), (11, 0), lines))
+        self.assertFalse(client.crossed_stop_line((11, 0), (9, 0), lines))
+        self.assertFalse(client.crossed_stop_line((9, 4), (11, 4), lines))
+
+    def test_braking_at_a_red_light_then_leaving_on_green_is_allowed(self):
+        light = Mock()
+        light.get_state.return_value = "Red"
+        pending, ran = client.judge_red_light((light, 0, 0, False), 0, 1.2, 0)
+        self.assertFalse(ran)
+        self.assertEqual(pending, (light, 0, 0, True))
+        light.get_state.return_value = "Green"
+        self.assertEqual(client.judge_red_light(pending, 6, 8, 0), (None, False))
+
+    def test_map_uses_opendrive_ids_and_samples_only_visible_or_tracked_lights(self):
+        lights = []
+        for key, x in enumerate((60, 120)):
+            light = Mock(id=key)
+            light.get_location.return_value = fixtures.Vector(x)
+            light.get_state.return_value = "Red"
+            light.get_opendrive_id.return_value = 2403 + key
+            lights.append(light)
+        signals = client.TrafficSignals(lights)
+        ego = fixtures.FakeEgo(0)
+        self.assertEqual(signals.sample(ego, ego.get_location())["signals"], {"2403": "red"})
+        lights[1].get_state.assert_not_called()
+        lights[0].get_state.return_value = "Green"
+        tick = signals.sample(ego, ego.get_location(), tracked=lights[1])
+        self.assertEqual(tick["signals"], {"2403": "green", "2404": "red"})
+        self.assertEqual(tick["signal_id"], "2404")
+
+
+class RecordTests(unittest.TestCase):
+    def setUp(self):
+        # Reuse FakeCarla's package builder, world and sensor callbacks with the client entry point.
+        recorder = patch.object(fixtures, "recorder", client)
+        recorder.start()
+        self.addCleanup(recorder.stop)
+
+    def assert_stopped(self, rows, t):
+        self.assertEqual(rows[-1], {"kind": "end", "outcome": "STOPPED_ON_VIOLATION", "t": t})
+        self.assertEqual(max(row["t"] for row in rows if row["kind"] == "tick"), t)
+        self.assertFalse(any(row.get("post_stop") for row in rows))
+
+    def test_oracle_radius_does_not_cut_off_the_last_15_metres(self):
+        for radius in (5, 15, 100):
+            with self.subTest(radius=radius):
+                rows = fixtures.FakeCarla().record(oracle_config={**ORACLE, "routeGoalToleranceM": radius})
+                self.assertEqual(rows[-1], {"kind": "end", "outcome": "COMPLETED", "t": 11})
+                self.assertEqual(rows[-2]["ego"]["x"], 100)
+
+    def test_short_plan_still_drives_to_the_actual_flag(self):
+        rows = fixtures.FakeCarla().record(goal_m=101.2, oracle_config=ORACLE)
+        self.assertEqual(rows[-1]["outcome"], "COMPLETED")
+        self.assertEqual(rows[-3]["ego"]["x"], 101)
+        self.assertEqual(rows[-2]["ego"]["x"], 101.5)
+
+    def test_last_metres_still_count_for_violations_and_timeout(self):
+        config = {**ORACLE, "routeGoalToleranceM": 15}
+        for t in (10, 11):
+            self.assert_stopped(fixtures.FakeCarla(collision_at_s=t).record(oracle_config=config), t)
+        late = fixtures.FakeCarla().record(oracle_config=config, timeout_s=9)
+        self.assertEqual(late[-1], {"kind": "end", "outcome": "TIMED_OUT", "t": 10})
+        on_time = fixtures.FakeCarla().record(oracle_config=config, timeout_s=10)
+        self.assertEqual(on_time[-1]["outcome"], "COMPLETED")
+
+    def test_first_enabled_failure_ends_telemetry_before_later_collision(self):
+        for speed, config, t in [(0, ORACLE, 3.05), (10, {**ORACLE, "speedingToleranceKmh": 5}, 3.1)]:
+            with self.subTest(speed=speed):
+                world = fixtures.FakeCarla(speed_ms=speed, collision_at_s=4)
+                rows = world.record(oracle_config=config)
+                self.assert_stopped(rows, t)
+                self.assertFalse(any(row.get("type") == "collision" for row in rows))
+
+    def test_collision_stops_immediately_unless_disabled(self):
+        self.assert_stopped(fixtures.FakeCarla(collision_at_s=2).record(oracle_config=ORACLE), 2)
+        world = fixtures.FakeCarla(speed_ms=0, collision_at_s=1.5)
+        config = {**ORACLE, "disabledChecks": ["freezing", "collision"]}
+        rows = world.record(oracle_config=config, timeout_s=4)
+        self.assertEqual(rows[-1], {"kind": "end", "outcome": "TIMED_OUT", "t": 5})
+
+    def test_late_lane_callback_wins_over_later_collision_by_sensor_time(self):
+        world = fixtures.FakeCarla(collision_at_s=2.05)
+
+        def tick():
+            frame = world.tick()
+            if world.frame0 and frame == world.frame0 + 41:
+                world.callbacks["sensor.other.lane_invasion"](SimpleNamespace(
+                    frame=frame - 1, crossed_lane_markings=[SimpleNamespace(type="Solid")]))
+            return frame
+
+        world.world.tick.side_effect = tick
+        rows = world.record(oracle_config=ORACLE)
+        self.assert_stopped(rows, 2)
+        self.assertEqual([row["type"] for row in rows if row["kind"] == "event"], ["lane_invasion"])
+
+    def test_red_light_must_stay_red_after_ego_leaves_the_sensor(self):
+        for turns_green, disabled in [(False, False), (True, False), (False, True)]:
+            with self.subTest(turns_green=turns_green, disabled=disabled):
+                world = fixtures.FakeCarla(speed_ms=10)
+                ego = world.ego
+                light = Mock(id=123)
+                light.get_location.return_value = fixtures.Vector(120)
+                light.get_opendrive_id.return_value = "2403"
+                light.get_affected_lane_waypoints.return_value = [None]
+                line = fixtures.Transform(fixtures.Vector(10))
+                light.get_stop_waypoints.return_value = [Mock(transform=line, lane_width=3.5)]
+                light.get_state.side_effect = lambda: "Green" if turns_green and ego.x >= 15.5 else "Red"
+                world.world.get_actors.return_value.filter.side_effect = (
+                    lambda pattern: [light] if pattern.startswith("traffic.") else [])
+                ego.is_at_traffic_light = lambda: 5 <= ego.x < 8
+                ego.get_traffic_light = lambda: light
+                ego.get_traffic_light_state = lambda: "Red"
+                config = {**ORACLE, "disabledChecks": ["red_light"] if disabled else []}
+                rows = world.record(goal_m=150, oracle_config=config)
+                ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+                self.assertEqual(ticks[1.75]["signal_id"], "2403")
+                self.assertEqual(ticks[2.55]["signals"]["2403"], "green" if turns_green else "red")
+                if turns_green or disabled:
+                    self.assertEqual(rows[-1]["outcome"], "COMPLETED")
+                else:
+                    self.assert_stopped(rows, 2.6)
+                    self.assertEqual([row["t"] for row in rows if row.get("type") == "red_light"], [2.6])
