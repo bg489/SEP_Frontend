@@ -79,8 +79,13 @@ describe("CARLA traffic-light preview", () => {
     expect(risk(late, 10, [pole], [ego], { ...rules, redLight: false })).toBeNull();
   });
 
-  it("does not flag legal red waits, a change after crossing, or green before confirmation", () => {
-    expect(risk(changeLight({}, [pole], pole, 0, "red", 90), 30, [pole])).toBeNull();
+  it("distinguishes an extended red wait from a red crossing", () => {
+    const red = changeLight({}, [pole], pole, 0, "red", 90);
+    expect(risk(red, 30, [pole], [ego], { ...rules, freezing: false })).toBeNull();
+    expect(risk(red, 30, [pole])).toMatchObject({ kind: "freezing" });
+  });
+
+  it("ignores a change after crossing or green before confirmation", () => {
     expect(risk(changeLight({}, [pole], pole, 3.05, "red", 90), 10, [pole])).toBeNull();
     expect(risk(changeLight(late, [pole], pole, 3.5, "green"), 10, [pole])).toBeNull();
     expect(risk(changeLight({}, [pole], pole, 2.8, "yellow", 4), 10, [pole])).toBeNull();
@@ -116,13 +121,32 @@ describe("vehicle freezing preview", () => {
       .toMatchObject({ kind: "freezing" });
   });
 
-  it("excludes a stationary blocker ahead only in Ego's lane on the same level", () => {
-    const check = (x: number, y = 0, z = 0) => risk(stationary, 25, [], [ego,
-      { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x, y, z }] }], noContact);
-    expect(check(34)).toBeNull();
-    expect(check(34, 3.5)?.kind).toBe("freezing");
-    expect(check(34, 0, 7)?.kind).toBe("freezing");
-    expect(check(45)?.kind).toBe("freezing");
-    expect(check(15)?.kind).toBe("freezing");
+  it("counts the initial stationary tick and never flags equality at a fractional limit", () => {
+    const stopped = { ...ego, speed: 0 };
+    const checks = { ...rules, freezingMaxStillS: 0.3 };
+    expect(risk({ execution: { warmup_s: 0 } }, 0.35, [], [stopped], checks))
+      .toMatchObject({ kind: "freezing", at: 0.35, stillFor: 0.35 });
+    const input = { execution: { warmup_s: 4.05 } };
+    expect(risk(input, 4.35, [], [stopped], checks)).toBeNull();
+    expect(risk(input, 4.4, [], [stopped], checks))
+      .toMatchObject({ kind: "freezing", at: 4.4, stillFor: 0.35 });
+  });
+
+  it("counts the same continuous standstill whether a blocker remains or drives away", () => {
+    const stopped = { ...ego, speed: 0 };
+    const blocker: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x: 9, y: 0 }, ego.path[1]] };
+    const checks = { ...noContact, freezingMaxStillS: 3 };
+    for (const input of [{}, setTimedSpeed({}, blocker, 4, 36)]) {
+      expect(risk(input, 5.05, [], [stopped, blocker], checks))
+        .toMatchObject({ kind: "freezing", at: 5.05, stillFor: 3.05 });
+    }
+  });
+
+  it("keeps the timer running as the signal changes from red to green", () => {
+    const light = { ...pole, lanes: [{ ...lane, x: 2.4 }] };
+    const red = changeLight({}, [light], light, 0, "red", 90);
+    const input = changeLight(red, [light], light, 4, "green", 15);
+    expect(risk(input, 5.05, [light], [{ ...ego, speed: 0 }], { ...rules, freezingMaxStillS: 3 }))
+      .toMatchObject({ kind: "freezing", at: 5.05, stillFor: 3.05 });
   });
 });

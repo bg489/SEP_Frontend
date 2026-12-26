@@ -76,7 +76,9 @@ export async function refreshTeamSession(): Promise<void> {
 
 /** Pass complete API paths, for example /api/v1/scenarios. Exposes ETag headers. */
 export async function requestTeamResponse(path: string, init: RequestInit = {}, authenticated = true): Promise<Response> {
-  const finish = beginApiActivity();
+  // The local worker bridge is served alongside the UI, even with an absolute API base URL.
+  const localWorker = path.startsWith("/api/v1/flow3/");
+  const finish = localWorker ? () => {} : beginApiActivity();
   const send = async () => {
     const headers = new Headers(init.headers);
     if (authenticated && isTeamDevAuth) headers.set("X-Asx-Dev-Role", getDevRole());
@@ -84,7 +86,7 @@ export async function requestTeamResponse(path: string, init: RequestInit = {}, 
     if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     const token = getTokenSession()?.accessToken;
     if (authenticated && !isTeamDevAuth && token) headers.set("Authorization", `Bearer ${token}`);
-    const response = await fetch(authApiBaseUrl + path, { ...init, headers });
+    const response = await fetch(localWorker ? path : authApiBaseUrl + path, { ...init, headers });
     if (authenticated && path === "/api/v1/auth/change-password" && response.status === 401) {
       const error = await problemFrom(response.clone());
       // This error rejects the current password while the sign-in session is still valid.
@@ -107,7 +109,9 @@ export async function requestTeamResponse(path: string, init: RequestInit = {}, 
     return response;
   } catch (error) {
     if (error instanceof TeamApiError || error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new TeamApiError(0, { title: "Cannot connect to the team backend. Start AutoScenarioX.Api on port 5080 and check the API URL." });
+    throw new TeamApiError(0, { title: localWorker
+      ? "Cannot reach the local worker service. Open the app using the local Vite server."
+      : "Cannot connect to the team backend. Start AutoScenarioX.Api and check the API URL." });
   } finally { finish(); }
 }
 

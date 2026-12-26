@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { mapImage, pedestrianImage, vehicleImage } from "../data/scenarioImages";
 import { mapLabel } from "../data/mapNames";
 import { createWalkways, loadWalkways, type WalkwayData } from "../services/scenarioWalkways";
@@ -8,22 +8,36 @@ import { scenarioOracle } from "../services/teamScenarioOracle";
 import { routeProjection } from "../services/scenarioRouteMap";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
 import type { ScenarioRoadPlanner } from "../services/scenarioRoadPlanner";
-import { actorAppearance } from "../services/scenarioComposer";
+import { previewMap, previewPlan } from "../services/scenarioPreviewPlan";
 import { applyCanvasRoute, canvasActors, changeCanvasSpeed, routeProblem, type CanvasActor } from "../services/scenarioRoutes";
 import { teamObject, teamString, type TeamApiClient, type TeamObject } from "../services/teamContracts";
 import { mapDistance, type MapPoint } from "../services/teamMapGeometry";
 import { referenceApi, type TeamMapDetail, type TeamSpawnPoint } from "../services/teamReferenceData";
 import { maxTrajectoryPoints } from "../services/teamTrajectoryDraft";
-import { trajectoryDuration } from "../services/teamTrajectoryPreview";
-import { maxScenarioTimeout } from "../services/teamScenarioTime";
 import { backgroundActors } from "../services/scenarioBackground";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
-import { changeLight, setTimedSpeed, speedEdits, timedSpeedMin } from "../services/scenarioPlayback";
+import { changeLight, setTimedSpeed, timedSpeedMin } from "../services/scenarioPlayback";
 import { scenarioSignals } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { ScenarioTrafficLights } from "./ScenarioTrafficLights";
 import { Icon } from "./Icon";
 import "./ScenarioRouteCanvas.css";
+
+export interface ComparisonClock {
+  time: number;
+  onDuration: (seconds: number) => void;
+  seek?: (seconds: number) => void;
+}
+
+export interface RoutePlayback {
+  time: number;
+  duration: number;
+  drivers: readonly CanvasActor[];
+  simulation: ReturnType<typeof scenarioSimulation>;
+  markings: ScenarioRoadPlanner["markings"];
+  valid: boolean;
+  warning: PreviewRisk | null;
+}
 
 interface Props {
   client: TeamApiClient;
@@ -38,6 +52,8 @@ interface Props {
   durationSeconds?: number;
   previewRules?: PreviewRules;
   rulesLoading?: boolean;
+  renderPlayback?: (frame: RoutePlayback) => ReactNode;
+  comparison?: ComparisonClock;
 }
 
 const empty: TeamSpawnPoint[] = [];
@@ -55,7 +71,7 @@ export function ScenarioRouteCanvas(props: Props) {
   const { locale } = useLocale();
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{ name: string; retry: number; map?: TeamMapDetail; planner?: ScenarioRoadPlanner }>();
-  const { client } = props;
+  const { client, readOnly } = props;
   useEffect(() => {
     if (!name) return;
     let current = true;
@@ -63,14 +79,16 @@ export function ScenarioRouteCanvas(props: Props) {
     void Promise.resolve().then(async () => {
       if (!current) return;
       try {
-        const [map, planner] = await Promise.all([referenceApi(client).map(name), loadScenarioRoads(name)]);
+        const [map, planner] = await Promise.all([
+          readOnly ? previewMap(client, name) : referenceApi(client).map(name), loadScenarioRoads(name),
+        ]);
         if (current) setResult({ name, retry, map, planner });
       } catch {
         if (current) setResult({ name, retry });
       }
     });
     return () => { current = false; };
-  }, [client, name, retry]);
+  }, [client, name, readOnly, retry]);
 
   const ready = result?.name === name && result.retry === retry;
   const points = ready && result?.map?.mapName === name ? result.map.spawnPoints : empty;
@@ -130,7 +148,7 @@ const warningColor = "#d51f32";
 interface Camera { center: MapPoint; zoom: number }
 type StageProps = Props & { name: string; points: TeamSpawnPoint[]; planner: ScenarioRoadPlanner };
 
-function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, previewRules = fallbackRules, rulesLoading }: StageProps) {
+function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, previewRules = fallbackRules, rulesLoading, renderPlayback, comparison }: StageProps) {
   const vi = useLocale().locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
   const projection = useMemo(() => routeProjection(name, points), [name, points]);
@@ -147,16 +165,9 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const walkways = useMemo(() => nav && createWalkways(nav, projection), [nav, projection]);
   // Preserve the user's sparse stops for editing and the API. Only drawing and
   // playback use the dense lane samples. Pedestrians can cross the carriageway.
-  const actors = useMemo(() => routes.map(a => {
-    // Some templates only place a walker. Their event chooses a direction at
-    // runtime, so there is no start-to-target segment to check yet.
-    const walker = a.kind === "pedestrian";
-    const cruise = a.kind === "vehicle" && a.path.length === 1 && !a.unresolvedStop
-      && (a.speed > 0 || speedEdits(content, a).some(edit => edit.speed > 0));
-    const path = a.unresolvedStop ? null : walker ? (a.path.length > 1 ? walkways?.previewPath(a.path) : a.path) : cruise
-      ? planner.followLane(a.path[0], 2000) : planner.trace(a.path);
-    return { ...a, ...actorAppearance(content, a.id), stops: a.path, path: path ?? [], unavailable: !path };
-  }), [content, routes, planner, walkways]);
+  const { actors, drivers, duration, routeTime } = useMemo(
+    () => previewPlan(content, routes, planner, walkways, durationSeconds),
+    [content, routes, planner, walkways, durationSeconds]);
   const unavailable = actors.find(a => a.unavailable);
   const valid = !unavailable;
   useLayoutEffect(() => {
@@ -334,25 +345,28 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     setHover(null);
   }
 
-  const drivers = useMemo(() => actors.map(a => a.kind === "pedestrian" || a.stops.length < 2
-    ? a : { ...a, path: planner.playbackPath(a.stops[0], a.path) }), [actors, planner]);
-  const routeTime = useMemo(() => Math.max(0, ...drivers.map(a => a.path.length > 1 ? trajectoryDuration(a.path, kmh(a)) + a.delay : 0)), [drivers]);
-  const duration = Math.min(maxScenarioTimeout, durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : routeTime);
   const traffic = useMemo(() => backgroundActors(content, points, planner, nav, duration),
     [content, points, planner, nav, duration]);
   const simulation = useMemo(
     () => scenarioSimulation(content, drivers, traffic, points, signals, duration),
     [content, drivers, traffic, points, signals, duration]);
   const { motions, ambient, stateAt, stops, speeds } = simulation;
-  const risk = useMemo(() => pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings),
-    [pending, rulesLoading, valid, drivers, duration, previewRules, simulation, planner]);
+  // In review, predictions stay visible in the Oracle panel without pausing the shared clock.
+  const canPlay = !pending && !rulesLoading && valid && !!routeTime;
+  const reportDuration = comparison?.onDuration;
+  useEffect(() => {
+    reportDuration?.(canPlay ? duration : 0);
+  }, [reportDuration, canPlay, duration]);
+  const risk = useMemo(() => reportDuration || pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings),
+    [reportDuration, pending, rulesLoading, valid, drivers, duration, previewRules, simulation, planner]);
   // A projected TTC can be a near miss. Check the same motion for contact and
   // other violations independently before offering to play through the warning.
   const afterTtc = useMemo(() => risk?.kind === "ttc"
     ? firstSimulationRisk(drivers, duration, { ...previewRules, ttc: false }, simulation, planner.markings) : null,
     [risk, drivers, duration, previewRules, simulation, planner]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
-  const { playing, setPlaying, seek, time, warning } = usePlayback(duration, risk, afterTtc, routeKey);
+  const { playing, setPlaying, seek, time: previewTime, warning } = usePlayback(duration, risk, afterTtc, routeKey);
+  const time = comparison ? clamp(comparison.time, 0, duration) : previewTime;
   function changeDrawing(next: MapPoint[] | null) {
     setPlaying(false);
     setSpeedId("");
@@ -423,7 +437,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const canAdjust = (a: CanvasActor) => !readOnly && !drawing && (a.kind !== "pedestrian" || a.crossing >= 0);
   const inView = ({ x, y }: { x: number; y: number }) => x >= 0 && x <= size.width && y >= 0 && y <= size.height;
 
-  return <section className="route-canvas" data-risk={warning?.kind} aria-label={t("Routes and speed", "Tuyến đường và tốc độ")}
+  return <><section className="route-canvas" data-risk={warning?.kind} aria-label={t("Routes and speed", "Tuyến đường và tốc độ")}
     onKeyDown={event => {
       if (event.key === "Escape" && (drawing || selected || lightId)) {
         event.stopPropagation();
@@ -568,7 +582,9 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       style={alertAbove ? { top: size.width >= 790 ? 12 : 61, bottom: "auto" } : undefined}>
       <Icon name="warning" size={20} />
       <div>
-        <strong>{t("Preview paused · This scenario may FAIL", "Đã dừng xem trước · Kịch bản này có khả năng FAIL")}</strong>
+        <strong>{warning.kind === "ttc" && renderPlayback
+          ? t("Preview paused · TTC warning", "Đã dừng xem trước · Cảnh báo TTC")
+          : t("Preview paused · This scenario may FAIL", "Đã dừng xem trước · Kịch bản này có khả năng FAIL")}</strong>
         <span>Ego{warning.actorId !== "ego" && " / " + actors.find(a => a.id === warning.actorId)?.label} · {warning.at.toFixed(2)} s · {
           warning.kind === "red_light" ? t("Traffic-light violation", "Vượt đèn đỏ") + " #" + warning.stop.signal.id
           : warning.kind === "lane_invasion" ? t("Lane invasion · Solid line crossed", "Lấn làn · Cắt vạch liền")
@@ -585,21 +601,23 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       <button type="button" aria-label={t("Reset preview", "Về đầu bản xem trước")} title={t("Reset preview", "Về đầu bản xem trước")}
         onClick={() => seek(0)}><Icon name="refresh" size={16}/></button>
     </div>}
-    <div className="rc-timeline">
+    {!comparison && <div className="rc-timeline">
       <time>{formatTime(time)}</time>
       <input type="range" min={0} max={duration || 1} step="any" value={time}
-        aria-label={t("Preview time", "Thời gian xem trước")} disabled={pending || rulesLoading || !valid || !duration || !routeTime}
+        aria-label={t("Preview time", "Thời gian xem trước")} disabled={!canPlay || !duration}
         onChange={event => { setSpeedId(""); seek(Number(event.target.value)); }}/>
       <time>{formatTime(duration)}</time>
       <button type="button" className="rc-primary" aria-label={playing ? t("Pause", "Tạm dừng") : t("Play", "Phát")}
-        disabled={pending || rulesLoading || !valid || !duration || !routeTime} onClick={() => {
+        disabled={!canPlay || !duration} onClick={() => {
           setSpeedId("");
           setPlaying(!playing);
         }}>
         <Icon name={playing ? "pause" : "play"} size={16}/>
       </button>
-    </div>
-  </section>;
+    </div>}
+  </section>
+    {renderPlayback?.({ time, duration, simulation, drivers, markings: planner.markings, valid, warning })}
+  </>;
 }
 
 interface SpeedProps extends MapPoint {

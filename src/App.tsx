@@ -18,6 +18,8 @@ import { demoMapIds, mapChoiceIds, mapLabel } from "./data/mapNames";
 import { ScenarioDashboard } from "./components/ScenarioDashboard";
 import { CampaignManagement } from "./components/CampaignManagement";
 import { Flow2Campaigns } from "./components/Flow2Campaigns";
+import { Flow3Campaigns } from "./components/Flow3Campaigns";
+import { rememberCampaign } from "./services/flow3Campaigns";
 import { TeamScenarioWorkspace } from "./components/TeamScenarioWorkspace";
 import { TeamOperationsWorkspace } from "./components/TeamOperationsWorkspace";
 import { TeamOverview } from "./components/TeamOverview";
@@ -143,6 +145,8 @@ const navByRole: Record<
   ],
   "Test Engineer": [
     { id: "campaigns", label: campaignManagementTitle, icon: "campaigns", group: "" },
+    { id: "execution", label: "Run Campaign", icon: "play", group: "" },
+    { id: "run-detail", label: "Test Result", icon: "circle-check", group: "" },
   ],
   "Test Reviewer": [
     { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
@@ -273,6 +277,7 @@ function AppContent() {
   const isTestEngineer = user?.role === "Test Engineer";
   const page = isTestEngineer && requestedPage === "overview" ? "campaigns" : requestedPage;
   const isCampaignManagement = isTestEngineer && page === "campaigns";
+  const isFlow3 = isTestEngineer && (page === "execution" || page === "run-detail");
   const isScenarioManagement = teamScenarioPages.includes(page);
   const activeNavPage = isScenarioManagement ? "scenarios" : page;
   const isEngineer = user?.role === "Scenario Engineer";
@@ -280,7 +285,8 @@ function AppContent() {
   const engineerDashboard = isEngineer && page === "overview";
   const dashboardTitle = vi ? "Bảng điều khiển" : "Dashboard";
   const pageTitle = engineerDashboard ? dashboardTitle : isScenarioManagement ? scenarioManagementTitle
-    : isCampaignManagement ? campaignManagementTitle : titles[page];
+    : isCampaignManagement ? campaignManagementTitle
+    : isFlow3 ? (page === "execution" ? "Run Campaign" : "Test Result") : titles[page];
   const [overview, setOverview] = useState<OverviewData>(mockOverview);
   const [teamOverview, setTeamOverview] = useState<{ account: string; data: OverviewData } | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
@@ -347,7 +353,7 @@ function AppContent() {
   useEffect(() => subscribeToApiActivity(setApiRequestCount), []);
 
   const navigate = (requestedPage: Page) => {
-    const target = usesTeamBackend && requestedPage === "execution" ? "campaigns" : requestedPage;
+    const target = usesTeamBackend && !isTestEngineer && requestedPage === "execution" ? "campaigns" : requestedPage;
     if (!usesTeamBackend && teamUtilityPages.includes(target)) {
       notify(vi ? "Chức năng này cần chế độ API của backend nhóm." : "This feature requires team backend API mode."); return;
     }
@@ -1074,7 +1080,7 @@ function AppContent() {
             <div className="nav-group" key={group}>
               {group && <label>{group}</label>}
               {navByRole[role]
-                .filter((n) => n.group === group && (usesTeamBackend ? n.id !== "execution" : !teamUtilityPages.includes(n.id)))
+                .filter((n) => n.group === group && (usesTeamBackend ? isTestEngineer || n.id !== "execution" : !teamUtilityPages.includes(n.id)))
                 .map((n) => (
                   <button
                     className={"nav-item " + (activeNavPage === n.id ? "active" : "")}
@@ -1160,7 +1166,7 @@ function AppContent() {
               setToast("");
               dispatch(switchDevRoleRequested(nextRole));
             }} />}
-            {apiRequestCount > 0 && !isMockMode && (
+            {apiRequestCount > 0 && !isMockMode && !isFlow3 && (
               <span className="api-activity" role="status" aria-live="polite" aria-busy="true">
                 <i className="api-spinner" />
                 {apiRequestCount > 1 ? `Loading ${apiRequestCount} requests…` : "Loading…"}
@@ -1202,7 +1208,7 @@ function AppContent() {
           </div>
         </header>
         <main className="page-wrap">
-          {!engineerDashboard && !isCampaignManagement && !(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
+          {!engineerDashboard && !isCampaignManagement && !isFlow3 && !(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
             <div>
               {!isScenarioManagement && <div className="eyebrow">
                 <i /> AUTOSCENARIOX <span>·</span>{" "}
@@ -1247,9 +1253,13 @@ function AppContent() {
             admin={role === "Administrator"}
             key={page === "scenario-editor" ? editorScenarioId : page} service={teamScenarios} page={page} initialScenarioId={page === "scenario-editor" ? editorScenarioId : undefined} onNotify={notify} />}
           {isCampaignManagement && (usesTeamBackend
-            ? <Flow2Campaigns key={overviewAccount} client={sagaTeamClient} onNotify={notify} />
+            ? <Flow2Campaigns key={overviewAccount} client={sagaTeamClient} onNotify={notify}
+                onRun={id => { rememberCampaign(overviewAccount, id); navigate("execution"); }} />
             : <CampaignManagement key={overviewAccount} account={overviewAccount} onNotify={notify} />)}
-          {usesTeamBackend && !isCampaignManagement && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
+          {isFlow3 && (usesTeamBackend
+            ? <Flow3Campaigns key={overviewAccount + page} client={sagaTeamClient} results={page === "run-detail"} account={overviewAccount} />
+            : <div className="cm-empty">{vi ? "Chức năng này cần chế độ API của backend nhóm." : "This feature requires team backend API mode."}</div>)}
+          {usesTeamBackend && !isCampaignManagement && !isFlow3 && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
             client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onNotify={notify} />}
           {usesTeamBackend && page === "backend-data" && <BackendDataWorkspace client={sagaTeamClient} role={role} onRefreshSession={async () => { await api.backendRefreshSession(); dispatch(bootstrapAuthRequested()); }} />}
           {usesTeamBackend && page === "worker-protocol" && <WorkerProtocolPanel client={sagaTeamClient} role={role} onNotify={notify} />}
@@ -1257,7 +1267,7 @@ function AppContent() {
           {usesTeamBackend && teamAnalysisPages.includes(page) && <TeamFailureAnalysisWorkspace key={`${role}:${page}`} client={sagaTeamClient} role={role} initialView={page === "report" ? "effectiveness" : page === "review" ? "review" : "analysis"} onNotify={notify} />}
           {usesTeamBackend && (["users", "nodes", "analytics", "audit"].includes(page) || page === "oracles" && role === "Administrator") && <TeamAdministrationWorkspace key={`${role}:${page}`} client={sagaTeamClient} page={page} role={role} />}
           {usesTeamBackend && page === "clusters" && <TeamSimilarityWorkspace client={sagaTeamClient} />}
-          {!engineerDashboard && !(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages, "users", "analytics", "audit", "clusters"].includes(page)) && <>
+          {!engineerDashboard && !isFlow3 && !(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages, "users", "analytics", "audit", "clusters"].includes(page)) && <>
           {page === "overview" && (
             <RoleWelcome role={role} onNavigate={navigate} />
           )}

@@ -23,21 +23,6 @@ type Simulation = Pick<ReturnType<typeof scenarioSimulation>, "motions" | "state
 const stillSpeed = 0.1; // m/s, OracleEvaluator.Freezing
 const epsilon = 1e-7;
 
-// The map export has no CARLA road/lane id at every pose. Approximate the
-// same-lane test with half a lane either side of the ego heading, on one deck.
-function blockedAhead(ego: Pose, time: number, actors: readonly CanvasActor[], simulation: Simulation) {
-  const heading = ego.yaw * Math.PI / 180;
-  const fx = Math.cos(heading), fy = Math.sin(heading);
-  return actors.some(actor => {
-    if (actor.kind === "ego") return false;
-    const other = simulation.motions.get(actor.id)?.positionAt(time);
-    if (!other || Math.abs(other.z - ego.z) > 2 || mapDistance(ego, other) > 15) return false;
-    if (other.speed / (actor.kind === "pedestrian" ? 1 : 3.6) >= stillSpeed) return false;
-    const dx = other.x - ego.x, dy = other.y - ego.y;
-    return dx * fx + dy * fy > 0 && Math.abs(dx * fy - dy * fx) <= 1.75;
-  });
-}
-
 // CARLA ScenarioRunner's RunningRedLightTest checks the vehicle tail against
 // a directed stop line. signalStops already intersects the route with the
 // correct lane at its elevation. Sweep the tail interval between physics ticks
@@ -68,14 +53,15 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
   const yawPerMetre = Math.tan(35 * Math.PI / 180) * 180 / (Math.PI * 1.2 * extent);
   const goal = ego.path[ego.path.length - 1];
   const end = Math.min(duration, motion.arrival ?? duration);
-  const startTick = Math.max(1, Math.ceil(simulation.warmup * previewHz));
-  let previous = motion.positionAt((startTick - 1) / previewHz);
+  const startTick = Math.max(0, Math.ceil(simulation.warmup * previewHz - epsilon));
+  const endTick = Math.floor(end * previewHz + epsilon);
+  let previous = motion.positionAt(Math.max(0, startTick - 1) / previewHz);
   let footprint = previous;
   let next = 0;
   let pending: { stop: SignalStop; entry: Pose; crossed: boolean } | undefined;
-  let stillSince: number | undefined;
+  let stillSinceTick: number | undefined;
 
-  for (let tick = startTick; previous && tick <= end * previewHz; tick++) {
+  for (let tick = startTick; previous && tick <= endTick; tick++) {
     const at = tick / previewHz;
     const pose = motion.positionAt(at);
     if (!pose) break;
@@ -116,21 +102,15 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
       }
     }
 
-    // ActorBlockedTest counts continuous simulation time below the speed
-    // limit. Apply the project's Oracle exclusions before accumulating time.
-    // An exported spawn can be centred on a stop line. Its front is already
-    // beyond the line while the driver is legitimately waiting at distance 0.
-    const passed = stops[next - 1];
-    const stop = passed && passed.distance >= pose.distance - epsilon ? passed : stops[next];
-    if (rules.freezing && speed < stillSpeed && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
-        !pending && !(stop && stop.distance - front <= 2 && simulation.stateAt(stop.signal, at).color === "red") &&
-        !blockedAhead(pose, at, actors, simulation)) {
-      stillSince ??= at;
-      const stillFor = at - stillSince;
-      if (stillFor > rules.freezingMaxStillS + epsilon) {
+    // A red light or blocker can explain a stop without breaking its duration.
+    // Subtract integer ticks so equality with a fractional threshold stays exact.
+    if (rules.freezing && speed < stillSpeed && mapDistance(pose, goal) > rules.routeGoalToleranceM) {
+      stillSinceTick ??= tick;
+      const stillFor = (tick - stillSinceTick) / previewHz;
+      if (stillFor > rules.freezingMaxStillS) {
         return { kind: "freezing", at, actorId: ego.id, stillFor };
       }
-    } else stillSince = undefined;
+    } else stillSinceTick = undefined;
     previous = pose;
   }
   return null;
