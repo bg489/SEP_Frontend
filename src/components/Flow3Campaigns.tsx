@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocale } from "../localeContext";
-import { campaignStorageKey, currentRuns, dateLabel, failureMessage, filteredCampaigns, rememberCampaign } from "../services/flow3Campaigns";
+import { campaignStorageKey, currentRuns, dateLabel, failureMessage, filteredCampaigns, outcomeCounts, rememberCampaign } from "../services/flow3Campaigns";
 import type { TeamApiClient } from "../services/teamContracts";
+import { flow3Outcome } from "../services/flow3Outcome";
 import { operationsApi, type OracleConfig, type TeamCampaign, type TeamRun } from "../services/teamOperations";
 import { pollWhileVisible } from "../utils/pollWhileVisible";
 import { useFlow3Previews } from "../hooks/useFlow3Previews";
@@ -13,7 +14,7 @@ import { Icon } from "./Icon";
 import "./CampaignManagement.css";
 import "./Flow3Campaigns.css";
 
-interface Props { client: TeamApiClient; account: string }
+interface Props { client: TeamApiClient; results: boolean; account: string }
 
 function pinnedOracle(campaign: TeamCampaign, configs: OracleConfig[]) {
   return campaign.oracleConfigId ? configs.find(c => c.id === campaign.oracleConfigId) : configs.find(c => c.isActive);
@@ -73,6 +74,39 @@ function useCurrentRuns(client: TeamApiClient, id: string) {
   return { runs, error };
 }
 
+function ResultRow({ client, campaign, oracle, review }: CampaignProps & { review: () => void }) {
+  const vi = useLocale().locale === "vi";
+  const { runs, error } = useCurrentRuns(client, campaign.id);
+  const [adjustment, setAdjustment] = useState(0);
+  useEffect(() => {
+    if (!runs || !oracle) return;
+    let active = true;
+    // Process one at a time per visible campaign and reuse results in Review.
+    void (async () => {
+      let changed = 0;
+      for (const run of runs) {
+        if (!active) return;
+        if (run.verdict !== "PASS") continue;
+        const item = await flow3Outcome(client, run, oracle).catch(() => undefined);
+        if (item?.state === "FAIL") changed++;
+      }
+      if (active) setAdjustment(changed);
+    })();
+    return () => { active = false; };
+  }, [client, runs, oracle]);
+  const counts = runs && outcomeCounts(runs);
+  return <tr>
+    <td><strong>{campaign.name}</strong><small>{campaign.code}</small>
+      {adjustment > 0 && <small>{vi ? "Có lỗi xác định từ dữ liệu CARLA" : "Includes failures from CARLA telemetry"}</small>}</td>
+    <td>{campaign.scenarioVersionIds.length}{(campaign.iterations ?? 1) > 1 && <small>× {campaign.iterations} {vi ? "lượt" : "iterations"}</small>}</td>
+    {error ? <td colSpan={3} className="f3-error">{error}</td> : <>
+      <td className="f3-pass">{counts ? counts.PASS - adjustment : "—"}</td><td className="f3-fail">{counts ? counts.FAIL + adjustment : "—"}</td>
+      <td className="f3-warn">{counts?.ERROR ?? "—"}</td></>}
+    <td>{dateLabel(campaign.createdAt)}</td>
+    <td><button className="btn btn-light" onClick={review}><Icon name="eye" size={15} />{vi ? "Xem lại" : "Review"}</button></td>
+  </tr>;
+}
+
 function Review({ client, campaign, oracle, close }: CampaignProps & { close: () => void }) {
   const vi = useLocale().locale === "vi";
   const { runs, error } = useCurrentRuns(client, campaign.id);
@@ -83,7 +117,24 @@ function Review({ client, campaign, oracle, close }: CampaignProps & { close: ()
   </FlowDialog>;
 }
 
-export function Flow3Campaigns({ client, account }: Props) {
+function ResultTable({ client, items, configs, review }: { client: TeamApiClient; items: TeamCampaign[]; configs: OracleConfig[]; review: (id: string) => void }) {
+  const vi = useLocale().locale === "vi";
+  const [query, setQuery] = useState("");
+  const [order, setOrder] = useState("newest");
+  const { rows, pager, setPage } = usePages(filteredCampaigns(items, query, order), 7);
+  return <section className="f3-card">
+    <Filters order={order} onOrder={s => { setOrder(s); setPage(0); }} value={query} onChange={q => { setQuery(q); setPage(0); }} />
+    <div className="f3-table"><table>
+      <thead><tr><th>{vi ? "Tên" : "Name"}</th><th>{vi ? "Kịch bản" : "Scenarios"}</th>
+        <th>PASS</th><th>FAIL</th><th>ERROR</th><th>{vi ? "Ngày tạo" : "Date of Creation"}</th>
+        <th aria-label={vi ? "Xem lại" : "Review"} /></tr></thead>
+      <tbody>{rows.map(c => <ResultRow key={c.id} campaign={c} client={client} oracle={pinnedOracle(c, configs)} review={() => review(c.id)} />)}</tbody>
+    </table>{!rows.length && <NoRows>{items.length ? undefined : vi ? "Chưa có chiến dịch hoàn thành." : "No completed campaigns yet."}</NoRows>}</div>
+    {pager}
+  </section>;
+}
+
+export function Flow3Campaigns({ client, account, results }: Props) {
   const vi = useLocale().locale === "vi";
   const [items, setItems] = useState<TeamCampaign[]>();
   const [error, setError] = useState("");
@@ -115,22 +166,24 @@ export function Flow3Campaigns({ client, account }: Props) {
   const completed = (items ?? []).filter(c => c.status === "Completed");
   const active = items?.find(c => c.id === selected && !["Draft", "Cancelled"].includes(c.status)) ?? runnable.find(c => c.status === "Running");
   const viewing = completed.find(c => c.id === review);
-  const title = vi ? "Chạy chiến dịch" : "Run Campaign";
+  const title = results ? vi ? "Kết quả kiểm thử" : "Test Result" : vi ? "Chạy chiến dịch" : "Run Campaign";
   const choose = (id: string) => { rememberCampaign(account, id); setSelected(id); setPicker(false); };
   return <section className="campaign-management flow3">
     <div className="cm-row">
       <div className="cm-heading"><h1>{title}</h1>
-        {items && <span className="cm-badge">{runnable.length} {vi ? "khả dụng" : "available"}</span>}
+        {items && <span className="cm-badge">{results ? completed.length : runnable.length} {results
+          ? vi ? "đã hoàn thành" : "completed" : vi ? "khả dụng" : "available"}</span>}
       </div>
       <div className="cm-actions">
         <button className="btn btn-light" aria-label={vi ? "Tải lại" : "Refresh"} onClick={() => setRevision(n => n + 1)}><Icon name="refresh" size={16} /></button>
-        <button className="btn btn-primary" disabled={!items} onClick={() => setPicker(true)}>
-          <Icon name="plus" size={16} />{vi ? "Chọn chiến dịch" : "Choose Campaign"}</button>
+        {!results && <button className="btn btn-primary" disabled={!items} onClick={() => setPicker(true)}>
+          <Icon name="plus" size={16} />{vi ? "Chọn chiến dịch" : "Choose Campaign"}</button>}
       </div>
     </div>
     {(error || oracleError) && <div className="f3-error" role="alert">{error || oracleError}</div>}
     {!items && !error && <div className="cm-empty" role="status">{vi ? "Đang tải…" : "Loading…"}</div>}
-    {items && (active ? <CampaignRunner key={active.id} campaign={active} client={client} oracle={pinnedOracle(active, configs)}
+    {items && (results ? <ResultTable key={revision} client={client} items={completed} configs={configs} review={setReview} />
+      : active ? <CampaignRunner key={active.id} campaign={active} client={client} oracle={pinnedOracle(active, configs)}
           update={update} review={() => setReview(active.id)} />
       : <div className="f3-card f3-start">
         <span><Icon name="route" size={32} /></span>

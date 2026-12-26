@@ -19,7 +19,7 @@ async function selectThree(page: Page) {
 
 test('Test Engineer sees only Flow 2 campaigns, never the sample or legacy workspace', async ({ workspace: page, backend }) => {
   const sidebar = page.locator('aside.sidebar');
-  await expect(sidebar.locator('.nav-item')).toHaveText(['Campaign Management', 'Run Campaign']);
+  await expect(sidebar.locator('.nav-item')).toHaveText(['Campaign Management', 'Run Campaign', 'Test Result']);
   await expect(sidebar.locator('.project-switch, .nav-group label, .worker-mini')).toHaveCount(0);
   await expect(sidebar.locator('.sidebar-profile')).toContainText('Test Engineer');
   await expect.poll(() => backend.requests.some(req => req.method() === 'GET' && req.url().endsWith(campaigns))).toBe(true);
@@ -207,7 +207,7 @@ test('Vietnamese layout keeps real campaign vectors and the selector inside a na
   await page.setViewportSize({ width: 320, height: 760 });
   await page.getByRole('button', { name: 'Switch to Vietnamese' }).click();
   await expect(page.getByRole('heading', { name: 'Quản lý chiến dịch' })).toBeVisible();
-  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch', 'Chạy chiến dịch']);
+  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch', 'Chạy chiến dịch', 'Kết quả kiểm thử']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Tạo chiến dịch' }).click();
   const picker = page.getByRole('dialog');

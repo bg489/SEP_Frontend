@@ -146,6 +146,7 @@ const navByRole: Record<
   "Test Engineer": [
     { id: "campaigns", label: campaignManagementTitle, icon: "campaigns", group: "" },
     { id: "execution", label: "Run Campaign", icon: "play", group: "" },
+    { id: "run-detail", label: "Test Result", icon: "circle-check", group: "" },
   ],
   "Test Reviewer": [
     { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
@@ -276,7 +277,7 @@ function AppContent() {
   const isTestEngineer = user?.role === "Test Engineer";
   const page = isTestEngineer && requestedPage === "overview" ? "campaigns" : requestedPage;
   const isCampaignManagement = isTestEngineer && page === "campaigns";
-  const isFlow3 = isTestEngineer && page === "execution";
+  const isFlow3 = isTestEngineer && (page === "execution" || page === "run-detail");
   const isScenarioManagement = teamScenarioPages.includes(page);
   const activeNavPage = isScenarioManagement ? "scenarios" : page;
   const isEngineer = user?.role === "Scenario Engineer";
@@ -285,7 +286,7 @@ function AppContent() {
   const dashboardTitle = vi ? "Bảng điều khiển" : "Dashboard";
   const pageTitle = engineerDashboard ? dashboardTitle : isScenarioManagement ? scenarioManagementTitle
     : isCampaignManagement ? campaignManagementTitle
-    : isFlow3 ? "Run Campaign" : titles[page];
+    : isFlow3 ? (page === "execution" ? "Run Campaign" : "Test Result") : titles[page];
   const [overview, setOverview] = useState<OverviewData>(mockOverview);
   const [teamOverview, setTeamOverview] = useState<{ account: string; data: OverviewData } | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
@@ -1256,7 +1257,7 @@ function AppContent() {
                 onRun={id => { rememberCampaign(overviewAccount, id); navigate("execution"); }} />
             : <CampaignManagement key={overviewAccount} account={overviewAccount} onNotify={notify} />)}
           {isFlow3 && (usesTeamBackend
-            ? <Flow3Campaigns key={overviewAccount + page} client={sagaTeamClient} account={overviewAccount} />
+            ? <Flow3Campaigns key={overviewAccount + page} client={sagaTeamClient} results={page === "run-detail"} account={overviewAccount} />
             : <div className="cm-empty">{vi ? "Chức năng này cần chế độ API của backend nhóm." : "This feature requires team backend API mode."}</div>)}
           {usesTeamBackend && !isCampaignManagement && !isFlow3 && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
             client={sagaTeamClient} page={page} role={role} onNavigate={navigate} onNotify={notify} />}
