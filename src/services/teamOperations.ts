@@ -20,6 +20,9 @@ export interface TeamRun {
   startedAt: string | null; finishedAt: string | null; errorMessage: string | null;
   iteration?: number; attempt?: number; previousRunId?: string | null; isCurrent?: boolean; workerId?: string | null;
 }
+export interface LastScenarioRun {
+  scenarioVersionId: string; runId: string; verdict: "PASS" | "FAIL"; violation: string | null;
+}
 export interface RunProgress {
   runId: string; status: string; updatedAt: string | null;
   progress: { frame: number; simulationTimeS: number; egoX: number; egoY: number; egoZ: number; speedKmh: number; message: string | null } | null;
@@ -75,7 +78,7 @@ export function operationsApi(client: TeamApiClient) {
   const id = encodeURIComponent;
   const write = (method: "POST" | "PATCH", body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
   return {
-    listCampaigns: () => client.request<TeamCampaign[]>("/api/v1/campaigns"),
+    listCampaigns: (signal?: AbortSignal) => client.request<TeamCampaign[]>("/api/v1/campaigns", { signal }),
     getCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`),
     createCampaign: (body: CampaignCreateInput) => client.request<TeamCampaign>("/api/v1/campaigns", write("POST", body)),
     updateCampaign: (campaignId: string, body: CampaignUpdateInput) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`, write("PATCH", body)),
@@ -85,7 +88,8 @@ export function operationsApi(client: TeamApiClient) {
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
     cancelCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/cancel`, { method: "POST" }),
     rerunRun: (campaignId: string, runId: string) => client.request<TeamRun>(`/api/v1/campaigns/${id(campaignId)}/runs/${id(runId)}/rerun`, { method: "POST" }),
-    listRuns: (campaignId: string) => client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`),
+    listRuns: (campaignId: string, signal?: AbortSignal) =>
+      client.request<TeamRun[]>(`/api/v1/campaigns/${id(campaignId)}/runs`, { signal }),
     availableReady: (query: ReadyVersionQuery = {}) => {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(query)) {
@@ -95,7 +99,7 @@ export function operationsApi(client: TeamApiClient) {
     },
     listStrategies: () => client.request<PrioritizationStrategy[]>("/api/v1/prioritization/strategies"),
     rank: (body: PrioritizationInput) => client.request<RankResult>("/api/v1/prioritization/rank", write("POST", body)),
-    listOracleConfigs: () => client.request<OracleConfig[]>("/api/v1/oracle-configs"),
+    listOracleConfigs: (signal?: AbortSignal) => client.request<OracleConfig[]>("/api/v1/oracle-configs", { signal }),
     getRunResult: (runId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/result`),
     reevaluateRun: (runId: string, oracleConfigId: string) => client.request<RunResult>(`/api/v1/runs/${id(runId)}/evaluations`, write("POST", { oracleConfigId })),
     getRunProgress: (runId: string) => client.request<RunProgress>(`/api/v1/runs/${id(runId)}/progress`),
