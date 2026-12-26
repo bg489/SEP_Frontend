@@ -14,10 +14,12 @@ const checks = [
   { id: "red_light", name: "Traffic-light violation", vi: "Vượt đèn đỏ",
     detail: "Detects running a red light.", detailVi: "Phát hiện xe vượt đèn đỏ." },
   { id: "route_incomplete", name: "Route incompletion", vi: "Chưa hoàn thành tuyến",
-    detail: "Detects a timeout or a stop outside the goal radius.", detailVi: "Phát hiện hết thời gian hoặc dừng ngoài bán kính đích.",
+    detail: "The run fails if the vehicle is still outside the goal radius at timeout or completion.",
+    detailVi: "Lần chạy nhận FAIL nếu xe vẫn ngoài bán kính đích khi hết giờ hoặc khi báo hoàn thành.",
     threshold: "routeGoalToleranceM", unit: "m", unitVi: "m" },
   { id: "freezing", name: "Vehicle freezing", vi: "Xe đứng yên quá lâu",
-    detail: "Detects unexpected stops longer than the threshold.", detailVi: "Phát hiện xe đứng yên bất thường lâu hơn ngưỡng.",
+    detail: "After warmup, a continuous stop outside the goal radius beyond the time limit fails the run, even at a red light or behind another vehicle.",
+    detailVi: "Sau khi khởi động, xe dừng liên tục ngoài bán kính đích quá ngưỡng sẽ nhận FAIL, kể cả khi chờ đèn đỏ hoặc bị xe khác chắn.",
     threshold: "freezingMaxStillS", unit: "s", unitVi: "giây" },
 ] as const;
 

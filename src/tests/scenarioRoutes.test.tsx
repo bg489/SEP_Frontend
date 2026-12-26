@@ -6,6 +6,7 @@ import { LocaleContext } from "../localeContext";
 import { routeProjection } from "../services/scenarioRouteMap";
 import { applyCanvasRoute, canvasActors, changeCanvasSpeed, routeProblem, scenarioRouteIssue } from "../services/scenarioRoutes";
 import type { TeamObject } from "../services/teamContracts";
+import { scenarioOracle } from "../services/teamScenarioOracle";
 
 const points = [
   { index: 11, x: -64, y: 0, z: 0.3, yaw: 0 },
@@ -225,8 +226,10 @@ it("shows live km/h for vehicles and pedestrians, including background traffic a
       params: { speed_ms: 1.4, sync: { point: { x: 0, y: 78 } } } }],
     traffic: { npc_vehicles: { count: 1 }, pedestrians: { count: 1, running_probability: 1 } },
   };
+  // Ego waits at the light. Allow the walker to finish before the preview pauses for freezing.
+  const previewRules = { ...scenarioOracle([]).rules, freezingMaxStillS: 20 };
   const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
-    <ScenarioRouteCanvas activeActor="ego" content={content} client={client} durationSeconds={20}
+    <ScenarioRouteCanvas activeActor="ego" content={content} client={client} durationSeconds={20} previewRules={previewRules}
       onSelectActor={vi.fn()} onChange={vi.fn()} />
   </LocaleContext.Provider>);
   const walker = await screen.findByRole("button", { name: /5\.04 km\/h/ });
