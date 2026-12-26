@@ -82,7 +82,8 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
     while (next < stops.length && stops[next].distance < front - epsilon) {
       const stop = stops[next++];
       const before = previous.distance + extent;
-      if (!rules.redLight || pending || before > stop.distance + epsilon) continue;
+      // Flow 3 evaluates freezing separately, with the red-light violation check off.
+      if ((!rules.redLight && !rules.freezing) || pending || before > stop.distance + epsilon) continue;
       // An override after the bumper has passed must not retroactively
       // turn a green crossing into a violation.
       const crossing = at - (front - stop.distance) / (front - before) / previewHz;
@@ -97,14 +98,19 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
       else {
         pending.crossed ||= tailCrosses(previous, pose, pending.stop, extent);
         if (pending.crossed && speed >= 0.5 && mapDistance(pose, pending.entry) >= 8) {
-          return { kind: "red_light", at, actorId: ego.id, stop: pending.stop };
+          if (rules.redLight) return { kind: "red_light", at, actorId: ego.id, stop: pending.stop };
+          pending = undefined;
         }
       }
     }
 
-    // A red light or blocker can explain a stop without breaking its duration.
-    // Subtract integer ticks so equality with a fractional threshold stays exact.
-    if (rules.freezing && speed < stillSpeed && mapDistance(pose, goal) > rules.routeGoalToleranceM) {
+    // A spawn can place the bumper beyond the stop line while the car's centre
+    // is still on it. Only consider the signal controlling this approach.
+    const passed = stops[next - 1];
+    const stop = passed && passed.distance >= pose.distance - epsilon ? passed : stops[next];
+    if (rules.freezing && speed < stillSpeed && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
+        !pending && !(stop && stop.distance - front <= 2 && simulation.stateAt(stop.signal, at).color === "red")) {
+      // Subtract integer ticks so equality with a fractional threshold stays exact.
       stillSinceTick ??= tick;
       const stillFor = (tick - stillSinceTick) / previewHz;
       if (stillFor > rules.freezingMaxStillS) {
