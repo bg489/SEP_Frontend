@@ -12,12 +12,78 @@ From `Frontend`, install dependencies with `npm ci` on first use.
    Keep the local file out of Git. Never use a service role key here.
 2. In a terminal in `Frontend`, run `npm run dev:api`. This starts the existing
    API on port 5080 with the authentication settings for this process only.
-   Stop any previous development API on the same port first.
+   Stop any previous development API on the same port first. If Windows
+   reserves 5080, set `ASX_LOCAL_API_PORT=15080` in `.env.development.local`
+   before starting the API and Vite. Both services use this override.
 3. In a second terminal in `Frontend`, run `npm run dev` and open the URL
    printed by Vite (normally http://localhost:5173).
 4. Choose **Create account**, enter a name, email and password, confirm the
    password and select a role. If prompted, follow the email confirmation link,
    return to the app and sign in. An administrator must grant admin access.
+
+## Flow 3 on Windows
+
+Use the two terminals above and open the Vite site on localhost. Sign in as
+**Test Engineer**. The Vite development and preview servers host the local
+worker controls. A static web server alone cannot launch CARLA. Keep the
+server running during a test. If the API runs elsewhere, set
+`TEAM_API_TARGET` to its base URL before starting Vite and leave
+`VITE_API_BASE_URL` empty so the UI and worker use the same API.
+
+1. In **Run Campaign**, choose a published campaign. **Preview** uses the
+   saved versions and estimates potential violations. It does not start CARLA.
+2. **Open Worker** launches `scripts/flow3_client.py` for that campaign.
+   This desktop client imports the existing CARLA helpers from the sibling
+   Backend checkout and reads the pinned Oracle via the campaign and
+   Oracle config APIs. It runs `scripts/flow3_carla.py` in a separate process
+   for each scenario. The launcher searches for `CARLA/CARLA_0.9.16` in parent
+   directories. Set `CARLA_ROOT` or `ASX_PYTHON` before starting Vite to
+   override automatic detection. Ready means the worker has registered
+   and supports the selected maps. **Close Worker** releases an idle worker.
+3. **Start Real Testing** queues the published order. The worker starts CARLA
+   when it claims a run. Keep the CARLA window visible for video capture.
+   The live map follows Ego with manual controls locked. When testing ends,
+   scroll to zoom at the pointer, drag to pan and select **Follow Ego** to reset.
+   Traffic lights use CARLA's recorded states. Grey lights have no recorded
+   phase at that instant. If another worker takes a run, the map can show the
+   backend's less frequent Ego snapshots. If the worker's access token expires,
+   sign in again and reopen the worker on the running campaign.
+4. **Test Result** shows completed campaigns under their campaign names,
+   using creation dates and current attempts. Review shows the original
+   Oracle evaluation, recorded telemetry and uploaded video when available.
+   **Information** compares the planned 2D simulation with CARLA on one
+   timeline in seconds. A shorter track holds its last frame. Each Oracle
+   panel follows the cursor. Rewinding hides later events, and the official
+   verdict appears at the last scored tick of the CARLA recording.
+   Video can finish uploading after the verdict. Retry if needed.
+
+**Potential Violation** shows only **Last Run** when the same scenario version
+has a previous result. Otherwise it shows the current prediction. **Real
+Violation** shows only the first failure. TTC stays in the Oracle panel.
+
+The desktop client stops the current scenario on its first enabled failing check,
+then continues the campaign. A continuous stop after warmup outside the goal
+radius fails when it exceeds the configured duration, including time spent
+waiting behind another vehicle or at a red light. The car continues through
+the Oracle radius until its centre reaches the flag or crosses the finish line
+on the final approach within the scenario's goal tolerance. Running out of
+time before reaching the finish fails the enabled route check.
+The client checks the front bumper
+at the controlled lane and confirms a red-light violation after another 8 m
+on red. These stopping rules apply to runs claimed by this local client.
+Other workers keep their own stopping rules. The original API can exempt a
+blocked vehicle from freezing and count a blocked timeout as a warning.
+Flow 3 uses the recorded ticks to show these failures in the table, counts,
+and Last Run. **FAIL · Telemetry** identifies a measured failure in Review.
+When the official verdict differs, the panel also shows the saved verdict.
+A crossing with an unknown subsequent light phase stays
+unconfirmed. Reviewing a recording never changes its stored verdict.
+
+The local bridge accepts same-origin loopback requests with a signed-in
+account. It passes an access token to the child process and never sends a
+refresh token to the worker. Local recordings are kept under
+`%TEMP%/AutoScenarioX/recordings/flow3-*`. The original API and database
+schema are unchanged.
 
 ## Previous setup notes
 
