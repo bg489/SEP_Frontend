@@ -234,17 +234,18 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(() => telemetryCollector(run.id).append({ ...header, simulated: true })).toThrow();
   });
 
-  it("fails a continuous stop only above the configured duration across light and blocker changes", () => {
+  it("restarts the stop timer after red even when red-light violations are disabled", () => {
     const collector = telemetryCollector(run.id);
     collector.append(header);
     collector.append({ ...collision, type: "lane_invasion", markings: ["Broken"] });
-    for (const t of [1, 2]) collector.append({ ...tick(t, 0, 0), actors: [], traffic_light: "red" });
-    collector.append(tick(3, 0, 0));
+    collector.append(tick(1, 0, 0));
+    for (const t of [2, 8]) collector.append({ ...tick(t, 0, 0), traffic_light: "red" });
+    for (const t of [9, 11]) collector.append({ ...tick(t, 0, 0), traffic_light: "green" });
     expect(observedChecks(collector.snapshot(), oracle)).toEqual({});
-    collector.append({ ...tick(3.05, 0, 0), actors: [] });
-    expect(observedChecks(collector.snapshot(), oracle)).toEqual({ freezing: 3.05 });
-    collector.append({ kind: "end", outcome: "TIMED_OUT", t: 3.05 });
-    expect(observedChecks(collector.snapshot(), oracle)).toEqual({ freezing: 3.05, route_incomplete: 3.05 });
+    collector.append({ ...tick(11.05, 0, 0), actors: [] });
+    expect(observedChecks(collector.snapshot(), oracle)).toEqual({ freezing: 11.05 });
+    collector.append({ kind: "end", outcome: "TIMED_OUT", t: 11.05 });
+    expect(observedChecks(collector.snapshot(), oracle)).toEqual({ freezing: 11.05, route_incomplete: 11.05 });
     expect(observedChecks(collector.snapshot(), { ...oracle, disabledChecks: ["freezing", "route_incomplete"] })).toEqual({});
   });
 

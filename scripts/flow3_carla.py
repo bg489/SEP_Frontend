@@ -51,7 +51,7 @@ class CampaignChecks:
         goal = header["goal"]
         return math.sqrt((ego["x"] - goal["x"]) ** 2 + (ego["y"] - goal["y"]) ** 2) <= self.goal_m
 
-    def motion_failure(self, header, ego, t):
+    def motion_failure(self, header, ego, t, *, traffic_light="none"):
         # Dùng đúng số đã làm tròn trong JSONL, kể cả khi tốc độ sát ngưỡng.
         speed = math.sqrt(ego["vx"] ** 2 + ego["vy"] ** 2)
         limit = header.get("route_speed_limit_kmh")
@@ -64,7 +64,8 @@ class CampaignChecks:
                 return "speeding"
         else:
             self.fast_since = None
-        if ("freezing" not in self.disabled and t >= header["warmup_s"] and speed < 0.1
+        # A red signal for Ego breaks the interval, even if red-light violations are disabled.
+        if ("freezing" not in self.disabled and traffic_light != "red" and t >= header["warmup_s"] and speed < 0.1
                 and not self.within_goal_tolerance(header, ego)):
             if self.still_since is None:
                 self.still_since = t
@@ -658,7 +659,7 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                     if checks.event_failure(event):
                         failure, stop_at = event["type"], event["t"]
                         break
-                failure = failure or checks.motion_failure(header, ego_tick, t)
+                failure = failure or checks.motion_failure(header, ego_tick, t, traffic_light=signal_tick["traffic_light"])
                 for event in batch:
                     if event["t"] <= stop_at:
                         out.event({**event, "post_stop": False})

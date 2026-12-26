@@ -64,7 +64,9 @@ Violation** shows only the first failure. TTC stays in the Oracle panel.
 The desktop client stops the current scenario on its first enabled failing check,
 then continues the campaign. A continuous stop after warmup outside the goal
 radius fails when it exceeds the configured duration, including time spent
-waiting behind another vehicle or at a red light. The car continues through
+behind another vehicle. A red light controlling Ego resets the stop timer.
+If Ego remains stationary when the light turns green, timing starts again
+from zero. The car continues through
 the Oracle radius until its centre reaches the flag or crosses the finish line
 on the final approach within the scenario's goal tolerance. Running out of
 time before reaching the finish fails the enabled route check.

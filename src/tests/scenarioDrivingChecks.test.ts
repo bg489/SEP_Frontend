@@ -79,10 +79,18 @@ describe("CARLA traffic-light preview", () => {
     expect(risk(late, 10, [pole], [ego], { ...rules, redLight: false })).toBeNull();
   });
 
-  it("distinguishes an extended red wait from a red crossing", () => {
+  it("exempts a long red wait even when checking freezing independently", () => {
     const red = changeLight({}, [pole], pole, 0, "red", 90);
-    expect(risk(red, 30, [pole], [ego], { ...rules, freezing: false })).toBeNull();
-    expect(risk(red, 30, [pole])).toMatchObject({ kind: "freezing" });
+    expect(risk(red, 30, [pole])).toBeNull();
+    expect(risk(red, 30, [pole], [ego], { ...rules, redLight: false })).toBeNull();
+    const onLine = { ...pole, lanes: [{ ...lane, x: 0 }] };
+    expect(risk(red, 30, [onLine])).toBeNull();
+  });
+
+  it.each([lane, { ...lane, x: 2.4, y: 3.5 }])("keeps counting a stop unrelated to the red signal at %o", line => {
+    const red = changeLight({}, [pole], pole, 0, "red", 90);
+    expect(risk(red, 30, [{ ...pole, lanes: [line] }], [{ ...ego, speed: 0 }]))
+      .toMatchObject({ kind: "freezing" });
   });
 
   it("ignores a change after crossing or green before confirmation", () => {
@@ -142,11 +150,14 @@ describe("vehicle freezing preview", () => {
     }
   });
 
-  it("keeps the timer running as the signal changes from red to green", () => {
+  it("discards time before and during red and starts a new interval at green", () => {
     const light = { ...pole, lanes: [{ ...lane, x: 2.4 }] };
-    const red = changeLight({}, [light], light, 0, "red", 90);
+    const red = changeLight({}, [light], light, 3, "red", 90);
     const input = changeLight(red, [light], light, 4, "green", 15);
-    expect(risk(input, 5.05, [light], [{ ...ego, speed: 0 }], { ...rules, freezingMaxStillS: 3 }))
-      .toMatchObject({ kind: "freezing", at: 5.05, stillFor: 3.05 });
+    const stopped = [{ ...ego, speed: 0 }];
+    const checks = { ...rules, freezingMaxStillS: 3 };
+    expect(risk(input, 7, [light], stopped, checks)).toBeNull();
+    expect(risk(input, 7.05, [light], stopped, checks))
+      .toMatchObject({ kind: "freezing", at: 7.05, stillFor: 3.05 });
   });
 });

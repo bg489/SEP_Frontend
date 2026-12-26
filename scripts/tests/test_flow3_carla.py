@@ -159,6 +159,23 @@ class RecordTests(unittest.TestCase):
         self.assert_stopped(rows, 2)
         self.assertEqual([row["type"] for row in rows if row["kind"] == "event"], ["lane_invasion"])
 
+    def test_waiting_on_red_resets_freezing_until_ego_has_a_full_stop_on_green(self):
+        world = fixtures.FakeCarla(speed_ms=0)
+        light = Mock(id=123)
+        light.get_opendrive_id.return_value = "2403"
+        light.get_affected_lane_waypoints.return_value = []
+        light.get_stop_waypoints.return_value = []
+        light.get_state.side_effect = lambda: "Red" if 40 <= world.frame - world.frame0 < 120 else "Green"
+        world.ego.is_at_traffic_light = lambda: True
+        world.ego.get_traffic_light = lambda: light
+        world.ego.get_traffic_light_state = light.get_state
+        rows = world.record(oracle_config={**ORACLE, "disabledChecks": ["red_light"]})
+        ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+        self.assertEqual(ticks[2]["traffic_light"], "red")
+        self.assertEqual(ticks[6]["traffic_light"], "green")
+        # One second before red, four on red, then strictly over two on green.
+        self.assert_stopped(rows, 8.05)
+
     def test_red_light_must_stay_red_after_ego_leaves_the_sensor(self):
         for turns_green, disabled in [(False, False), (True, False), (False, True)]:
             with self.subTest(turns_green=turns_green, disabled=disabled):

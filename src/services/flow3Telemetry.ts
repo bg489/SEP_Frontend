@@ -187,7 +187,9 @@ export function thresholdFindings(data: Recording, config: OracleConfig): Thresh
   let current: Stop | undefined;
   const warmup = data.header?.warmup_s ?? 0;
   findings.stoppedFor = data.frames.map(frame => {
-    if (frame.speed >= 0.36 || frame.t < warmup ||
+    // Only Ego's controlling light can interrupt a continuous stop.
+    const light = frame.light ?? (frame.signalId && frame.signals?.[frame.signalId]);
+    if (light === "red" || frame.speed >= 0.36 || frame.t < warmup ||
         (frame.distance != null && frame.distance <= config.routeGoalToleranceM)) {
       current = undefined;
       return 0;
