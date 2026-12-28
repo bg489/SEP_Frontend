@@ -108,14 +108,15 @@ class SignalTests(unittest.TestCase):
             light.get_state.return_value = "Red"
             light.get_opendrive_id.return_value = 2403 + key
             lights.append(light)
-        signals = client.TrafficSignals(lights)
+        signals = client.TrafficSignals(lights, [], 2.4)
         ego = fixtures.FakeEgo(0)
-        self.assertEqual(signals.sample(ego, ego.get_location())["signals"], {"2403": "red"})
+        self.assertEqual(signals.sample(ego, ego.get_transform(), (2.4, 0), 0)["signals"], {"2403": "red"})
         lights[1].get_state.assert_not_called()
         lights[0].get_state.return_value = "Green"
-        tick = signals.sample(ego, ego.get_location(), tracked=lights[1])
+        tick = signals.sample(ego, ego.get_transform(), (2.4, 0), 0, tracked=lights[1])
         self.assertEqual(tick["signals"], {"2403": "green", "2404": "red"})
         self.assertEqual(tick["signal_id"], "2404")
+        self.assertEqual(tick["traffic_light"], "none")
 
 
 class RecordTests(unittest.TestCase):
@@ -192,6 +193,38 @@ class RecordTests(unittest.TestCase):
         ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
         self.assertEqual(ticks[2]["actors"][0]["vx"], 0)
         self.assertEqual(ticks[6]["actors"][0]["vx"], 0.1)
+        self.assert_stopped(rows, 8.05)
+
+    def test_route_red_suppresses_freezing_before_entering_the_trigger_volume(self):
+        for distance, expected_light, failure_t in [(30, "red", 8.05), (30.01, "none", 3.05)]:
+            with self.subTest(distance=distance):
+                world = fixtures.FakeCarla(speed_ms=0)
+                light = Mock(id=123)
+                light.get_location.return_value = fixtures.Vector(120)
+                light.get_opendrive_id.return_value = "2403"
+                line = fixtures.Transform(fixtures.Vector(distance))
+                light.get_affected_lane_waypoints.return_value = [None, Mock(transform=line, lane_width=3.5)]
+                light.get_state.side_effect = lambda: "Red" if world.frame - world.frame0 < 120 else "Green"
+                world.world.get_actors.return_value.filter.side_effect = (
+                    lambda pattern: [light] if pattern.startswith("traffic.") else [])
+                rows = world.record(oracle_config=ORACLE)
+                ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+                self.assertEqual(ticks[2]["traffic_light"], expected_light)
+                self.assert_stopped(rows, failure_t)
+
+    def test_red_still_applies_if_the_trigger_ends_before_the_stop_line(self):
+        world = fixtures.FakeCarla(speed_ms=0)
+        light = Mock(id=123)
+        light.get_opendrive_id.return_value = "2403"
+        line = fixtures.Transform(fixtures.Vector(20))
+        light.get_affected_lane_waypoints.return_value = [Mock(transform=line, lane_width=3.5)]
+        light.get_state.side_effect = lambda: "Red" if world.frame - world.frame0 < 120 else "Green"
+        world.ego.is_at_traffic_light = lambda: world.frame - world.frame0 < 40
+        world.ego.get_traffic_light = lambda: light
+        rows = world.record(oracle_config=ORACLE)
+        ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+        self.assertEqual(ticks[5]["traffic_light"], "red")
+        self.assertEqual(ticks[6]["traffic_light"], "green")
         self.assert_stopped(rows, 8.05)
 
     def test_waiting_on_red_resets_freezing_until_ego_has_a_full_stop_on_green(self):
