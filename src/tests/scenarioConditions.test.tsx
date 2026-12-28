@@ -46,9 +46,9 @@ describe("Scenario time and Oracle", () => {
     expect(screen.queryByRole("combobox", { name: /Oracle/ })).toBeNull();
     expect(screen.getByText("5 s")).toBeInTheDocument();
     expect(screen.getByText("15 m")).toBeInTheDocument();
-    expect(screen.getByText("8 s")).toBeInTheDocument();
+    expect(screen.getByText("Vehicle freezing").closest("li")).toHaveTextContent("8 s");
     expect(change).not.toHaveBeenCalled();
-    expect(client.request).toHaveBeenCalledWith("/api/v1/oracle-configs");
+    expect(client.request).toHaveBeenCalledWith("/api/v1/oracle-configs", { signal: undefined });
   });
 
   it("records the latest Oracle only in extensions, preserving other editor data", () => {
