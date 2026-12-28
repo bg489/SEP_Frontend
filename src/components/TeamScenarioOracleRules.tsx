@@ -18,8 +18,8 @@ const checks = [
     detailVi: "Lần chạy nhận FAIL nếu xe vẫn ngoài bán kính đích khi hết giờ hoặc khi báo hoàn thành.",
     threshold: "routeGoalToleranceM", unit: "m", unitVi: "m" },
   { id: "freezing", name: "Vehicle freezing", vi: "Xe đứng yên quá lâu",
-    detail: "After warmup, a continuous stop outside the goal radius beyond the time limit fails the run. Waiting at a red light resets the timer.",
-    detailVi: "Sau khi khởi động, xe dừng liên tục ngoài bán kính đích quá ngưỡng sẽ nhận FAIL. Khi xe chờ đèn đỏ, bộ đếm trở về 0.",
+    detail: "After warmup, a continuous stop outside the goal radius beyond the time limit fails the run. The timer resets at a red light or when a stopped vehicle or pedestrian blocks the lane within 15 m ahead.",
+    detailVi: "Sau khi khởi động, xe dừng liên tục ngoài bán kính đích quá ngưỡng sẽ nhận FAIL. Bộ đếm về 0 khi xe chờ đèn đỏ hoặc có xe hay người đi bộ đứng yên chắn cùng làn trong phạm vi 15 m phía trước.",
     threshold: "freezingMaxStillS", unit: "s", unitVi: "giây" },
 ] as const;
 

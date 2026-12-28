@@ -4,6 +4,7 @@ import type { LaneCrossing, SolidMarkings } from "./scenarioLaneMarkings";
 import type { SignalStop } from "./scenarioSignals";
 import type { scenarioSimulation } from "./scenarioSimulation";
 import { mapDistance } from "./teamMapGeometry";
+import { stillSpeedMs, stoppedAhead } from "./vehicleFreezing";
 
 export interface DrivingRules {
   laneInvasion: boolean;
@@ -20,8 +21,18 @@ export type DrivingRisk =
 
 type Pose = NonNullable<ReturnType<ActorMotion["positionAt"]>>;
 type Simulation = Pick<ReturnType<typeof scenarioSimulation>, "motions" | "stateAt" | "stops" | "warmup">;
-const stillSpeed = 0.1; // m/s, OracleEvaluator.Freezing
+const facingLightM = 30; // carla_recorder.py checks the next light along the route
 const epsilon = 1e-7;
+
+function blockedAt(ego: Pose, at: number, actors: readonly CanvasActor[], simulation: Simulation) {
+  return actors.some(actor => {
+    if (actor.kind === "ego") return false;
+    const pose = simulation.motions.get(actor.id)?.positionAt(at);
+    if (!pose) return false;
+    const speedMs = actor.kind === "pedestrian" ? pose.speed : pose.speed / 3.6;
+    return stoppedAhead(ego, pose, speedMs, "preview");
+  });
+}
 
 // CARLA ScenarioRunner's RunningRedLightTest checks the vehicle tail against
 // a directed stop line. signalStops already intersects the route with the
@@ -82,8 +93,7 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
     while (next < stops.length && stops[next].distance < front - epsilon) {
       const stop = stops[next++];
       const before = previous.distance + extent;
-      // Flow 3 evaluates freezing separately, with the red-light violation check off.
-      if ((!rules.redLight && !rules.freezing) || pending || before > stop.distance + epsilon) continue;
+      if (!rules.redLight || pending || before > stop.distance + epsilon) continue;
       // An override after the bumper has passed must not retroactively
       // turn a green crossing into a violation.
       const crossing = at - (front - stop.distance) / (front - before) / previewHz;
@@ -104,12 +114,13 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
       }
     }
 
-    // A spawn can place the bumper beyond the stop line while the car's centre
-    // is still on it. Only consider the signal controlling this approach.
+    // An unconfirmed crossing can outlive the signal that controls Ego.
+    // A spawn can place the bumper over the line while Ego's centre is still on it.
     const passed = stops[next - 1];
     const stop = passed && passed.distance >= pose.distance - epsilon ? passed : stops[next];
-    if (rules.freezing && speed < stillSpeed && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
-        !pending && !(stop && stop.distance - front <= 2 && simulation.stateAt(stop.signal, at).color === "red")) {
+    if (rules.freezing && speed < stillSpeedMs && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
+        !(stop && stop.distance - pose.distance <= facingLightM && simulation.stateAt(stop.signal, at).color === "red") &&
+        !blockedAt(pose, at, actors, simulation)) {
       // Subtract integer ticks so equality with a fractional threshold stays exact.
       stillSinceTick ??= tick;
       const stillFor = (tick - stillSinceTick) / previewHz;
