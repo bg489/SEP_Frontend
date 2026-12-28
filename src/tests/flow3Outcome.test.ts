@@ -9,7 +9,7 @@ const oracle = {
 } as OracleConfig;
 const run = { campaignId: "c", scenarioVersionId: "v", id: "r", status: "Completed", verdict: "PASS" } as TeamRun;
 
-function example(outcome: string, end: number, identity = run.id, goalX = 150, light = "none") {
+function example(outcome: string, end: number, identity = run.id, goalX = 150, light = "none", blocked = false) {
   const result = {
     campaignId: run.campaignId, scenarioVersionId: run.scenarioVersionId, runId: run.id, outcome,
     evaluations: [{ oracleConfigId: "pinned", verdict: "PASS", violations: [
@@ -21,7 +21,7 @@ function example(outcome: string, end: number, identity = run.id, goalX = 150, l
   const body = [
     { kind: "header", run_id: identity, format: "asx.telemetry/1", goal: { x: goalX, y: 0 }, warmup_s: 2 },
     ...[0, 2, end].map(t => ({ kind: "tick", post_stop: false, t, ego, traffic_light: light,
-      actors: [{ ...ego, id: 1, type: "vehicle", x: 6, extent: { x: 2, y: 1 } }] })),
+      actors: blocked ? [{ ...ego, id: 1, type: "vehicle", x: 6, extent: { x: 2, y: 1 } }] : [] })),
     { kind: "end", outcome, t: end },
   ].map(row => JSON.stringify(row)).join("\n");
   const client = {
@@ -47,15 +47,16 @@ describe("Flow 3 with the original Oracle API", () => {
     expect(client.media).toHaveBeenCalledTimes(1);
   });
 
-  it("does not override a saved PASS for waiting at red, even behind a stopped vehicle", async () => {
-    const { client } = example("STOPPED_ON_VIOLATION", 35, run.id, 150, "red");
-    expect((await flow3Outcome(client, run, oracle)).state).toBe("PASS");
-    const timeout = example("TIMED_OUT", 35, run.id, 150, "red");
-    expect(await flow3Outcome(timeout.client, run, oracle)).toMatchObject({ state: "FAIL", failure: "route_incomplete" });
-  });
+  it.each([["red", false], ["red", true], ["green", true]] as const)(
+    "keeps PASS on %s with blocked=%s and evaluates timeout independently", async (light, blocked) => {
+      const { client } = example("STOPPED_ON_VIOLATION", 35, run.id, 150, light, blocked);
+      expect((await flow3Outcome(client, run, oracle)).state).toBe("PASS");
+      const timeout = example("TIMED_OUT", 35, run.id, 150, light, blocked);
+      expect(await flow3Outcome(timeout.client, run, oracle)).toMatchObject({ state: "FAIL", failure: "route_incomplete" });
+    });
 
   it("detects a blocked timeout when the stop check is disabled", async () => {
-    const { client } = example("TIMED_OUT", 48);
+    const { client } = example("TIMED_OUT", 48, run.id, 150, "none", true);
     const value = await flow3Outcome(client, { ...run, status: "TimedOut" }, { ...oracle, disabledChecks: ["freezing"] });
     expect(value).toMatchObject({ state: "FAIL", failure: "route_incomplete" });
   });

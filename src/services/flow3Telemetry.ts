@@ -3,6 +3,7 @@ import type { TeamApiClient } from "./teamContracts";
 import { mapDistance, type MapPoint } from "./teamMapGeometry";
 import { operationsApi, type OracleConfig, type RunProgress } from "./teamOperations";
 import { isOracleCheckEnabled } from "./teamScenarioOracle";
+import { stillSpeedMs, stoppedAhead } from "./vehicleFreezing";
 
 type Motion = MapPoint & { vx: number; vy: number; lane_id?: number; road_id?: number };
 type Actor = Motion & { id: number; type: string; extent: MapPoint };
@@ -43,24 +44,21 @@ export interface Recording {
 
 const validPoint = (p?: MapPoint) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
 const validMotion = (p: Motion) => validPoint(p) && Number.isFinite(p.vx) && Number.isFinite(p.vy);
-const speed = (p: Motion) => Math.hypot(p.vx, p.vy);
+const speed = (p: Motion) => Math.sqrt(p.vx * p.vx + p.vy * p.vy);
 const radius = (extent?: MapPoint) => extent ? Math.max(extent.x, extent.y) : 0;
 
 function frameFromTick(header: Header, tick: Tick): Frame {
   const { ego, actors = [] } = tick;
   if (!validMotion(ego) || !Array.isArray(actors)) throw new Error("Invalid tick");
-  const yaw = (ego.yaw ?? 0) * Math.PI / 180;
+  const egoSpeed = speed(ego);
   let ttc: number | undefined;
   let blocker: Frame["blocker"];
   for (const actor of actors) {
     if (!validMotion(actor) || !validPoint(actor.extent)) throw new Error("Invalid actor");
     const time = collisionTime(ego, actor, radius(header.ego_extent) + radius(actor.extent));
     if (time !== null && (ttc === undefined || time < ttc)) ttc = time;
-    // Report the nearest blocker for context without interrupting the stop timer.
-    if (actor.road_id === ego.road_id && actor.lane_id === ego.lane_id && speed(actor) < 0.1 &&
-      (actor.x - ego.x) * Math.cos(yaw) + (actor.y - ego.y) * Math.sin(yaw) > 0) {
+    if (egoSpeed < stillSpeedMs && stoppedAhead(ego, actor, speed(actor))) {
       const distance = mapDistance(actor, ego);
-      if (distance > 15) continue;
       // Prefer a scenario actor over background traffic, then break ties
       // independently of the order in which CARLA reported the actors.
       const scripted = Object.values(header.scripted_actors ?? {}).includes(actor.id);
@@ -70,7 +68,7 @@ function frameFromTick(header: Header, tick: Tick): Frame {
     }
   }
   return {
-    t: tick.t, ego, speed: speed(ego) * 3.6, actors, ttc, blocker,
+    t: tick.t, ego, speed: egoSpeed * 3.6, actors, ttc, blocker,
     light: tick.traffic_light, signals: tick.signals, signalId: tick.signal_id,
     acceleration: Number.isFinite(ego.ax) && Number.isFinite(ego.ay) ? Math.hypot(ego.ax!, ego.ay!) : undefined,
     limit: header.route_speed_limit_kmh ?? ego.speed_limit_kmh,
@@ -163,7 +161,7 @@ export function frameIndexAt(frames: Frame[], seconds: number) {
 
 export type Check = "collision" | "lane_invasion" | "ttc" | "red_light" | "route_incomplete" | "freezing" | "speeding";
 
-type Stop = { start: number; duration: number; blocker?: Frame["blocker"] };
+type Stop = { start: number; duration: number };
 export interface ThresholdFindings {
   stop?: Stop;
   freezeDetectedAt?: number;
@@ -187,18 +185,16 @@ export function thresholdFindings(data: Recording, config: OracleConfig): Thresh
   let current: Stop | undefined;
   const warmup = data.header?.warmup_s ?? 0;
   findings.stoppedFor = data.frames.map(frame => {
-    // Only Ego's controlling light can interrupt a continuous stop.
+    // Older recordings may identify Ego's light only through signal_id.
     const light = frame.light ?? (frame.signalId && frame.signals?.[frame.signalId]);
-    if (light === "red" || frame.speed >= 0.36 || frame.t < warmup ||
+    if (frame.blocker || light === "red" || frame.speed >= stillSpeedMs * 3.6 || frame.t < warmup ||
         (frame.distance != null && frame.distance <= config.routeGoalToleranceM)) {
       current = undefined;
       return 0;
     }
     current ??= { start: frame.t, duration: 0 };
     current.duration = frame.t - current.start;
-    current.blocker = frame.blocker;
-    // Match OracleEvaluator's strict comparison, allowing for timestamp subtraction noise.
-    if (!findings.stop && current.duration - config.freezingMaxStillS > 1e-7) {
+    if (!findings.stop && current.duration > config.freezingMaxStillS) {
       findings.stop = current;
       findings.freezeDetectedAt = frame.t;
     }
