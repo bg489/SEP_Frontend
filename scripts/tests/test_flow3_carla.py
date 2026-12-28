@@ -30,6 +30,29 @@ class CampaignCheckTests(unittest.TestCase):
             self.assertIsNone(checks.motion_failure(header, {**ego, "x": x, "vx": vx}, t), t)
         self.assertEqual(checks.motion_failure(header, {**ego, "x": 49}, 62.1), "freezing")
 
+    def test_stopped_ahead_uses_road_lane_or_lateral_offset_and_all_actor_types(self):
+        ego = {"x": 2, "y": 3, "road_id": 4, "lane_id": -1}
+        actor = {**ego, "x": 17, "vx": 0, "vy": 0}
+        for changes, expected in [
+            ({"type": "walker", "vy": 0.099}, True),
+            ({"type": "static"}, True),
+            ({"vy": 0.1}, False),
+            ({"x": 17.001}, False),
+            ({"x": 2}, False),
+            ({"x": 1}, False),
+            ({"lane_id": -2}, False),
+            ({"x": 10, "y": 5}, True),  # Same road and lane, no lateral test.
+            ({"road_id": 5, "lane_id": 1, "x": 10, "y": 4.75}, True),
+            ({"road_id": 5, "x": 10, "y": 1.249}, False),
+        ]:
+            with self.subTest(changes=changes):
+                self.assertEqual(client.stopped_ahead(ego, [{**actor, **changes}]), expected)
+        north = {**ego, "yaw": 90}
+        self.assertTrue(client.stopped_ahead(north, [
+            {**actor, "y": 2}, {**actor, "x": 2, "y": 10, "road_id": 5, "lane_id": 1},
+        ]))
+        self.assertFalse(client.stopped_ahead(north, [{**actor, "x": 2, "y": 0}]))
+
     def test_speeding_uses_route_limit_and_resets_when_back_within_tolerance(self):
         checks = client.CampaignChecks(ORACLE)
         header = {"warmup_s": 0, "route_speed_limit_kmh": 26, "goal": {"x": 55, "y": 0}}
@@ -158,6 +181,18 @@ class RecordTests(unittest.TestCase):
         rows = world.record(oracle_config=ORACLE)
         self.assert_stopped(rows, 2)
         self.assertEqual([row["type"] for row in rows if row["kind"] == "event"], ["lane_invasion"])
+
+    def test_background_actor_breaks_freezing_until_it_moves_again(self):
+        world = fixtures.FakeCarla(speed_ms=0)
+        blocker = fixtures.FakeEgo(0)
+        blocker.id, blocker.x = 2, 15
+        blocker.get_velocity = lambda: fixtures.Vector(0 if 40 <= world.frame - world.frame0 < 120 else 0.1)
+        world.world.get_actors.return_value.__iter__.return_value = [world.ego, blocker]
+        rows = world.record(oracle_config=ORACLE)
+        ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+        self.assertEqual(ticks[2]["actors"][0]["vx"], 0)
+        self.assertEqual(ticks[6]["actors"][0]["vx"], 0.1)
+        self.assert_stopped(rows, 8.05)
 
     def test_waiting_on_red_resets_freezing_until_ego_has_a_full_stop_on_green(self):
         world = fixtures.FakeCarla(speed_ms=0)

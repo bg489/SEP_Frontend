@@ -34,6 +34,27 @@ from carla_recorder import (
 SIGNAL_RADIUS_M = 65.0
 SIGNAL_STATES = LIGHT_STATES | {"off", "unknown"}
 EVENT_PRIORITY = ("collision", "red_light", "lane_invasion")
+STILL_SPEED_MS = 0.1
+BLOCKED_AHEAD_M = 15.0
+HALF_LANE_M = 1.75
+
+
+def stopped_ahead(ego, actors):
+    """Match OracleEvaluator.StoppedAhead for every actor in the recorded tick."""
+    yaw = ego.get("yaw", 0) * math.pi / 180
+    cos, sin = math.cos(yaw), math.sin(yaw)
+    for actor in actors:
+        if math.sqrt(actor["vx"] ** 2 + actor["vy"] ** 2) >= STILL_SPEED_MS:
+            continue
+        dx, dy = actor["x"] - ego["x"], actor["y"] - ego["y"]
+        # Lane IDs are local to a road. Across a junction use lateral offset instead.
+        if actor.get("road_id") == ego.get("road_id"):
+            same_lane = actor.get("lane_id") == ego.get("lane_id")
+        else:
+            same_lane = abs(dy * cos - dx * sin) <= HALF_LANE_M
+        if same_lane and dx * cos + dy * sin > 0 and math.sqrt(dx * dx + dy * dy) <= BLOCKED_AHEAD_M:
+            return True
+    return False
 
 
 class CampaignChecks:
@@ -51,7 +72,7 @@ class CampaignChecks:
         goal = header["goal"]
         return math.sqrt((ego["x"] - goal["x"]) ** 2 + (ego["y"] - goal["y"]) ** 2) <= self.goal_m
 
-    def motion_failure(self, header, ego, t, *, traffic_light="none"):
+    def motion_failure(self, header, ego, t, *, traffic_light="none", actors=()):
         # Dùng đúng số đã làm tròn trong JSONL, kể cả khi tốc độ sát ngưỡng.
         speed = math.sqrt(ego["vx"] ** 2 + ego["vy"] ** 2)
         limit = header.get("route_speed_limit_kmh")
@@ -64,12 +85,13 @@ class CampaignChecks:
                 return "speeding"
         else:
             self.fast_since = None
-        # A red signal for Ego breaks the interval, even if red-light violations are disabled.
-        if ("freezing" not in self.disabled and traffic_light != "red" and t >= header["warmup_s"] and speed < 0.1
-                and not self.within_goal_tolerance(header, ego)):
+        # A red light or a stopped actor breaks the interval regardless of other enabled checks.
+        if ("freezing" not in self.disabled and traffic_light != "red" and t >= header["warmup_s"]
+                and speed < STILL_SPEED_MS and not self.within_goal_tolerance(header, ego)
+                and not stopped_ahead(ego, actors)):
             if self.still_since is None:
                 self.still_since = t
-            elif t - self.still_since - self.freezing_s > 1e-7:
+            elif t - self.still_since > self.freezing_s:
                 return "freezing"
         else:
             self.still_since = None
@@ -659,7 +681,8 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                     if checks.event_failure(event):
                         failure, stop_at = event["type"], event["t"]
                         break
-                failure = failure or checks.motion_failure(header, ego_tick, t, traffic_light=signal_tick["traffic_light"])
+                failure = failure or checks.motion_failure(
+                    header, ego_tick, t, traffic_light=signal_tick["traffic_light"], actors=nearby)
                 for event in batch:
                     if event["t"] <= stop_at:
                         out.event({**event, "post_stop": False})
