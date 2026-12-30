@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(SCRIPTS), str(SCRIPTS.parents[1] / "Backend" / "tools"), *sys.path]):
@@ -106,6 +106,26 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(rows[-1], {"kind": "end", "outcome": "STOPPED_ON_VIOLATION", "t": t})
         self.assertEqual(max(row["t"] for row in rows if row["kind"] == "tick"), t)
         self.assertFalse(any(row.get("post_stop") for row in rows))
+
+    def test_scripted_cut_in_yields_to_the_next_brake_on_the_same_tick(self):
+        world = fixtures.FakeCarla()
+        actor = MagicMock(id=5, type_id="vehicle.audi.a2")
+        actor.get_location.return_value = fixtures.Vector(20, -3.5)
+        actor.get_velocity.return_value = MagicMock(x=10, y=0, z=0, length=lambda: 10)
+        world.world.try_spawn_actor.side_effect = [world.ego, actor]
+        rows = world.record(goal_m=60, oracle_config=ORACLE,
+            actors=[{"id": "npc_1", "type": "vehicle", "blueprint": "vehicle.audi.a2",
+                     "behavior": "scripted", "initial_speed_kmh": 36, "spawn": {"x": 20, "y": -3.5, "z": 0}}],
+            events=[{"id": "cut_in_1", "type": "vehicle_cut_in", "actor_ref": "npc_1",
+                     "trigger": {"type": "simulation_time", "time_s": 1},
+                     "params": {"side": "left", "cut_in_gap_m": 12, "lane_change_duration_s": 2}},
+                    {"id": "brake_1", "type": "lead_vehicle_brake", "actor_ref": "npc_1",
+                     "trigger": {"type": "simulation_time", "time_s": 3},
+                     "params": {"deceleration_ms2": 6, "target_speed_kmh": 0}}])
+        actions = [(r["event_id"], r["t"]) for r in rows if r.get("type") == "scenario_action"]
+        self.assertEqual(actions, [("cut_in_1", 2), ("brake_1", 4)])  # one second warmup
+        self.assertGreater(actor.enable_constant_velocity.call_count, 1)
+        self.assertNotIn(True, [call.args[0] for call in actor.set_autopilot.call_args_list])
 
     def test_oracle_radius_does_not_cut_off_the_last_15_metres(self):
         for radius in (5, 15, 100):

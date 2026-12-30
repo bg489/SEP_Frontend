@@ -19,7 +19,7 @@ from carla_vehicle_sync import start_vehicle_crossing_sync
 from carla_windows import find_local_carla_process
 from carla_recorder import (
     ACTOR_RADIUS_M, LIGHT_STATES, MAX_VIDEO_FRAMES, SUPPORTED_EVENTS,
-    ScenarioConfigurationError, TelemetryFile, _apply_lead_gaps, _brake_step,
+    ScenarioConfigurationError, TelemetryFile, _apply_cut_in_holds, _apply_lead_gaps, _brake_step,
     _clear_world, _configure_ego_controller, _find_carla_hwnd, _fire,
     _focus_carla, _grab_carla_window, _lane, _lead_gap_distance, _movement_step,
     _r, _spawn_background_walkers, _spawn_scenario_actor, _stamp_evidence,
@@ -525,7 +525,7 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
             sensors.append(s)
 
         pending = []
-        lead_gaps = {}
+        lead_gaps, cut_in_holds = {}, {}
         actor_configs = {a["id"]: a for a in actor_cfgs}
         for i, e in enumerate(c.get("events", [])):
             if e["type"] == "pedestrian_crossing" and e.get("actor_ref") in placements:
@@ -540,6 +540,11 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                     # One controller per lead until an event first takes over its motion.
                     initial_speed = (actor_configs[ref].get("initial_speed_kmh") or 0) / 3.6
                     lead_gaps.setdefault(ref, (e["params"]["time_gap_s"], initial_speed))
+                elif e["type"] == "vehicle_cut_in" and e["trigger"]["type"] not in ("ego_distance_to_actor", "time_to_collision"):
+                    ref = e["actor_ref"]
+                    config = actor_configs[ref]
+                    if config.get("behavior") == "scripted" and config.get("initial_speed_kmh"):
+                        cut_in_holds.setdefault(ref, (e["params"]["cut_in_gap_m"], config["initial_speed_kmh"] / 3.6))
             else:
                 raise RuntimeError(f"Unsupported event {e['id']} ({e['type']})")
         braking = []   # (actor, deceleration, target m/s)
@@ -720,6 +725,11 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                         event, _, event_index = item
                         ref = event.get("actor_ref")
                         synchronized_vehicles.pop(ref, None)
+                        # One motion controller per NPC. In particular a completed
+                        # cut-in must not re-enable autopilot over the next brake.
+                        if ref is not None:
+                            movements[:] = [m for m in movements if m["actor"] is not named[ref]]
+                            braking[:] = [b for b in braking if b[0] is not named[ref]]
                         params = event["params"]
                         sync = params.get("sync")
                         if sync is None:
@@ -752,6 +762,7 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                                 event["id"], planner=planner, ego_plan=plan)
                             synchronized_vehicles[ref] = controller
                         gap = lead_gaps.pop(ref, None)
+                        cut_in_holds.pop(ref, None)
                         if gap is not None and event["type"] == "lead_vehicle_brake":
                             gap_seconds, _ = gap
                             distance = _lead_gap_distance(tf, positions[ref])
@@ -780,6 +791,7 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                         if done:
                             del synchronized_vehicles[ref]
                     _apply_lead_gaps(carla, lead_gaps, named, positions, tf, speed_ms)
+                    _apply_cut_in_holds(carla, cut_in_holds, named, positions, tf, speed_ms)
                     for movement in list(movements):
                         if _movement_step(carla, movement, t, tm_port):
                             movements.remove(movement)
