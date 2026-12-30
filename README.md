@@ -21,6 +21,49 @@ From `Frontend`, install dependencies with `npm ci` on first use.
    password and select a role. If prompted, follow the email confirmation link,
    return to the app and sign in. An administrator must grant admin access.
 
+## Creating events on the 2D map
+
+Draw the Ego route first. Ego can use intermediate waypoints. For a vehicle
+NPC or pedestrian, choose a start and destination. Click again to replace
+the destination.
+
+Click an actor to set its speed for the whole route, even after seeking in
+the preview. Editing Ego sets its initial and target speeds together.
+Traffic lights, braking, lane changes and CARLA controllers can still change
+the actual speed. Old preview-only speed changes and NPC waypoints are
+ignored and removed the next time you save the draft.
+
+Pause the preview at the desired time to add an event.
+
+- Select a vehicle NPC and choose **Vehicle event**. If the NPC has no
+  route, click a marked spawn point. For **Lead vehicle brake**, place the
+  NPC ahead of Ego and set the deceleration and target speed. For **Vehicle
+  cut-in**, choose the lane the NPC approaches from, the gap ahead of Ego
+  and the lane-change duration. Set **Trigger time** and click **Add event**.
+  To brake after a cut-in, add another event to the same NPC.
+- Select Ego and choose **Next light**, or click its next signal on the map.
+  Pause on the approach, select a colour and enter a hold time of 1–120 seconds.
+  The editor saves `ego_distance_to_location` with the lane's stop line and
+  the distance from Ego at that preview position. A slower car triggers the
+  command later. At time zero the trigger includes the starting position,
+  so a validation warning about firing at the start is expected.
+  CARLA still chooses `next_on_route` at that instant. The displayed signal
+  ID is an estimate and can change if the actual route differs.
+- If an earlier red command has stopped Ego, a later colour change uses
+  `after_event` with a delay from that command. If Ego starts stopped at a
+  light without a prior command, a delayed change uses the simulation clock.
+- In **Map events**, click a time to inspect the action. Edit vehicle actions
+  with the pencil. Times marked **≈** are estimates. Choose **Use position**
+  on an existing timed light to convert it at the previewed approach.
+  To edit a light, jump to its trigger and change the light on the map.
+  Remove an action with the × button.
+
+**Save & Validate** saves these actions in the scenario's `events` array.
+Publish the edited version and include it in the campaign for real testing.
+Trigger times are relative to the end of warm-up. The 2D preview estimates
+vehicle motion and signal timing. Older overrides in `extensions.canvasPlayback`
+remain preview-only until you set the light again at the same time.
+
 ## Flow 3 on Windows
 
 Use the two terminals above and open the Vite site on localhost. Sign in as
