@@ -23,6 +23,7 @@ it("shows all six Oracle rules with actual toggle states and distinct threshold 
   expect(screen.getByText("5 s")).toBeInTheDocument();
   expect(screen.getByText("15 m")).toBeInTheDocument();
   expect(screen.getByText("20 s")).toBeInTheDocument();
+  expect(screen.getByTitle(/red light .*stopped vehicle or pedestrian .*15 m ahead/)).toHaveTextContent("Vehicle freezing");
   const ttcRow = screen.getAllByRole("listitem").find(row => within(row).queryByText("TTC", { exact: true }));
   expect(ttcRow).toHaveTextContent("Disabled");
 });
@@ -34,5 +35,6 @@ it("renders time thresholds in Vietnamese while preserving the metre unit", () =
 
   expect(screen.getByText("5 giây")).toBeInTheDocument();
   expect(screen.getByText("20 giây")).toBeInTheDocument();
+  expect(screen.getByTitle(/chờ đèn đỏ .*đứng yên .*15 m phía trước/)).toHaveTextContent("Xe đứng yên quá lâu");
   expect(screen.getByText("15 m")).toBeInTheDocument();
 });

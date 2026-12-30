@@ -2,7 +2,7 @@ import { test, expect, ids, campaigns } from './flow2.fixtures';
 
 test.use({ devRole: 'TEST_ENGINEER' });
 
-test('applies a blocked stop to Last Run, totals and review without writing back a verdict', async ({ workspace: page, backend }) => {
+test('excludes blocked stops from freezing in Last Run, totals and review without rewriting a verdict', async ({ workspace: page, backend }) => {
   const queued = backend.campaigns.get(ids.campaign)!;
   const previous = backend.campaigns.get(ids.completed)!;
   Object.assign(queued, { status: 'Queued', oracleConfigId: 'original' });
@@ -26,22 +26,23 @@ test('applies a blocked stop to Last Run, totals and review without writing back
   const raw = [
     { kind: 'header', format: 'asx.telemetry/1', run_id: run.id, goal: { x: 251, y: 133 }, warmup_s: 0 },
     ...[0, 20, 20.05].map(t => ({ kind: 'tick', t, post_stop: false, ego,
-      actors: [{ ...ego, x: 164, id: 2, type: 'vehicle', extent: { x: 2, y: 1 } }] })),
+      actors: [{ ...ego, road_id: 2, lane_id: -1, x: 164, id: 2, type: 'vehicle', extent: { x: 2, y: 1 } }] })),
     { kind: 'end', outcome: 'STOPPED_ON_VIOLATION', t: 20.05 },
   ].map(row => JSON.stringify(row)).join('\n');
   await page.route('**/api/v1/runs/' + run.id + '/telemetry', route => route.fulfill({ contentType: 'application/x-ndjson', body: raw }));
   await sidebar.getByText('Test Result').click();
   const row = main.locator('tbody tr').filter({ hasText: previous.name });
-  await expect(row.locator('.f3-fail')).toHaveText('1');
-  await expect(row.locator('.f3-pass')).toHaveText('0');
+  await expect(row.locator('.f3-fail')).toHaveText('0');
+  await expect(row.locator('.f3-pass')).toHaveText('1');
   await row.getByText('Review').click();
-  await expect(dialog.locator('tbody td:has(.f3-status)')).toHaveText('FAIL');
-  await expect(dialog.locator('tbody tr').first().locator('td').nth(5)).toHaveText('Vehicle freezing');
+  await expect(dialog.locator('tbody td:has(.f3-status)')).toHaveText('PASS');
+  await expect(dialog.locator('tbody tr').first().locator('td').nth(5)).toHaveText('None');
   const slider = dialog.getByRole('slider');
   await expect(dialog.locator('.f3t-map image')).toBeVisible();
   await slider.fill('20.05');
   await expect(dialog.locator('.f3t-oracle')).toContainText('Official result · PASS');
-  await expect(dialog.locator('[data-check="freezing"]').last()).toContainText('FAIL');
+  await expect(dialog.locator('[data-check="freezing"]').last()).toContainText('Blocked by #2');
+  await expect(dialog.locator('[data-check="freezing"]').last()).toContainText('Clear');
   await slider.fill('20');
   await expect(dialog.locator('.f3t-oracle')).not.toContainText('FAIL');
   await page.keyboard.press('Escape');
@@ -49,7 +50,7 @@ test('applies a blocked stop to Last Run, totals and review without writing back
   await main.getByRole('button', { name: 'Choose Campaign', exact: true }).click();
   await dialog.getByRole('searchbox').fill('safety');
   await dialog.getByRole('button', { name: 'Preview' }).click();
-  await expect(dialog.locator('tbody td:has(.f3-last-run)')).toHaveText('Last Run: Vehicle freezing');
+  await expect(dialog.locator('tbody td:has(.f3-last-run)')).toHaveText('Last Run: None');
   const forecast = dialog.locator('tbody tr').last().locator('td').nth(5);
   await expect(forecast.locator(':scope > :is(.f3-pass, .f3-warn, .f3-fail)')).toBeVisible();
   expect(writes).toEqual([]);

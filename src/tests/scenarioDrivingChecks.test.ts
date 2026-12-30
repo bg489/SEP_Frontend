@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { changeLight } from "../services/scenarioPlayback";
+import { scriptedMotion } from "../services/scenarioMotion";
 import { firstSimulationRisk } from "../services/scenarioPreviewRisk";
 import type { CanvasActor } from "../services/scenarioRoutes";
 import { scenarioSignals, type TrafficSignal } from "../services/scenarioSignals";
@@ -116,7 +117,18 @@ describe("CARLA traffic-light preview", () => {
     expect(risk(red, 30, [onLine])).toBeNull();
   });
 
-  it.each([lane, { ...lane, x: 2.4, y: 3.5 }])("keeps counting a stop unrelated to the red signal at %o", line => {
+  it("exempts the next controlling red up to 30 m along the route before reaching the trigger", () => {
+    const red = changeLight({}, [pole], pole, 0, "red", 90);
+    const checks = { ...rules, redLight: false };
+    const stopped = [{ ...ego, speed: 0 }];
+    const light = { ...pole, lanes: [{ ...lane, x: 30 }] };
+    expect(risk(red, 30, [light], stopped, checks)).toBeNull();
+    const closer = { ...pole, id: "green", groupId: "other", lanes: [{ ...lane, x: 10 }] };
+    const green = changeLight(red, [closer], closer, 0, "green", 90);
+    expect(risk(green, 30, [light, closer], stopped, checks)).toMatchObject({ kind: "freezing" });
+  });
+
+  it.each([{ ...lane, x: 30.01 }, { ...lane, x: 2.4, y: 3.5 }])("keeps counting a stop unrelated to the red signal at %o", line => {
     const red = changeLight({}, [pole], pole, 0, "red", 90);
     expect(risk(red, 30, [{ ...pole, lanes: [line] }], [{ ...ego, speed: 0 }]))
       .toMatchObject({ kind: "freezing" });
@@ -126,6 +138,18 @@ describe("CARLA traffic-light preview", () => {
     expect(risk(changeLight({}, [pole], pole, 3.05, "red", 90), 10, [pole])).toBeNull();
     expect(risk(changeLight(late, [pole], pole, 3.5, "green"), 10, [pole])).toBeNull();
     expect(risk(changeLight({}, [pole], pole, 2.8, "yellow", 4), 10, [pole])).toBeNull();
+  });
+
+  it("counts a standstill beyond a passed red light even while the crossing is unconfirmed", () => {
+    const red = changeLight({}, [pole], pole, 2.65, "red", 90);
+    const simulation = scenarioSimulation(red, [ego], [], [], [pole], 25);
+    // Stop at 34 m, beyond the line but short of the 8 m confirmation distance.
+    const motion = scriptedMotion(ego, 25, t => t < 3.4 ? { speed: 10, end: 3.4 } : { speed: 0, end: 25 });
+    const motions = new Map([[ego.id, motion]]);
+    for (const redLight of [true, false]) {
+      expect(firstSimulationRisk([ego], 25, { ...rules, redLight }, { ...simulation, motions }))
+        .toMatchObject({ kind: "freezing" });
+    }
   });
 
   it.each([{ yaw: 180 }, { y: 3.5 }, { z: 6 }])("ignores a signal on another approach or deck %o", offset => {
@@ -168,14 +192,36 @@ describe("vehicle freezing preview", () => {
       .toMatchObject({ kind: "freezing", at: 4.4, stillFor: 0.35 });
   });
 
-  it("counts the same continuous standstill whether a blocker remains or drives away", () => {
+  it("resets the timer while blocked and starts a fresh interval when the blocker drives away", () => {
     const stopped = { ...ego, speed: 0 };
     const blocker: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x: 9, y: 0 }, ego.path[1]] };
     const checks = { ...noContact, freezingMaxStillS: 3 };
-    for (const vehicle of [blocker, { ...blocker, delay: 4, speed: 36 }]) {
-      expect(risk({}, 5.05, [], [stopped, vehicle], checks))
-        .toMatchObject({ kind: "freezing", at: 5.05, stillFor: 3.05 });
-    }
+    expect(risk({}, 15, [], [stopped, blocker], checks)).toBeNull();
+    const departing = { ...blocker, delay: 4, speed: 36 };
+    expect(risk({}, 7, [], [stopped, departing], checks)).toBeNull();
+    expect(risk({}, 7.05, [], [stopped, departing], checks))
+      .toMatchObject({ kind: "freezing", at: 7.05, stillFor: 3.05 });
+  });
+
+  it.each([
+    { x: 15, y: 0, blocked: true },
+    { x: 15.01, y: 0, blocked: false },
+    { x: 15, y: 1, blocked: false },
+    { x: 9, y: -1.75, blocked: true },
+    { x: 9, y: 1.76, blocked: false },
+    { x: -9, y: 0, blocked: false },
+  ])("estimates the lane using the position of a stopped actor at $x, $y", ({ x, y, blocked }) => {
+    const actor: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x, y }] };
+    const result = risk({}, 15, [], [{ ...ego, speed: 0 }, actor], noContact);
+    if (blocked) expect(result).toBeNull();
+    else expect(result).toMatchObject({ kind: "freezing" });
+  });
+
+  it("uses ego heading and pedestrian speed in m/s when checking for a blocker", () => {
+    const stopped = { ...ego, speed: 0, path: [ego.path[0], { x: 0, y: 100 }] };
+    const walker: CanvasActor = { ...ego, id: "walker", kind: "pedestrian", speed: 0, path: [{ x: 1, y: 8 }, stopped.path[1]] };
+    expect(risk({}, 15, [], [stopped, walker], noContact)).toBeNull();
+    expect(risk({}, 15, [], [stopped, { ...walker, speed: 0.1 }], noContact)).toMatchObject({ kind: "freezing" });
   });
 
   it("discards time before and during red and starts a new interval at green", () => {

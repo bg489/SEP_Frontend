@@ -34,6 +34,27 @@ from carla_recorder import (
 SIGNAL_RADIUS_M = 65.0
 SIGNAL_STATES = LIGHT_STATES | {"off", "unknown"}
 EVENT_PRIORITY = ("collision", "red_light", "lane_invasion")
+STILL_SPEED_MS = 0.1
+BLOCKED_AHEAD_M = 15.0
+HALF_LANE_M = 1.75
+
+
+def stopped_ahead(ego, actors):
+    """Match OracleEvaluator.StoppedAhead for every actor in the recorded tick."""
+    yaw = ego.get("yaw", 0) * math.pi / 180
+    cos, sin = math.cos(yaw), math.sin(yaw)
+    for actor in actors:
+        if math.sqrt(actor["vx"] ** 2 + actor["vy"] ** 2) >= STILL_SPEED_MS:
+            continue
+        dx, dy = actor["x"] - ego["x"], actor["y"] - ego["y"]
+        # Lane IDs are local to a road. Across a junction use lateral offset instead.
+        if actor.get("road_id") == ego.get("road_id"):
+            same_lane = actor.get("lane_id") == ego.get("lane_id")
+        else:
+            same_lane = abs(dy * cos - dx * sin) <= HALF_LANE_M
+        if same_lane and dx * cos + dy * sin > 0 and math.sqrt(dx * dx + dy * dy) <= BLOCKED_AHEAD_M:
+            return True
+    return False
 
 
 class CampaignChecks:
@@ -51,7 +72,7 @@ class CampaignChecks:
         goal = header["goal"]
         return math.sqrt((ego["x"] - goal["x"]) ** 2 + (ego["y"] - goal["y"]) ** 2) <= self.goal_m
 
-    def motion_failure(self, header, ego, t, *, traffic_light="none"):
+    def motion_failure(self, header, ego, t, *, traffic_light="none", actors=()):
         # Dùng đúng số đã làm tròn trong JSONL, kể cả khi tốc độ sát ngưỡng.
         speed = math.sqrt(ego["vx"] ** 2 + ego["vy"] ** 2)
         limit = header.get("route_speed_limit_kmh")
@@ -64,12 +85,13 @@ class CampaignChecks:
                 return "speeding"
         else:
             self.fast_since = None
-        # A red signal for Ego breaks the interval, even if red-light violations are disabled.
-        if ("freezing" not in self.disabled and traffic_light != "red" and t >= header["warmup_s"] and speed < 0.1
-                and not self.within_goal_tolerance(header, ego)):
+        # A red light or a stopped actor breaks the interval regardless of other enabled checks.
+        if ("freezing" not in self.disabled and traffic_light != "red" and t >= header["warmup_s"]
+                and speed < STILL_SPEED_MS and not self.within_goal_tolerance(header, ego)
+                and not stopped_ahead(ego, actors)):
             if self.still_since is None:
                 self.still_since = t
-            elif t - self.still_since - self.freezing_s > 1e-7:
+            elif t - self.still_since > self.freezing_s:
                 return "freezing"
         else:
             self.still_since = None
@@ -236,7 +258,7 @@ class TrafficSignals:
         self.active = ego.get_traffic_light() if at_light else None
         # Vùng cảm biến có thể kết thúc nhiều tick trước vạch. Giữ cột đèn,
         # không giữ màu cũ. Dùng đầu xe tick trước để xét cả tick cắt vạch.
-        if self.active is None and prev_front is not None and tracked is None:
+        if self.active is None and prev_front is not None:
             if previous is not None and stop_line_ahead(prev_front, yaw, self._lines(previous, location, yaw)):
                 self.active = previous
             else:
@@ -264,10 +286,8 @@ class TrafficSignals:
         tick = {"signals": signals, "traffic_light": ego_state if ego_state in LIGHT_STATES else "none"}
         if self.active is not None and (sid := self._signal_id(self.active)):
             tick["signal_id"] = sid
-        elif tracked is not None and self.states[tracked.id] == "red":
-            # Xe có thể dừng sát bên kia vạch, ngoài vùng cảm biến nhưng vẫn
-            # đang chờ đèn này.
-            tick["traffic_light"] = "red"
+        elif self.active is None and tracked is not None and self.states[tracked.id] == "red":
+            # Keep the crossed light on the map without treating it as a reason to wait.
             if sid := self._signal_id(tracked):
                 tick["signal_id"] = sid
         return tick
@@ -623,7 +643,7 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                 front = front_bumper(tf.location.x, tf.location.y, tf.rotation.yaw, extent_x)
                 signal_tick = signals.sample(
                     ego, tf.location, pending_red[0] if pending_red else None,
-                    prev_front=prev_front, yaw=tf.rotation.yaw, route_m=ego_route_m, extent_x=extent_x)
+                    prev_front=prev_front or front, yaw=tf.rotation.yaw, route_m=ego_route_m, extent_x=extent_x)
                 speed_ms = math.hypot(v.x, v.y)
                 if t >= warmup:
                     if pending_red is None and prev_front is not None:
@@ -683,7 +703,8 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                     if checks.event_failure(event):
                         failure, stop_at = event["type"], event["t"]
                         break
-                failure = failure or checks.motion_failure(header, ego_tick, t, traffic_light=signal_tick["traffic_light"])
+                failure = failure or checks.motion_failure(
+                    header, ego_tick, t, traffic_light=signal_tick["traffic_light"], actors=nearby)
                 for event in batch:
                     if event["t"] <= stop_at:
                         out.event({**event, "post_stop": False})

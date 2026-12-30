@@ -159,7 +159,7 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
     const stop = check === "freezing" && reached ? findings.stop : undefined;
     const red = check === "red_light" && findings.red &&
       (findings.red.observedAt ?? findings.red.time) <= until ? findings.red : undefined;
-    const blocker = stop && frame && frame.t < stop.start + stop.duration ? frame.blocker : stop?.blocker;
+    const blocker = check === "freezing" && !stop && !violation ? frame?.blocker : undefined;
     const actorId = finished && details?.reason === "blocked_by_scenario_actor" ? details.actor_id : blocker?.id;
     const actorName = actorId == null ? undefined :
       Object.entries(data.header?.scripted_actors ?? {}).find(([, id]) => id === actorId)?.[0] ?? "#" + actorId;

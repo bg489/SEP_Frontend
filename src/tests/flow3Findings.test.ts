@@ -56,19 +56,20 @@ describe("Flow 3 evidence from full-resolution telemetry", () => {
     expect(telemetryFindings(crossing(), undefined, "Town05")).toEqual({});
   });
 
-  it("identifies the scripted blocker for a continuous stop until timeout and excludes the post-stop tail", () => {
+  it("counts only uninterrupted unblocked ticks after warmup and excludes the post-stop tail", () => {
     const feed = telemetryCollector(header.run_id);
     feed.append(header);
-    feed.append(stop(6.85));
-    feed.append(stop(26.85));
+    const clear = (t: number) => ({ ...stop(t), actors: [] });
+    feed.append(clear(6.85));
+    feed.append(clear(26.85));
     expect(analyze(feed.snapshot()).stop).toBeUndefined();
-    feed.append(stop(26.90));
+    feed.append(clear(26.90));
     expect(analyze(feed.snapshot()).stop?.duration).toBeCloseTo(20.05);
-    feed.append(stop(48));
-    feed.append({ ...stop(58), post_stop: true });
+    feed.append(clear(48));
+    feed.append({ ...clear(58), post_stop: true });
     feed.append({ kind: "end", outcome: "TIMED_OUT", t: 58 });
     const data = feed.snapshot();
-    expect(analyze(data).stop).toMatchObject({ start: 6.85, duration: 41.15, blocker: { id: 116 } });
+    expect(analyze(data).stop).toEqual({ start: 6.85, duration: 41.15 });
     expect(analyze(data).detected).toEqual({ freezing: 26.90, route_incomplete: 58 });
     expect(analyze(data).incompleteAt).toBe(58);
     const resumed = { ...data, frames: [...data.frames, { t: 53, speed: 25, ego: header.goal, distance: 0 }],
@@ -76,6 +77,54 @@ describe("Flow 3 evidence from full-resolution telemetry", () => {
     expect(analyze(resumed).stop?.duration).toBeCloseTo(41.15);
     expect(analyze(resumed).incompleteAt).toBeUndefined();
     expect(telemetryFindings(data, { ...config, disabledChecks: ["freezing"] }, "Town05").stop).toBeUndefined();
+  });
+
+  it.each([
+    ["scripted actor at the 15 m limit", { x: 15 }, true],
+    ["background walker", { id: 9, type: "walker", vx: 0.099 }, true],
+    ["actor beyond the radial limit", { x: 15, y: 0.1 }, false],
+    ["actor alongside Ego", { x: 0, y: 1 }, false],
+    ["actor behind Ego", { x: -2 }, false],
+    ["actor moving at 0.1 m/s", { vy: 0.1 }, false],
+    ["adjacent lane on the same road", { lane_id: -1, y: 1 }, false],
+    ["same lane on a curve", { y: 2 }, true],
+    ["new road and lane at the lateral limit", { road_id: 48, lane_id: -1, y: -1.75 }, true],
+    ["new road outside the lateral limit", { road_id: 48, y: 1.751 }, false],
+  ] as const)("checks freezing behind a %s", (_, changes, blocked) => {
+    const feed = telemetryCollector(header.run_id);
+    feed.append(header);
+    for (const t of [0, 21]) {
+      const tick = stop(t);
+      feed.append({ ...tick, actors: [{ ...tick.actors[0], ...changes }] });
+    }
+    const data = feed.snapshot();
+    expect(Boolean(data.frames[0].blocker)).toBe(blocked);
+    expect(analyze(data).detected?.freezing).toBe(blocked ? undefined : 21);
+  });
+
+  it("uses Ego heading across roads and checks all actors before declaring a freeze", () => {
+    const feed = telemetryCollector(header.run_id);
+    feed.append(header);
+    for (const t of [0, 21]) {
+      const tick = stop(t);
+      const ahead = { ...tick.actors[0], road_id: 50, x: 1, y: 8 };
+      feed.append({ ...tick, ego: { ...tick.ego, yaw: 90 }, actors: [{ ...ahead, id: 4, y: -1 }, ahead] });
+    }
+    const data = feed.snapshot();
+    expect(data.frames[0].blocker).toMatchObject({ id: 116, scripted: true });
+    expect(analyze(data).stoppedFor).toEqual([0, 0]);
+    expect(analyze(data).detected).toEqual({});
+  });
+
+  it("breaks a standstill at 0.1 m/s and ignores a passed signal retained on the map", () => {
+    const feed = telemetryCollector(header.run_id);
+    feed.append(header);
+    for (const t of [0, 19, 20, 40, 40.05]) {
+      const tick = stop(t);
+      feed.append({ ...tick, actors: [], ego: { ...tick.ego, vx: t === 19 ? 0.1 : 0 },
+        signal_id: "passed", signals: { passed: "red" } });
+    }
+    expect(analyze(feed.snapshot())).toMatchObject({ stop: { start: 20 }, freezeDetectedAt: 40.05 });
   });
 
   it("excludes only the controlling red signal when a replay has signal IDs but no Ego light field", () => {
@@ -88,17 +137,19 @@ describe("Flow 3 evidence from full-resolution telemetry", () => {
     expect(findings.detected).toEqual({ freezing: 46.05 });
   });
 
-  it("excludes warmup and goal ticks but keeps counting after the blocker moves away", () => {
+  it("excludes warmup, red and goal ticks and restarts from zero after a blocker leaves", () => {
     const feed = telemetryCollector(header.run_id);
     feed.append({ ...header, warmup_s: 30 });
     for (const t of [0, 28]) feed.append({ ...stop(t), actors: [] });
     for (const t of [30, 45]) feed.append({ ...stop(t), actors: [], traffic_light: "red" });
     for (const t of [56, 84]) feed.append({ ...stop(t), actors: [], ego: { ...stop(t).ego, x: 127 } });
-    for (const t of [85, 95]) feed.append(stop(t));
-    for (const t of [96, 105]) feed.append({ ...stop(t), actors: [] });
+    for (const t of [85, 94]) feed.append({ ...stop(t), actors: [] });
+    feed.append(stop(95));
+    for (const t of [96, 108, 116]) feed.append({ ...stop(t), actors: [] });
     expect(analyze(feed.snapshot()).stop).toBeUndefined();
-    feed.append({ ...stop(108), actors: [] });
-    expect(analyze(feed.snapshot()).stop).toMatchObject({ start: 85, duration: 23 });
+    expect(analyze(feed.snapshot()).stoppedFor?.slice(-5)).toEqual([9, 0, 0, 12, 20]);
+    feed.append({ ...stop(116.05), actors: [] });
+    expect(analyze(feed.snapshot())).toMatchObject({ stop: { start: 96 }, freezeDetectedAt: 116.05 });
   });
 
   it.each([

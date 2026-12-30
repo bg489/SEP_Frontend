@@ -110,7 +110,7 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(image.getAttribute("width")).not.toBe(before);
   });
 
-  it.each(["missing", "WARNING", "FAILING"])("replays a blocked timeout with a %s freezing result", async severity => {
+  it.each(["missing", "WARNING", "FAILING"])("replays an unblocked timeout with a %s freezing result", async severity => {
     const saved = severity === "WARNING" ? "PASS" : "FAIL";
     const result = { runId: run.id, campaignId: campaign.id, evaluations: [{
       oracleConfigId: oracle.id, verdict: saved, violations: [
@@ -118,8 +118,7 @@ describe("Flow 3 live telemetry and replay", () => {
         ...(severity === "missing" ? [] : [{ check: "freezing", severity, t: 6.85, durationS: 41.15 }]),
       ],
     }] } as RunResult;
-    const raw = [{ ...header, scripted_actors: { npc_1: 13 } }, tick(0), tick(6.85, 0, 0), tick(26.85, 0, 0),
-      tick(26.90, 0, 0), tick(35.4, 0, 0), tick(48, 0, 0),
+    const raw = [header, tick(0), ...[6.85, 26.85, 26.9, 35.4, 48].map(t => ({ ...tick(t, 0, 0), actors: [] })),
       { ...end, t: 48, outcome: "TIMED_OUT" }].map(r => JSON.stringify(r)).join("\n");
     const media = vi.fn().mockResolvedValue({
       stream: () => new ReadableStream<Uint8Array>({
@@ -151,7 +150,7 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(seek).toHaveBeenCalledWith(6.85);
     expect(onDuration).toHaveBeenLastCalledWith(48);
     expect(onFindings).toHaveBeenCalledWith(run.id, [{ check: "freezing", at: 26.9 }, { check: "route_incomplete", at: 48 }]);
-    expect(row).toHaveTextContent("Blocked by npc_1");
+    expect(row).not.toHaveTextContent("Blocked by");
     expect(row).not.toHaveTextContent("41.15 s");
     expect(row?.querySelector("b")?.textContent).toBe(severity === "FAILING" ? "FAIL" : "FAIL · Telemetry");
     expect(container.querySelector('[data-check="route_incomplete"]')).not.toHaveTextContent("FAIL");
@@ -238,9 +237,9 @@ describe("Flow 3 live telemetry and replay", () => {
     const collector = telemetryCollector(run.id);
     collector.append(header);
     collector.append({ ...collision, type: "lane_invasion", markings: ["Broken"] });
-    collector.append(tick(1, 0, 0));
-    for (const t of [2, 8]) collector.append({ ...tick(t, 0, 0), traffic_light: "red" });
-    for (const t of [9, 11]) collector.append({ ...tick(t, 0, 0), traffic_light: "green" });
+    collector.append({ ...tick(1, 0, 0), actors: [] });
+    for (const t of [2, 8]) collector.append({ ...tick(t, 0, 0), actors: [], traffic_light: "red" });
+    for (const t of [9, 11]) collector.append({ ...tick(t, 0, 0), actors: [], traffic_light: "green" });
     expect(observedChecks(collector.snapshot(), oracle)).toEqual({});
     collector.append({ ...tick(11.05, 0, 0), actors: [] });
     expect(observedChecks(collector.snapshot(), oracle)).toEqual({ freezing: 11.05 });
@@ -250,7 +249,7 @@ describe("Flow 3 live telemetry and replay", () => {
   });
 
   it("keeps only the stopping failure badge when several checks trigger on the same tick", async () => {
-    const request = vi.fn().mockResolvedValue({ next: 1010, records: [header, tick(1, 0, 0), tick(4, 0, 0),
+    const request = vi.fn().mockResolvedValue({ next: 1010, records: [header, ...[1, 4].map(t => ({ ...tick(t, 0, 0), actors: [] })),
       { ...collision, t: 4 }, { ...end, outcome: "STOPPED_ON_VIOLATION", t: 4 }] });
     const { container } = renderRun({ request, download: vi.fn() }, true);
     await screen.findByText("3.00 s");
@@ -259,15 +258,14 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(container.querySelectorAll('[data-tone="danger"]')).toHaveLength(1);
   });
 
-  it("shows both measured failures in a legacy timeout behind another vehicle", async () => {
+  it("shows the blocking actor without a freezing failure at timeout", async () => {
     const request = vi.fn().mockResolvedValue({ next: 1010, records: [header, tick(1, 0, 0), tick(4, 0, 0),
       { ...end, outcome: "TIMED_OUT", t: 4 }] });
     const { container } = renderRun({ request, download: vi.fn() }, true);
-    await screen.findByText("3.00 s");
-    for (const check of ["freezing", "route_incomplete"]) {
-      const row = container.querySelector(`[data-check="${check}"]`);
-      expect(row).toHaveTextContent("FAIL");
-      expect(row).toHaveAttribute("data-tone", "danger");
-    }
+    await screen.findByText(/Blocked by walker1/);
+    const row = container.querySelector('[data-check="freezing"]');
+    expect(row).toHaveTextContent("Blocked by walker1");
+    expect(row).not.toHaveTextContent(/FAIL|Stopped/);
+    expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("FAIL");
   });
 });

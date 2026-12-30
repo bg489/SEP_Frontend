@@ -24,8 +24,8 @@ async function readOutcome(client: TeamApiClient, run: TeamRun, config?: OracleC
   const state = verdict(run);
   const failure = firstFailure(evaluation, config);
   const saved = { state, result, failure };
-  // The original service can return PASS for a stop behind another actor
-  // and WARNING for a blocked timeout. Verify only the ambiguous recordings.
+  // Recheck legacy early stops and timeouts against their pinned thresholds.
+  // Waiting behind a stopped actor cannot establish a freezing failure.
   if (!config || state !== "PASS" || evaluation?.verdict !== "PASS") return saved;
   const timeout = result.outcome === "TIMED_OUT" || run.status === "TimedOut";
   if (!timeout && result.outcome !== "STOPPED_ON_VIOLATION") return saved;
