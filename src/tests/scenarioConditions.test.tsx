@@ -48,7 +48,7 @@ describe("Scenario time and Oracle", () => {
     expect(screen.getByText("15 m")).toBeInTheDocument();
     expect(screen.getByText("8 s")).toBeInTheDocument();
     expect(change).not.toHaveBeenCalled();
-    expect(client.request).toHaveBeenCalledWith("/api/v1/oracle-configs");
+    expect(client.request).toHaveBeenCalledWith("/api/v1/oracle-configs", { signal: undefined });
   });
 
   it("records the latest Oracle only in extensions, preserving other editor data", () => {
