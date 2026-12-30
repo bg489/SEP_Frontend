@@ -24,9 +24,9 @@ function useResults(items: TestResult[], label: string, reports?: Map<string, Re
   return { rows, filters, pager };
 }
 
-function ScoreCell({ score, kind }: { score: number | null; kind: string }) {
+function ScoreCell({ score, kind, label }: { score: number | null; kind: string; label: string }) {
   const vi = useLocale().locale === "vi";
-  return <td data-kind={kind}>
+  return <td data-kind={kind} data-label={label}>
     <div className="f4-meter"><strong>{percent(score, vi)}</strong>
       {score != null && <span aria-hidden="true"><i style={{ width: score * 100 + "%" }} /></span>}
     </div>
@@ -38,15 +38,17 @@ type BrowserProps = { reports: Map<string, Report>; open: (report: Report) => vo
 export function PublishedReports({ reports, open }: BrowserProps) {
   const vi = useLocale().locale === "vi";
   const published = [...reports.values()].filter(r => r.publishedAt).map(r => r.result);
+  const proposedName = vi ? "Thứ tự đề xuất" : "Proposed Order";
+  const randomName = vi ? "Thứ tự ngẫu nhiên" : "Random Order";
   const { rows, filters, pager } = useResults(published, vi ? "Tìm báo cáo" : "Search reports", reports);
   return <section className="f3-card">
     {filters}
-    <div className="f3-table">
+    <div className="f3-table f4-report-list">
       <table aria-label={vi ? "Báo cáo đã công bố" : "Published reports"}>
         <thead><tr>
           <th>{vi ? "Tên" : "Name"}</th>
-          <th><span className="f4-series" data-kind="proposed">{vi ? "Thứ tự đề xuất" : "Proposed Order"}</span></th>
-          <th><span className="f4-series" data-kind="random">{vi ? "Thứ tự ngẫu nhiên" : "Random Order"}</span></th>
+          <th><span className="f4-series" data-kind="proposed">{proposedName}</span></th>
+          <th><span className="f4-series" data-kind="random">{randomName}</span></th>
           <th>{vi ? "Ngày công bố" : "Date of Publish"}</th>
           <th aria-label={vi ? "Thao tác" : "Actions"} />
         </tr></thead>
@@ -55,7 +57,8 @@ export function PublishedReports({ reports, open }: BrowserProps) {
           const { proposed, random } = compareOrders(item, report.randomIds);
           return <tr key={item.id}>
             <td><strong>{item.name}</strong><small>{item.code}</small></td>
-            <ScoreCell score={proposed.apfd} kind="proposed" /><ScoreCell score={random.apfd} kind="random" />
+            <ScoreCell score={proposed.apfd} kind="proposed" label={proposedName} />
+            <ScoreCell score={random.apfd} kind="random" label={randomName} />
             <td>{dateLabel(report.publishedAt)}</td>
             <td><button className="btn btn-light" onClick={() => open(report)}>
               <Icon name="eye" size={15} />{vi ? "Xem lại" : "Review"}
@@ -76,7 +79,7 @@ export function ResultPicker({ reports, open, close, preview }: BrowserProps & {
   const { rows, filters, pager } = useResults(demoResults, vi ? "Tìm kết quả kiểm thử" : "Search test results");
   return <FlowDialog title={vi ? "Chọn kết quả kiểm thử" : "Choose Test Result"} onClose={close}>
     {filters}
-    <div className="f3-table">
+    <div className="f3-table f4-picker-list">
       <table>
         <thead><tr>
           <th>{vi ? "Tên" : "Name"}</th><th>{vi ? "Số kịch bản" : "Scenario Amount"}</th>
@@ -90,7 +93,9 @@ export function ResultPicker({ reports, open, close, preview }: BrowserProps & {
             ? vi ? "Tiếp tục" : "Continue" : vi ? "Tạo báo cáo" : "Create Report";
           return <tr key={item.id}>
             <td><strong>{item.name}</strong><small>{item.code}{saved && !saved.publishedAt && (vi ? " · Bản nháp" : " · Draft")}</small></td>
-            <td>{item.rows.length}</td><td className="f3-fail">{fail}</td><td className="f3-pass">{item.rows.length - fail}</td>
+            <td data-label={vi ? "kịch bản" : "scenarios"}>{item.rows.length}</td>
+            <td className="f3-fail" data-label="FAIL">{fail}</td>
+            <td className="f3-pass" data-label="PASS">{item.rows.length - fail}</td>
             <td>{dateLabel(item.createdAt)}</td>
             <td><div className="cm-actions">
               <button className={saved?.publishedAt ? "btn btn-light" : "btn btn-primary"} onClick={() => open(saved ?? startReport(item))}>

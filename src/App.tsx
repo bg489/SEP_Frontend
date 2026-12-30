@@ -90,6 +90,12 @@ type Page = AppPage;
 const scenarioManagementTitle = "Scenario Management";
 const campaignManagementTitle = "Campaign Management";
 const effectivenessTitle = "Prioritization Effectiveness Report";
+const testNavShort: Partial<Record<Page, [string, string]>> = {
+  campaigns: ["Campaigns", "Chiến dịch"],
+  execution: ["Run", "Chạy"],
+  "run-detail": ["Results", "Kết quả"],
+  effectiveness: ["Reports", "Báo cáo"],
+};
 const sagaTeamClient = { request: api.backendRequest, download: api.backendDownload, media: api.backendMedia };
 const teamScenarios = new TeamScenarioService(sagaTeamClient);
 const rolePages: Record<UserRole, Page[]> = {
@@ -1095,6 +1101,7 @@ function AppContent() {
                     className={"nav-item " + (activeNavPage === n.id ? "active" : "")}
                     key={n.id}
                     aria-current={activeNavPage === n.id ? "page" : undefined}
+                    data-short-label={isTestEngineer ? testNavShort[n.id]?.[vi ? 1 : 0] : undefined}
                     aria-label={compactNav ? (n.id === "overview" ? dashboardTitle : n.label) : undefined}
                     onClick={() => {
                       navigate(n.id);

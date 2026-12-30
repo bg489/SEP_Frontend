@@ -207,7 +207,7 @@ test('Vietnamese layout keeps real campaign vectors and the selector inside a na
   await page.setViewportSize({ width: 320, height: 760 });
   await page.getByRole('button', { name: 'Switch to Vietnamese' }).click();
   await expect(page.getByRole('heading', { name: 'Quản lý chiến dịch' })).toBeVisible();
-  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch', 'Chạy chiến dịch', 'Kết quả kiểm thử']);
+  await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch', 'Chạy chiến dịch', 'Kết quả kiểm thử', 'Báo cáo hiệu quả ưu tiên']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Tạo chiến dịch' }).click();
   const picker = page.getByRole('dialog');

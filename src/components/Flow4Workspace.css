@@ -53,6 +53,53 @@
 .f4-controls .cm-actions { margin-left: auto; }
 .flow4 .f3-dialog .cm-actions { flex-wrap: nowrap; }
 .flow4 button:focus-visible { outline: 3px solid var(--scenario-focus); outline-offset: 2px; }
+@media (max-width: 720px) {
+  .scenario-sidebar.sidebar:has([data-short-label]) { padding: 6px; gap: 3px; }
+  .scenario-sidebar:has([data-short-label]) .brand > div:nth-child(2),
+  .scenario-sidebar .nav-item[data-short-label] > span { display: none; }
+  .scenario-sidebar .nav-item[data-short-label] {
+    height: 44px;
+    padding: 3px 5px;
+    flex-direction: column;
+    flex: 1 0 auto;
+    gap: 3px;
+  }
+  .scenario-sidebar .nav-item[data-short-label] svg { display: block; }
+  .scenario-sidebar .nav-item[data-short-label]::after {
+    content: attr(data-short-label);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+}
+@container campaigns (max-width: 710px) {
+  .flow4 :is(.f4-report-list, .f4-picker-list) thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .flow4 :is(.f4-report-list, .f4-picker-list) tbody tr {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    padding: 12px;
+  }
+  .flow4 :is(.f4-report-list, .f4-picker-list) tr + tr { border-top: 1px solid var(--scenario-line); }
+  .flow4 :is(.f4-report-list, .f4-picker-list) tr td {
+    border: none;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+  }
+  .flow4 :is(.f4-report-list, .f4-picker-list) td:first-child { grid-column: 1 / -1; }
+  .f4-report-list td[data-kind]::before { content: attr(data-label); color: var(--scenario-muted); font-size: 12px; }
+  .flow4 .f4-picker-list tbody tr { grid-template-columns: auto auto auto; }
+  .flow4 .f4-picker-list td:nth-last-child(-n+2) { grid-column: 1 / -1; }
+  .f4-picker-list td[data-label]::after { content: " " attr(data-label); font-size: 12px; }
+  .flow4 .f4-picker-list .cm-actions { justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+}
 @container campaigns (max-width: 770px) {
   .f4-meter span { display: none; }
   .f4-steps { gap: 8px; }

@@ -78,7 +78,15 @@
   .f4-curve-layout { grid-template-columns: minmax(0, 1fr); }
 }
 @container campaigns (max-width: 550px) {
-  .f4-order .f3-table :is(td, th), .f4-points .f3-table :is(td, th) { padding: 8px; }
-  .f4-order .f3-table td:nth-child(2) { min-width: 114px; }
+  .f4-order .f3-table :is(td, th), .f4-points .f3-table :is(td, th) {
+    padding: 8px 5px;
+    white-space: normal;
+    overflow-wrap: normal;
+    font-size: 12px;
+  }
+  .f4-order .f3-table td:nth-child(2) { min-width: 68px; }
+  .f4-order .f3-status { padding: 4px 6px; font-size: 11px; }
+  .f4-points .f3-table td:nth-child(2) { white-space: nowrap; }
+  .f4-points b { display: block; white-space: nowrap; }
   .f4-equation { gap: 6px; padding: 10px; font-size: 13px; }
 }

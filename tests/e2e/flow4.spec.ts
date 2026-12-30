@@ -5,6 +5,25 @@ test.use({ devRole: 'TEST_ENGINEER' });
 
 const title = 'Prioritization Effectiveness Report';
 
+test('fits the report picker and the Vietnamese review on a phone', async ({ workspace: page }) => {
+  const nav = page.locator('.sidebar');
+  await page.setViewportSize({ width: 320, height: 760 });
+  await nav.getByRole('button', { name: title }).click();
+  await page.getByRole('button', { name: 'Switch to Vietnamese' }).click();
+  await expect(page.getByRole('heading', { name: 'Báo cáo hiệu quả ưu tiên' })).toBeVisible();
+  expect(await nav.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.getByRole('button', { name: 'Chọn kết quả kiểm thử' }).click();
+  const picker = page.getByRole('dialog');
+  await expect(picker).toBeVisible();
+  expect(await picker.locator('.f3-table').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Xem lại', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: 'Xuất PDF' })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('table')).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
 test('previews the chosen mock Test Result, saves a step and publishes the same two orders', async ({ workspace: page, backend }) => {
   await page.setViewportSize({ width: 1512, height: 970 });
   const nav = page.locator('.sidebar');
