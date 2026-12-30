@@ -161,7 +161,9 @@ export function TeamMapView({ client, content, pick, trajectory, readOnly = fals
     {!loading && !error && map && <>
       {editor.drawing && <div className="tm-drawing-bar">
         <strong>{vehicleLabel[editor.drawing.vehicle]}</strong>
-        <span role="status">{editor.drawing.points.length} {t("points", "điểm")} · {t("Choose at least two points in travel order.", "Chọn ít nhất hai điểm theo hướng di chuyển.")}</span>
+        <span role="status">{editor.drawing.points.length} {t("points", "điểm")} · {editor.drawing.vehicle === "npc"
+          ? t("Choose a start and a destination. Click again to change the destination.", "Chọn điểm đầu và điểm đích. Bấm lại để đổi đích.")
+          : t("Choose at least two points in travel order.", "Chọn ít nhất hai điểm theo hướng di chuyển.")}</span>
         <select aria-label={t("Add route point", "Thêm điểm tuyến")} value="" onChange={event => {
           const index = event.target.value;
           const point = index === "" ? undefined : points.find(item => item.index === Number(index));

@@ -60,6 +60,21 @@
   margin: 0 2px 0 0;
 }
 .rc-light-display input:focus { outline: 1.5px solid var(--lamp); }
+.route-canvas .rc-light-display input[aria-invalid=true] { outline: 2px solid #ff6868; }
+.rc-light-caption {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 0;
+  width: 100%;
+  border-radius: 6px;
+  padding: 4px 6px;
+  color: white;
+  background: #132d27ef;
+  font-size: 11px;
+  line-height: 1.32;
+  text-align: center;
+  pointer-events: none;
+}
 .route-canvas .rc-light-display button {
   background: none;
   border-radius: 50%;

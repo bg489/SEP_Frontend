@@ -1,9 +1,35 @@
-import { describe, expect, it } from "vitest";
+import { act, renderHook } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { useTeamTrajectory } from "../hooks/useTeamTrajectory";
+import { readTrajectory, saveTrajectory } from "../services/teamTrajectoryDraft";
 import { trajectoryDuration, trajectoryPosition } from "../services/teamTrajectoryPreview";
 
 const route = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 150 }];
 
 describe("vehicle trajectory preview", () => {
+  const points = route.map((position, index) => ({ ...position, index, z: 0, yaw: 0 }));
+  const spawn = (spawn_point_index: number) => ({ spawn_point_index });
+  const draft = { actors: [{ type: "vehicle", id: "car", spawn: spawn(0), route: [spawn(1), spawn(2)] }] };
+
+  it("uses only the NPC endpoints in older sketches while preserving Ego waypoints", () => {
+    expect(readTrajectory(draft, "npc", points)).toEqual([points[0], points[2]]);
+    expect(saveTrajectory(draft, "npc", points)).toMatchObject({ actors: [{ spawn: spawn(0), route: [spawn(2)] }] });
+    const ego = saveTrajectory(draft, "ego", points);
+    expect(readTrajectory(ego, "ego", points)).toEqual(points);
+    expect(ego).toMatchObject(draft);
+  });
+
+  it("changes the NPC destination on a third click without adding a waypoint", () => {
+    const save = vi.fn();
+    const { result } = renderHook(() => useTeamTrajectory(draft, points, save));
+    act(() => result.current.setVehicle("npc"));
+    act(() => result.current.startDrawing());
+    act(() => points.forEach(result.current.addPoint));
+    expect(result.current.drawing?.points).toEqual([points[0], points[2]]);
+    act(() => result.current.finishDrawing());
+    expect(save).toHaveBeenCalledWith(saveTrajectory(draft, "npc", [points[0], points[2]]));
+  });
+
   it("uses travel distance and gives each vehicle its own speed and heading", () => {
     expect(trajectoryDuration(route, 36)).toBe(20);
     expect(trajectoryDuration(route, 72)).toBe(10);

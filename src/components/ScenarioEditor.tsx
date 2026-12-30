@@ -60,6 +60,7 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
   const { showDialog, dialog } = useActionDialog();
   const [detail, setDetail] = useState<TeamScenarioDetail | null>(null);
   const [draft, setDraft] = useState<TeamDraft | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number>();
   const [template, setTemplate] = useState<TeamScenarioTemplate>();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -106,7 +107,7 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
   }, [service, id, revision]);
 
   const busy = loading || actions.pending;
-  const editable = !detail || detail.hasDraft;
+  const editable = !detail || detail.hasDraft || editingVersion !== undefined;
   const profileName = (template?.title ?? name).trim();
   const nameValid = !!detail || (profileName.length >= 3 && profileName.length <= 120);
   const routeIssue = content ? scenarioRouteIssue(content, vi) : null;
@@ -167,6 +168,17 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
   }
   async function beginEdit() {
     if (!detail) return;
+    // Keep edits to a published version local until Save & Validate. Back can
+    // then discard them without creating or deleting a shared draft.
+    if (detail.latestVersion?.status === "READY") {
+      const version = detail.latestVersion.versionNumber;
+      const published = detail.latestContent ?? (await service.version(detail.id, version)).content;
+      if (!published) throw new Error(t("Unable to load this version.", "Không tải được phiên bản này."));
+      setEditingVersion(version);
+      setContent(structuredClone(published));
+      setActor("ego");
+      return;
+    }
     const next = await service.createDraft(detail.id, detail.latestVersion?.versionNumber);
     const town = initialTown(maps);
     setDraft(next); setContent(next.content ?? detail.latestContent
@@ -179,8 +191,14 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
     if (!content || blocked) return;
     setReport(null); setAck(false);
     const item = await profile();
-    const current = draft ?? await service.draft(item.id);
+    const current = draft ?? (editingVersion !== undefined
+      ? await service.createDraft(item.id, editingVersion)
+      : await service.draft(item.id));
     if (!draft) setDraft(current);
+    if (editingVersion !== undefined) {
+      setDetail({ ...item, hasDraft: true });
+      setEditingVersion(undefined);
+    }
     // A blank profile gets a server-generated skeleton. Keep the server's source
     // and any future hidden fields, then overlay the actual choices on the canvas.
     let body = content;
@@ -266,8 +284,8 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
         <button type="button" className="sc-back" aria-label={t("Back to scenarios", "Về danh sách kịch bản")}
           onClick={back} disabled={actions.pending}><Icon name="arrow-right" size={18} /></button>
         <h1>{detail?.name ?? t("Create Scenario", "Tạo kịch bản")}</h1>
-        {detail && <span className={`team-scenario-state ${editable ? "is-draft" : detail.latestVersion?.status === "READY" ? "is-ready" : ""}`}>
-          {editable ? t("Draft", "Bản nháp") : detail.latestVersion?.status === "READY" ? t("Ready", "Sẵn sàng") : t("Unpublished", "Chưa xuất bản")}
+        {detail && <span className={`team-scenario-state ${detail.hasDraft ? "is-draft" : detail.latestVersion?.status === "READY" ? "is-ready" : ""}`}>
+          {detail.hasDraft ? t("Draft", "Bản nháp") : detail.latestVersion?.status === "READY" ? t("Ready", "Sẵn sàng") : t("Unpublished", "Chưa xuất bản")}
         </span>}
       </div>
       {detail && !editable && detail.status !== "ARCHIVED" &&
@@ -317,7 +335,7 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
           <div aria-live="polite">
             {ready ? <span className="sc-ready"><Icon name="circle-check" size={19} />{t("Ready to publish", "Sẵn sàng xuất bản")}</span>
             : busy ? t("Please wait…", "Vui lòng chờ…")
-            : drawing ? t("Finish drawing the route.", "Hãy vẽ xong tuyến đường.")
+            : drawing ? t("Apply or cancel your map changes.", "Áp dụng hoặc hủy thay đổi trên bản đồ.")
             : !speedValid ? t("Check the selected speed.", "Kiểm tra tốc độ đã nhập.")
             : routeIssue || (invalidConditions ? t("Check the simulation time.", "Kiểm tra thời gian mô phỏng.")
             : !nameValid ? t("Enter a scenario name.", "Nhập tên kịch bản.") : "")}

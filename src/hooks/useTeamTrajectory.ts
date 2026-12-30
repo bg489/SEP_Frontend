@@ -80,8 +80,14 @@ export function useTeamTrajectory(content: TeamObject, spawnPoints: TeamSpawnPoi
   }
 
   function addPoint(point: TeamSpawnPoint) {
-    setDrawing(current => !current || current.points.length >= maxTrajectoryPoints || current.points.at(-1)?.index === point.index
-      ? current : { ...current, points: [...current.points, point] });
+    setDrawing(current => {
+      if (!current || current.points.length >= maxTrajectoryPoints || current.points.at(-1)?.index === point.index) return current;
+      if (current.vehicle === "npc" && current.points.length === 2) {
+        const start = current.points[0];
+        return start.index === point.index ? current : { ...current, points: [start, point] };
+      }
+      return { ...current, points: [...current.points, point] };
+    });
   }
 
   function undoPoint() {

@@ -204,6 +204,16 @@ class BrowserApi {
       if (item) {
         if (!suffix && method === 'GET') return reply(item);
         if (!suffix && method === 'PATCH') { Object.assign(item, request.postDataJSON()); return reply(item); }
+        if (suffix === '/draft' && method === 'POST') {
+          if (item.hasDraft) return reply({ detail: 'This scenario already has a draft.' }, 409);
+          const draft: TeamDraft = {
+            scenarioId: id, rowVersion: 1, lastValidationReportId: null, updatedAt: timestamp,
+            baseVersionId: item.latestVersion?.id ?? null, content: structuredClone(item.latestContent),
+          };
+          item.hasDraft = true;
+          this.drafts.set(id, draft);
+          return reply(draft, 201);
+        }
         if (suffix === '/draft' && method === 'GET') return reply(this.drafts.get(id));
         if (suffix === '/history' && method === 'GET') {
           const draft = this.drafts.get(id);

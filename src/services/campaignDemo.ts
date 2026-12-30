@@ -71,9 +71,9 @@ export const demoScenarios: DemoScenario[] = [
     values: [60, 0, 10, 2, 0], pass: 0, fail: 0, publishedAt: "2026-11-11T08:00:00Z",
   },
   {
-    id: "H", name: "Unexpected stop", town: 5,
-    description: "The main vehicle stops before reaching its destination.",
-    values: [30, 0, 10, 0, 0], pass: 0, fail: 0, publishedAt: "2026-11-12T08:00:00Z",
+    id: "H", name: "Long red light", town: 5,
+    description: "The main vehicle waits at a red light until the scenario ends.",
+    values: [30, 0, 10, 1, 0], pass: 0, fail: 0, publishedAt: "2026-11-12T08:00:00Z",
   },
 ];
 

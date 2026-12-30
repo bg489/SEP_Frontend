@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { changeLight, setTimedSpeed } from "../services/scenarioPlayback";
+import { changeLight } from "../services/scenarioPlayback";
+import { scriptedMotion } from "../services/scenarioMotion";
 import { firstSimulationRisk } from "../services/scenarioPreviewRisk";
 import type { CanvasActor } from "../services/scenarioRoutes";
 import { scenarioSignals, type TrafficSignal } from "../services/scenarioSignals";
@@ -17,7 +18,7 @@ const lane = { x: 32.4, y: 0, z: 0, yaw: 0, width: 3.5 };
 const pole: TrafficSignal = { ...lane, id: "test", groupId: "g", phase: 0, phaseCount: 2, lanes: [lane] };
 const { rules } = scenarioOracle([]);
 const late = changeLight({}, [pole], pole, 2.85, "red", 15);
-const stationary = setTimedSpeed({}, ego, 1, 0);
+const stationary = { ...ego, speed: 0 };
 const noContact = { ...rules, ttc: false, collision: false };
 function risk(content: TeamObject, duration = 25, signals: TrafficSignal[] = [], actors = [ego], checks = rules) {
   const simulation = scenarioSimulation(content, actors, [], [], signals, duration);
@@ -71,6 +72,35 @@ describe("lane-invasion preview", () => {
 });
 
 describe("CARLA traffic-light preview", () => {
+  it("tracks Town03 signal 2020 from the first moving frame even if the bumper crosses before 2 s", async () => {
+    const planner = await loadScenarioRoads("Town03");
+    const route = [
+      { index: 46, x: 9.185, y: -101.743, z: 0.275, yaw: -88.586 },
+      { index: 238, x: 6.64, y: -156.769, z: 0.275, yaw: -88.586 },
+      { index: 94, x: 42.847, y: -193.132, z: 0.275, yaw: 1.44 },
+    ];
+    const path = planner.playbackPath(route[0], planner.trace(route)!);
+    const actors = [{ ...ego, speed: 60, path }];
+    const override = (time_s: number, state: string, duration_s: number) => ({
+      type: "traffic_light_override", trigger: { type: "simulation_time", time_s },
+      params: { target: "next_on_route", state, duration_s },
+    });
+    const events = [override(0, "green", 10), override(0.874, "red", 47)];
+    const simulation = scenarioSimulation({ events }, actors, [], [], scenarioSignals("Town03"), 15);
+    const stop = simulation.stops.get("ego")![0];
+    expect(stop.signal.id).toBe("2020");
+    expect(simulation.stateAt(stop.signal, 0.8).color).toBe("green");
+    expect(simulation.stateAt(stop.signal, 0.9).color).toBe("red");
+    const motion = simulation.motions.get("ego")!;
+    const front = (at: number) => motion.positionAt(at)!.distance + motion.segments[0].size[0];
+    expect(front(1.4)).toBeLessThan(stop.distance);
+    expect(front(1.45)).toBeGreaterThan(stop.distance);
+    expect(firstSimulationRisk(actors, 2, rules, simulation, planner.markings)).toBeNull();
+    expect(firstSimulationRisk(actors, 15, rules, simulation, planner.markings))
+      .toMatchObject({ kind: "red_light", at: 2.1, stop: { signal: { id: "2020" } } });
+    expect(firstSimulationRisk(actors, 15, { ...rules, redLight: false }, simulation, planner.markings)).toBeNull();
+  });
+
   it("requires a red crossing and continued motion, even without any NPC", () => {
     expect(risk(late, 3.5, [pole])).toBeNull();
     const result = risk(late, 10, [pole]);
@@ -112,9 +142,13 @@ describe("CARLA traffic-light preview", () => {
 
   it("counts a standstill beyond a passed red light even while the crossing is unconfirmed", () => {
     const red = changeLight({}, [pole], pole, 2.65, "red", 90);
-    const input = setTimedSpeed(red, ego, 2.65, 0);
+    const simulation = scenarioSimulation(red, [ego], [], [], [pole], 25);
+    // Stop at 34 m, beyond the line but short of the 8 m confirmation distance.
+    const motion = scriptedMotion(ego, 25, t => t < 3.4 ? { speed: 10, end: 3.4 } : { speed: 0, end: 25 });
+    const motions = new Map([[ego.id, motion]]);
     for (const redLight of [true, false]) {
-      expect(risk(input, 25, [pole], [ego], { ...rules, redLight })).toMatchObject({ kind: "freezing" });
+      expect(firstSimulationRisk([ego], 25, { ...rules, redLight }, { ...simulation, motions }))
+        .toMatchObject({ kind: "freezing" });
     }
   });
 
@@ -131,20 +165,19 @@ describe("CARLA traffic-light preview", () => {
 
 describe("vehicle freezing preview", () => {
   it("counts continuous time strictly above the configured limit after warmup", () => {
-    const input = { ...stationary, execution: { warmup_s: 5 } };
+    const input = { execution: { warmup_s: 5 } };
     const checks = { ...rules, freezingMaxStillS: 3 };
-    expect(risk(input, 8, [], [ego], checks)).toBeNull();
-    expect(risk(input, 9, [], [ego], checks)).toMatchObject({ kind: "freezing", at: 8.05 });
-    expect(risk(input, 25, [], [ego], { ...rules, freezing: false })).toBeNull();
+    expect(risk(input, 8, [], [stationary], checks)).toBeNull();
+    expect(risk(input, 9, [], [stationary], checks)).toMatchObject({ kind: "freezing", at: 8.05 });
+    expect(risk(input, 25, [], [stationary], { ...rules, freezing: false })).toBeNull();
   });
 
   it("resets on movement and ignores completed routes and stops inside the goal radius", () => {
-    const restart = setTimedSpeed(stationary, ego, 9, 36);
-    expect(risk(restart)).toBeNull();
+    expect(risk({}, 25, [], [{ ...ego, delay: 9 }])).toBeNull();
     expect(risk({})).toBeNull();
-    const nearGoal = { ...ego, path: [ego.path[0], { x: 28, y: 0 }] };
-    expect(risk(stationary, 25, [], [nearGoal])).toBeNull();
-    expect(risk(stationary, 25, [], [nearGoal], { ...rules, routeGoalToleranceM: 1 }))
+    const nearGoal = { ...stationary, path: [ego.path[0], { x: 4, y: 0 }] };
+    expect(risk({}, 25, [], [nearGoal])).toBeNull();
+    expect(risk({}, 25, [], [nearGoal], { ...rules, routeGoalToleranceM: 1 }))
       .toMatchObject({ kind: "freezing" });
   });
 
@@ -161,15 +194,13 @@ describe("vehicle freezing preview", () => {
 
   it("resets the timer while blocked and starts a fresh interval when the blocker drives away", () => {
     const stopped = { ...ego, speed: 0 };
-    const blocker: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 3.6, min: 0, path: [{ x: 6, y: 0 }, ego.path[1]] };
+    const blocker: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x: 9, y: 0 }, ego.path[1]] };
     const checks = { ...noContact, freezingMaxStillS: 3 };
-    const blocked = setTimedSpeed({}, blocker, 3, 0);
-    expect(risk(blocked, 15, [], [stopped, blocker], checks)).toBeNull();
-    const clear = setTimedSpeed(blocked, blocker, 4, 36);
-    // The blocker first reaches 0.1 m/s at the 4.05 s tick.
-    expect(risk(clear, 7.05, [], [stopped, blocker], checks)).toBeNull();
-    expect(risk(clear, 7.1, [], [stopped, blocker], checks))
-      .toMatchObject({ kind: "freezing", at: 7.1, stillFor: 3.05 });
+    expect(risk({}, 15, [], [stopped, blocker], checks)).toBeNull();
+    const departing = { ...blocker, delay: 4, speed: 36 };
+    expect(risk({}, 7, [], [stopped, departing], checks)).toBeNull();
+    expect(risk({}, 7.05, [], [stopped, departing], checks))
+      .toMatchObject({ kind: "freezing", at: 7.05, stillFor: 3.05 });
   });
 
   it.each([

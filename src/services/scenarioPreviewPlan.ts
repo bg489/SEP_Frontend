@@ -1,5 +1,4 @@
 import { actorAppearance } from "./scenarioComposer";
-import { speedEdits } from "./scenarioPlayback";
 import type { ScenarioRoadPlanner } from "./scenarioRoadPlanner";
 import type { CanvasActor } from "./scenarioRoutes";
 import type { createWalkways } from "./scenarioWalkways";
@@ -35,8 +34,7 @@ export function previewPlan(content: TeamObject, routes: CanvasActor[], planner:
     // Some templates only place a walker. Their event chooses a direction at
     // runtime, so there is no start-to-target segment to check yet.
     const walker = a.kind === "pedestrian";
-    const cruise = a.kind === "vehicle" && a.path.length === 1 && !a.unresolvedStop
-      && (a.speed > 0 || speedEdits(content, a).some(edit => edit.speed > 0));
+    const cruise = a.kind === "vehicle" && a.path.length === 1 && !a.unresolvedStop && a.speed > 0;
     const path = a.unresolvedStop ? null : walker ? (a.path.length > 1 ? walkways?.previewPath(a.path) : a.path) : cruise
       ? planner.followLane(a.path[0], 2000) : planner.trace(a.path);
     return { ...a, ...actorAppearance(content, a.id), stops: a.path, path: path ?? [], unavailable: !path };

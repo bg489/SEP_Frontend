@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { changeTown, chooseActor } from "../services/scenarioComposer";
-import { changeLight, setTimedSpeed, signalProgram, speedEdits } from "../services/scenarioPlayback";
-import { applyCanvasRoute, canvasActors } from "../services/scenarioRoutes";
+import { changeTown } from "../services/scenarioComposer";
+import { changeLight, signalProgram } from "../services/scenarioPlayback";
+import { canvasActors, changeCanvasSpeed } from "../services/scenarioRoutes";
 import { scenarioSignals } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
@@ -63,19 +63,27 @@ describe("signal phases on the preview timeline", () => {
   });
 });
 
-describe("2D-only draft commands", () => {
-  it("persists speed edits per actor and handles rewind, replacement and reusing an NPC id", () => {
-    let value = setTimedSpeed(draft, ego, 8.2, 45);
-    value = setTimedSpeed(value, npc, 4.125, 60);
-    value = setTimedSpeed(value, ego, 1, 72);
-    value = setTimedSpeed(value, ego, 8.2, 55);
-    expect(value.ego_vehicle).toEqual(draft.ego_vehicle);
-    expect(value.actors).toEqual(draft.actors);
-    expect(speedEdits(JSON.parse(JSON.stringify(value)), ego).map(e => [e.at, e.speed])).toEqual([[1, 72], [8.2, 55]]);
-    expect(speedEdits(value, npc)).toEqual([{ id: "npc_1", at: 4.125, speed: 60 }]);
-    expect(speedEdits(chooseActor(value, "npc_1", ""), npc)).toEqual([]);
-    expect(speedEdits(applyCanvasRoute(value, ego, [{ x: 10, y: 20 }, { x: 40, y: 20 }]), ego)).toEqual([]);
-    expect(changeTown(changeLight(value, signals, a, 4, "red"), "Town02").extensions).toEqual({ unrelated: true });
+describe("scenario speeds and signals", () => {
+  it("ignores timed speeds from old scenarios and applies a single setting per actor in both directions", () => {
+    const start = { x: 0, y: 0 }, goal = { x: 300, y: 0 };
+    const old: TeamObject = {
+      ...draft, route: { start, goal },
+      actors: [{ id: "car", type: "vehicle", spawn: start }, { id: "walker", type: "pedestrian", spawn: start }],
+      events: [
+        { type: "vehicle_crossing", actor_ref: "car", params: { destination: goal, speed_kmh: 45 } },
+        { type: "pedestrian_crossing", actor_ref: "walker", params: { sync: { point: goal }, speed_ms: 1.2 } },
+      ],
+      extensions: { canvasPlayback: { speeds: ["ego", "car", "walker"].map(id => ({ id, at: 2, speed: 5 })) } },
+    };
+    const edited = canvasActors(old, []).reduce((body, actor, i) =>
+      changeCanvasSpeed(body, actor, [54, 18, 2.1][i]), old);
+    const { motions } = scenarioSimulation(edited, canvasActors(edited, []), [], [], [], 10);
+    for (const time of [8, 0, 2, 4]) {
+      expect(motions.get("ego")!.positionAt(time)?.speed).toBeCloseTo(54);
+      expect(motions.get("car")!.positionAt(time)?.speed).toBeCloseTo(18);
+      expect(motions.get("walker")!.positionAt(time)?.speed).toBeCloseTo(2.1);
+    }
+    expect(changeTown(changeLight(draft, signals, a, 4, "red"), "Town02").extensions).toEqual({ unrelated: true });
   });
 
   it("an explicit ignore_traffic_lights applies to the correct crossing vehicle only", async () => {
