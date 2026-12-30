@@ -18,17 +18,17 @@ from carla_maps import normalize_map_name
 from carla_vehicle_sync import start_vehicle_crossing_sync
 from carla_windows import find_local_carla_process
 from carla_recorder import (
-    ACTOR_RADIUS_M, LIGHT_STATES, MAX_VIDEO_FRAMES, SUPPORTED_EVENTS,
+    ACTOR_RADIUS_M, FACING_LIGHT_M, LIGHT_STATES, MAX_VIDEO_FRAMES, SUPPORTED_EVENTS,
     ScenarioConfigurationError, TelemetryFile, _apply_cut_in_holds, _apply_lead_gaps, _brake_step,
     _clear_world, _configure_ego_controller, _find_carla_hwnd, _fire,
     _focus_carla, _grab_carla_window, _lane, _lead_gap_distance, _movement_step,
     _r, _spawn_background_walkers, _spawn_scenario_actor, _stamp_evidence,
     _start_moving, _start_synced_pedestrian, _tracked, _transform, _type_of,
     chase_camera, cleanup_recording, expire_light_overrides, fire_due_events,
-    front_bumper, impact_side, report_cleanup_errors, require_route_fits_timeout,
+    front_bumper, impact_side, lights_on_route, report_cleanup_errors, require_route_fits_timeout,
     resolve_location, resolve_route_placement, route_crossing, route_direction,
     route_distances, route_placed_actors, route_progress, speeding_limit_kmh,
-    stop_line_segment, validate_execution_package, write_mp4, write_progress_snapshot,
+    stop_line_ahead, stop_line_segment, validate_execution_package, write_mp4, write_progress_snapshot,
 )
 
 SIGNAL_RADIUS_M = 65.0
@@ -175,11 +175,11 @@ def _signal_waypoints(tl):
 
 
 def _stop_lines(waypoints, ego_location, ego_yaw):
-    """Vạch dừng của đèn đang ảnh hưởng ego, cùng hướng và cách xe không quá 20 m."""
+    """Vạch dừng gần Ego, cùng cao độ và cùng hướng di chuyển."""
     lines = []
     for wp in waypoints:
         loc = wp.transform.location
-        if abs(ego_location.z - loc.z) > 2.0 or ego_location.distance(loc) > 20.0:
+        if abs(ego_location.z - loc.z) > 2.0 or ego_location.distance(loc) > FACING_LIGHT_M:
             continue
         if _yaw_delta(wp.transform.rotation.yaw, ego_yaw) > 60.0:
             continue
@@ -199,7 +199,8 @@ def _signal_state(light):
 class TrafficSignals:
     """Giữ tham chiếu cột đèn theo ô bản đồ cho một run. Chỉ đọc pha hiện tại mỗi tick."""
 
-    def __init__(self, lights):
+    def __init__(self, lights, route_lights=()):
+        self.route_lights = route_lights
         self.cells = {}
         self.signal_ids = {}
         self.waypoints = {}
@@ -223,11 +224,26 @@ class TrafficSignals:
             self.signal_ids[light.id] = str(value) if value is not None else None
         return self.signal_ids[light.id]
 
-    def sample(self, ego, location, tracked=None):
+    def _lines(self, light, location, yaw):
+        if light.id not in self.waypoints:
+            self.waypoints[light.id] = _signal_waypoints(light)
+        return _stop_lines(self.waypoints[light.id], location, yaw)
+
+    def sample(self, ego, location, tracked=None, *, prev_front=None, yaw=0.0, route_m=0.0, extent_x=0.0):
         """Trả dữ liệu cho bản đồ. Không suy màu đèn từ lịch override."""
         at_light = ego.is_at_traffic_light()
         previous = self.active
         self.active = ego.get_traffic_light() if at_light else None
+        # Vùng cảm biến có thể kết thúc nhiều tick trước vạch. Giữ cột đèn,
+        # không giữ màu cũ. Dùng đầu xe tick trước để xét cả tick cắt vạch.
+        if self.active is None and prev_front is not None and tracked is None:
+            if previous is not None and stop_line_ahead(prev_front, yaw, self._lines(previous, location, yaw)):
+                self.active = previous
+            else:
+                # Ego cũng có thể dừng trước vùng cảm biến. Chỉ xét đèn trên tuyến.
+                self.active = next((light for along, light in self.route_lights
+                                    if extent_x < along - route_m <= FACING_LIGHT_M
+                                    and stop_line_ahead(prev_front, yaw, self._lines(light, location, yaw))), None)
         self.candidates = {tl.id: tl for tl in (previous, self.active) if tl is not None}
         cx, cy = self._cell(location)
         visible = {}
@@ -242,7 +258,9 @@ class TrafficSignals:
             visible[tracked.id] = tracked
         self.states = {key: _signal_state(light) for key, light in visible.items()}
         signals = {sid: self.states[key] for key, light in visible.items() if (sid := self._signal_id(light))}
-        ego_state = str(ego.get_traffic_light_state()).lower() if at_light else "none"
+        ego_state = self.states[self.active.id] if self.active is not None else "none"
+        if self.active is None and at_light:
+            ego_state = str(ego.get_traffic_light_state()).lower()
         tick = {"signals": signals, "traffic_light": ego_state if ego_state in LIGHT_STATES else "none"}
         if self.active is not None and (sid := self._signal_id(self.active)):
             tick["signal_id"] = sid
@@ -259,9 +277,7 @@ class TrafficSignals:
         for key, light in self.candidates.items():
             if self.states[key] != "red":
                 continue
-            if key not in self.waypoints:
-                self.waypoints[key] = _signal_waypoints(light)
-            lines = _stop_lines(self.waypoints[key], tf.location, tf.rotation.yaw)
+            lines = self._lines(light, tf.location, tf.rotation.yaw)
             if crossed_stop_line(prev_front, front, lines):
                 return light
         return None
@@ -584,7 +600,8 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
             timeout = float(max_sim_s)
         # Phanh và đứng chờ đèn, kể cả trôi qua vạch một đoạn ngắn, không phải vượt đèn.
         extent_x = float(extent.x)
-        signals = TrafficSignals(world.get_actors().filter("traffic.traffic_light*"))
+        lights = world.get_actors().filter("traffic.traffic_light*")
+        signals = TrafficSignals(lights, lights_on_route(lights, route_xy, route_cum))
         with TelemetryFile(path, header) as out:
             frame, started = frame0, False
             prev_front = None
@@ -604,7 +621,9 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                     write_progress_snapshot(progress_path, progress)
                 road, lane = _lane(world_map, tf.location, carla)
                 front = front_bumper(tf.location.x, tf.location.y, tf.rotation.yaw, extent_x)
-                signal_tick = signals.sample(ego, tf.location, pending_red[0] if pending_red else None)
+                signal_tick = signals.sample(
+                    ego, tf.location, pending_red[0] if pending_red else None,
+                    prev_front=prev_front, yaw=tf.rotation.yaw, route_m=ego_route_m, extent_x=extent_x)
                 speed_ms = math.hypot(v.x, v.y)
                 if t >= warmup:
                     if pending_red is None and prev_front is not None:
