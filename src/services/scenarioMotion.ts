@@ -120,6 +120,19 @@ function updateStops(drivers: Driver[], time: number) {
   }
 }
 
+// Coalesce long cruise and waiting periods. Only acceleration needs
+// short intervals for swept collision checks.
+function appendTravel(d: Driver, end: number, speed: number, acceleration: number) {
+  let part = d.travel.at(-1);
+  if (!part || acceleration || part.acceleration || part.speed !== speed) {
+    part = { start: d.time, end, distance: d.distance, speed, acceleration };
+    d.travel.push(part);
+  }
+  part.end = end;
+  d.distance = part.distance + moved(part, end - part.start);
+  d.time = end;
+}
+
 function advance(d: Driver, until: number) {
   const walker = d.actor.kind === "pedestrian";
   while (d.time < until && d.distance < d.length) {
@@ -147,17 +160,9 @@ function advance(d: Driver, until: number) {
     const end = Math.min(until, d.commands[d.nextCommand]?.at ?? Infinity,
       reached, acceleration ? d.time + step : Infinity);
 
-    // Coalesce long cruise and waiting periods. Only acceleration needs
-    // short intervals for swept collision checks.
-    let part = d.travel.at(-1);
-    if (!part || acceleration || part.acceleration || part.speed !== d.speed) {
-      part = { start: d.time, end, distance: d.distance, speed: d.speed, acceleration };
-      d.travel.push(part);
-    }
-    part.end = end;
-    d.distance = part.distance + moved(part, end - part.start);
+    const initial = d.speed;
     d.speed = end === reached ? target : d.speed + acceleration * (end - d.time);
-    d.time = end;
+    appendTravel(d, end, initial, acceleration);
   }
 }
 
@@ -205,9 +210,13 @@ function project(d: Driver, duration: number): ActorMotion {
       distance, speed: 0, acceleration: 0, size: d.size });
   }
 
+  return motionFromSegments(d.actor, duration, segments, arrival);
+}
+
+export function motionFromSegments(actor: CanvasActor, duration: number, segments: MotionSegment[], arrival: number | null): ActorMotion {
   function positionAt(seconds: number) {
     if (!segments.length) {
-      const p = path[0];
+      const p = actor.path[0];
       return p ? { x: p.x, y: p.y, z: p.z ?? 0, yaw: p.yaw ?? 0, distance: 0, speed: 0 } : null;
     }
     const t = Math.max(0, Math.min(duration, seconds));
@@ -221,10 +230,23 @@ function project(d: Driver, duration: number): ActorMotion {
     return {
       x: s.x + s.cos * ds, y: s.y + s.sin * ds, z: s.z + s.slope * ds,
       yaw: Math.atan2(s.sin, s.cos) * 180 / Math.PI, distance: s.distance + ds,
-      speed: arrival !== null && t >= arrival ? 0 : Math.max(0, s.speed + s.acceleration * dt) * units(d.actor),
+      speed: arrival !== null && t >= arrival ? 0 : Math.max(0, s.speed + s.acceleration * dt) * units(actor),
     };
   }
   return { segments, arrival, positionAt };
+}
+
+/** Project a scripted speed profile through the same road vertices used by the collision checks.
+ * Speeds are m/s. Each command lasts until its end time, or one physics tick by default. */
+export function scriptedMotion(actor: CanvasActor, duration: number,
+  command: (at: number, distance: number) => { speed: number; acceleration?: number; end?: number }) {
+  const d = driver({ ...actor, delay: 0 }, [], []);
+  while (d.time < duration && d.distance < d.length) {
+    const { speed, acceleration = 0, end = d.time + step } = command(d.time, d.distance);
+    const until = Math.min(duration, end > d.time ? end : d.time + step, acceleration ? d.time + step : Infinity);
+    appendTravel(d, until, speed, acceleration);
+  }
+  return project(d, duration);
 }
 
 /** Precompute once per edit. Seeking and animation use a binary search per actor. */

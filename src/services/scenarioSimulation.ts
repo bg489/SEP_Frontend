@@ -1,4 +1,5 @@
 import type { CanvasActor } from "./scenarioRoutes";
+import { vehicleEventMotions } from "./scenarioEventMotion";
 import { buildMotion, buildMotions, previewHz, type ActorMotion } from "./scenarioMotion";
 import { signalStops, type SignalStop, type TrafficSignal } from "./scenarioSignals";
 import { signalProgram, speedEdits, type LightEdit } from "./scenarioPlayback";
@@ -62,11 +63,12 @@ export function scenarioSimulation(content: TeamObject, actors: readonly CanvasA
   const edits = scriptedLights(content, events, points, ahead, () =>
     base ??= buildMotion(ego, duration, speeds.get(ego.id), controls(ahead, signalProgram(content, signals))), duration);
   const stateAt = signalProgram(content, signals, edits);
-  const motions = buildMotions(actors, duration, a => speeds.get(a.id) ?? [], a => controls(stops.get(a.id) ?? [], stateAt));
+  const initial = buildMotions(actors, duration, a => speeds.get(a.id) ?? [], a => controls(stops.get(a.id) ?? [], stateAt));
+  const { motions, vehicleEventIssues } = vehicleEventMotions(content, events, actors, points, duration, initial);
   // The random spawns are illustrative. They must not block an authored route
   // or cause a false collision/TTC stop in a deterministic preview.
   const ambient = buildMotions(traffic, duration, undefined,
     a => a.kind === "pedestrian" ? [] : controls(signalStops(a.path, signals), stateAt));
   const warmup = mapNumber(teamObject(content.execution).warmup_s, teamObject(content.parameters)) ?? 2;
-  return { motions, ambient, stateAt, stops, speeds, warmup };
+  return { motions, ambient, stateAt, stops, speeds, warmup, vehicleEventIssues };
 }
