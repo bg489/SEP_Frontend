@@ -93,12 +93,15 @@ test('draws independent paths, edits each speed, and saves both vehicles', async
   await expect(page.getByRole('button', { name: 'Save & Validate' })).toBeDisabled();
   await speed.fill('45');
   await speed.press('Enter');
+  await scrub(map, 0.5);
   await map.getByRole('button', { name: /^Speed · NPC 1/ }).click();
   await speed.fill('20');
   await map.getByRole('button', { name: 'Increase speed' }).click();
   await expect(speed).toHaveValue('21');
   await expectSpeedCardToFit();
   await map.getByRole('button', { name: 'Close' }).click();
+  await scrub(map, 0);
+  await expect(map.getByRole('button', { name: /^Speed · NPC 1/ })).toHaveAttribute('data-speed', '21.00');
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
   const saved = backend.drafts.get(ids.draft)?.content;
@@ -393,12 +396,20 @@ test('Town 10 accepts a pedestrian crossing on the two-lane road and saves its t
   await expect(warning).toHaveCount(0);
   await expect(apply).toBeEnabled();
   await apply.click();
+  await scrub(map, 0.3);
+  const walker = map.getByRole('button', { name: /^Speed · NPC 1/ });
+  await walker.click();
+  const speed = map.getByRole('spinbutton', { name: 'Speed' });
+  await speed.fill('2.1');
+  await speed.press('Enter');
+  await scrub(map, 0);
+  await expect(walker).toHaveAttribute('data-speed', '2.10');
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
   expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
     map: { name: 'Town10HD' },
     actors: [{ type: 'pedestrian', spawn: { y: expect.closeTo(59.5, 0) } }],
-    events: [{ type: 'pedestrian_crossing', params: { sync: { point: { y: expect.closeTo(78, 0) } } } }],
+    events: [{ type: 'pedestrian_crossing', params: { speed_ms: 2.1, sync: { point: { y: expect.closeTo(78, 0) } } } }],
   });
 });
 
@@ -409,44 +420,39 @@ async function scrub(map: Locator, time: number) {
   }, time);
 }
 
-test('a paused speed change preserves the approach and accelerates only from the selected instant', async ({ workspace: page, backend }) => {
+test('a paused speed edit applies to the whole route and replaces legacy timing data on save', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
-  draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } } };
+  draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } },
+    extensions: { future: { retained: true }, canvasPlayback: { speeds: [{ id: 'ego', at: 1, speed: 80 }] } } };
   const map = await openDraft(page);
   const ego = map.getByRole('button', { name: /^Speed · Ego/ });
   const clock = map.getByRole('slider', { name: 'Preview time' });
-  await page.clock.install();
-  await map.getByRole('button', { name: 'Play', exact: true }).click();
-  await page.clock.runFor(1500);
-  await map.getByRole('button', { name: 'Pause' }).click();
-  const at = Number(await clock.inputValue());
-  const before = await ego.getAttribute('data-distance');
-  expect(at).toBeGreaterThan(0);
+  await scrub(map, 1.5);
+  await expect(ego).toHaveAttribute('data-speed', '30.00');
   await ego.click();
   const input = map.getByRole('spinbutton', { name: 'Speed' });
+  await expect(map.locator('.rc-speed')).toContainText('Whole route');
   await input.fill('55');
   await input.press('Enter');
-  expect(Number(await clock.inputValue())).toBeCloseTo(at, 5);
-  await expect(ego).toHaveAttribute('data-distance', before!);
-  await expect(ego).toHaveAttribute('data-speed', '30.00');
-  await scrub(map, at - 0.5);
-  await expect(ego).toHaveAccessibleName('Speed · Ego · 30 km/h');
-  await expect(ego).toHaveAttribute('data-speed', '30.00');
-  await scrub(map, at + 0.5);
-  await expect(ego).toHaveAccessibleName('Speed · Ego · 55 km/h');
-  const speed = Number(await ego.getAttribute('data-speed'));
-  expect(speed).toBeGreaterThan(30);
-  expect(speed).toBeLessThan(55);
+  await expect(clock).toHaveValue('1.5');
+  for (const at of [1.5, 0, 0.5, 2]) {
+    await scrub(map, at);
+    await expect(ego).toHaveAccessibleName('Speed · Ego · 55 km/h');
+    await expect(ego).toHaveAttribute('data-speed', '55.00');
+    expect(Number(await ego.getAttribute('data-distance'))).toBeCloseTo(55 / 3.6 * at, 2);
+  }
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
-  expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
-    ego_vehicle: { target_speed_kmh: 30 },
+  const saved = backend.drafts.get(ids.draft)?.content;
+  expect(saved).toMatchObject({
+    ego_vehicle: { initial_speed_kmh: 55, target_speed_kmh: 55 },
     route: { speed_limit_kmh: 55 },
-    extensions: { future: { retained: true }, canvasPlayback: { speeds: [{ id: 'ego', at: expect.closeTo(at, 5), speed: 55 }] } },
+    extensions: { future: { retained: true } },
   });
+  expect(saved).not.toHaveProperty('extensions.canvasPlayback');
 });
 
-test('a timed stop can freeze Ego before the destination and a new speed clears it', async ({ workspace: page, backend }) => {
+test('scrubbing cannot bypass the minimum speed or create a timed Ego stop', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } } };
   const map = await openDraft(page);
@@ -455,15 +461,12 @@ test('a timed stop can freeze Ego before the destination and a new speed clears 
   await scrub(map, 1);
   await ego.click();
   await input.fill('0');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('button', { name: 'Save & Validate' })).toBeDisabled();
+  await input.fill('25');
   await input.press('Enter');
-  await scrub(map, 20);
-  await expect(map).toHaveAttribute('data-risk', 'freezing');
-  await expect(map.getByRole('alert')).toContainText('Vehicle freezing');
-  await expect(ego).toHaveAttribute('data-speed', '0.00');
-  await scrub(map, 6);
-  await ego.click();
-  await input.fill('30');
-  await input.press('Enter');
+  await scrub(map, 0);
+  await expect(ego).toHaveAttribute('data-speed', '25.00');
   await scrub(map, 20);
   await expect(map.getByRole('alert')).toHaveCount(0);
   expect(Number(await ego.getAttribute('data-distance'))).toBeGreaterThan(50);

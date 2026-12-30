@@ -16,7 +16,6 @@ import { referenceApi, type TeamMapDetail, type TeamSpawnPoint } from "../servic
 import { maxTrajectoryPoints } from "../services/teamTrajectoryDraft";
 import { backgroundActors } from "../services/scenarioBackground";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
-import { setTimedSpeed, timedSpeedMin } from "../services/scenarioPlayback";
 import { scenarioSignals } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { ScenarioTrafficLights } from "./ScenarioTrafficLights";
@@ -355,7 +354,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const simulation = useMemo(
     () => scenarioSimulation(content, drivers, traffic, points, signals, duration),
     [content, drivers, traffic, points, signals, duration]);
-  const { motions, ambient, stateAt, stops, speeds } = simulation;
+  const { motions, ambient, stateAt, stops } = simulation;
   // In review, predictions stay visible in the Oracle panel without pausing the shared clock.
   const canPlay = !pending && !rulesLoading && valid && !!routeTime;
   const reportDuration = comparison?.onDuration;
@@ -418,8 +417,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     const rad = at.yaw * Math.PI / 180;
     const ahead = screenPoint({ x: at.x + Math.cos(rad), y: at.y + Math.sin(rad), z: at.z });
     const heading = Math.atan2(ahead.y - pos.y, ahead.x - pos.x);
-    const target = speeds.get(a.id)?.findLast(edit => edit.at <= time)?.speed ?? a.speed;
-    return [{ ...a, ...pos, heading, speed: target, actual: at.speed, distance: at.distance }];
+    return [{ ...a, ...pos, heading, actual: at.speed, distance: at.distance }];
   });
   const egoDistance = motions.get("ego")?.positionAt(time)?.distance;
   const nextLight = egoDistance == null ? undefined :
@@ -565,12 +563,11 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
             }}>{liveSpeed}</span>}
         </button>;
       })}
-      {selected && <SpeedControl key={selected.id + "/" + time} actor={selected} label={selected.label}
-        time={time} actual={selected.actual} onValidityChange={onSpeedValidityChange}
+      {selected && <SpeedControl key={selected.id} actor={selected} label={selected.label}
+        onValidityChange={onSpeedValidityChange}
         x={selected.x} y={selected.y} width={size.width} height={size.height} vi={vi}
         onClose={() => setSpeedId("")} onSave={value => {
-          if (!readOnly && value !== selected.speed) onChange(time > 0
-            ? setTimedSpeed(content, actor, time, value) : changeCanvasSpeed(content, actor, value));
+          if (!readOnly && value !== selected.speed) onChange(changeCanvasSpeed(content, actor, value));
         }}/>}
     </div>
     {!drawing && hasWalker && !walkways ? <div className="rc-guide" role={nav === null ? "alert" : "status"}>
@@ -633,15 +630,14 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
 
 interface SpeedProps extends MapPoint {
   actor: CanvasActor; label: string; width: number; height: number; vi: boolean;
-  time: number; actual: number;
   onSave: (value: number) => void; onClose: () => void;
   onValidityChange?: (valid: boolean) => void;
 }
 
-function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onClose, onSave, onValidityChange }: SpeedProps) {
+function SpeedControl({ actor, label, x, y, width, height, vi, onClose, onSave, onValidityChange }: SpeedProps) {
   const [draft, setDraft] = useState(String(actor.speed));
   const speed = draft.trim() ? Number(draft) : NaN;
-  const min = time > 0 ? timedSpeedMin(actor) : actor.min;
+  const min = actor.min;
   const invalid = !Number.isFinite(speed) || speed < min || speed > actor.max;
   useEffect(() => {
     onValidityChange?.(!invalid);
@@ -674,11 +670,8 @@ function SpeedControl({ actor, label, x, y, width, height, vi, time, actual, onC
         }}/>
       <button type="button" aria-label={vi ? "Tăng tốc độ" : "Increase speed"} disabled={speed >= actor.max} onClick={() => step(1)}>+</button>
     </div>
-    <small role={invalid ? "alert" : undefined}>{time > 0 && !invalid
-      ? time.toFixed(2) + " s · " + tCurrentSpeed(vi, actual) : min + "–" + actor.max} {pedestrian ? "m/s" : "km/h"}</small>
+    <small role={invalid ? "alert" : undefined}>
+      {vi ? "Cả tuyến" : "Whole route"} · {min}–{actor.max} {pedestrian ? "m/s" : "km/h"}
+    </small>
   </div>;
-}
-
-function tCurrentSpeed(vi: boolean, value: number) {
-  return (vi ? "Hiện tại " : "Now ") + Number(value.toFixed(1));
 }

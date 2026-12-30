@@ -3,11 +3,6 @@ import type { CanvasActor } from "./scenarioRoutes";
 import { mapDistance } from "./teamMapGeometry";
 import { maxScenarioTimeout } from "./teamScenarioTime";
 
-export interface MotionChange {
-  at: number; // seconds since the preview started, including trigger delays
-  speed: number; // km/h for vehicles and m/s for pedestrians
-}
-
 export interface MotionSignal {
   distance: number; // metres along the route to the stop line
   stateAt: (time: number) => string;
@@ -55,24 +50,20 @@ const epsilon = 1e-8;
 const units = (actor: CanvasActor) => actor.kind === "pedestrian" ? 1 : 3.6;
 const moved = (part: Travel, dt: number) => (part.speed + part.acceleration * dt / 2) * dt;
 
-function driver(actor: CanvasActor, changes: readonly MotionChange[], signals: readonly MotionSignal[]) {
+function driver(actor: CanvasActor, signals: readonly MotionSignal[]) {
   const walker = actor.kind === "pedestrian";
   const category = carlaVehicles.find(v => v.blueprint === actor.blueprint)?.category;
   const size = sizes[walker ? "Walker" : actor.kind === "bicycle" ? "Bicycle" : category ?? "Car"];
   const length = actor.path.reduce((sum, p, i) => i ? sum + mapDistance(actor.path[i - 1], p) : 0, 0);
   const delay = Math.max(0, actor.delay || 0);
-  const commands = changes.filter(c => c.at >= 0 && Number.isFinite(c.speed) && c.speed >= 0)
-    .sort((a, b) => a.at - b.at);
-  let target = Number.isFinite(actor.speed) ? Math.max(0, actor.speed) / units(actor) : 0;
-  let nextCommand = 0;
-  while (commands[nextCommand]?.at <= delay) target = commands[nextCommand++].speed / units(actor);
+  const target = Number.isFinite(actor.speed) ? Math.max(0, actor.speed) / units(actor) : 0;
   const lights = walker ? [] : signals.filter(s => s.distance >= 0 && s.distance <= length)
     .sort((a, b) => a.distance - b.distance);
   const travel: Travel[] = [];
   if (delay > 0) travel.push({ start: 0, end: delay, distance: 0, speed: 0, acceleration: 0 });
   return {
-    actor, size, length, commands, lights, travel,
-    nextCommand, nextLight: 0, time: delay, distance: 0, speed: target, target, stop: Infinity,
+    actor, size, length, lights, travel,
+    nextLight: 0, time: delay, distance: 0, speed: target, target, stop: Infinity,
   };
 }
 
@@ -134,15 +125,9 @@ function appendTravel(d: Driver, end: number, speed: number, acceleration: numbe
 }
 
 function advance(d: Driver, until: number) {
-  const walker = d.actor.kind === "pedestrian";
   while (d.time < until && d.distance < d.length) {
-    // Never look ahead to a later command when choosing the current speed.
-    // Split the physics step exactly at an edit, even between two ticks.
-    while (d.commands[d.nextCommand]?.at <= d.time) {
-      d.target = d.commands[d.nextCommand++].speed / units(d.actor);
-    }
     let target = d.target;
-    let rate = walker ? 1.5 : target >= d.speed ? 2.5 : brake;
+    let rate = 2.5;
     const gap = d.stop - d.distance;
     // Allow one control tick before braking. Include acceleration so even
     // a vehicle starting a few millimetres from a red cannot slip past it.
@@ -157,8 +142,7 @@ function advance(d: Driver, until: number) {
     if (Math.abs(target - d.speed) < epsilon) d.speed = target;
     const acceleration = Math.sign(target - d.speed) * rate;
     const reached = acceleration ? d.time + (target - d.speed) / acceleration : Infinity;
-    const end = Math.min(until, d.commands[d.nextCommand]?.at ?? Infinity,
-      reached, acceleration ? d.time + step : Infinity);
+    const end = Math.min(until, reached, acceleration ? d.time + step : Infinity);
 
     const initial = d.speed;
     d.speed = end === reached ? target : d.speed + acceleration * (end - d.time);
@@ -240,7 +224,7 @@ export function motionFromSegments(actor: CanvasActor, duration: number, segment
  * Speeds are m/s. Each command lasts until its end time, or one physics tick by default. */
 export function scriptedMotion(actor: CanvasActor, duration: number,
   command: (at: number, distance: number) => { speed: number; acceleration?: number; end?: number }) {
-  const d = driver({ ...actor, delay: 0 }, [], []);
+  const d = driver({ ...actor, delay: 0 }, []);
   while (d.time < duration && d.distance < d.length) {
     const { speed, acceleration = 0, end = d.time + step } = command(d.time, d.distance);
     const until = Math.min(duration, end > d.time ? end : d.time + step, acceleration ? d.time + step : Infinity);
@@ -252,11 +236,10 @@ export function scriptedMotion(actor: CanvasActor, duration: number,
 /** Precompute once per edit. Seeking and animation use a binary search per actor. */
 export function buildMotions<T extends CanvasActor>(
   actors: readonly T[], duration: number,
-  changesOf: (actor: T) => readonly MotionChange[] = () => [],
   signalsOf: (actor: T) => readonly MotionSignal[] = () => [],
 ): ReadonlyMap<string, ActorMotion> {
   duration = Math.min(maxScenarioTimeout, Math.max(0, duration || 0));
-  const drivers = actors.map(a => driver(a, changesOf(a), signalsOf(a)));
+  const drivers = actors.map(a => driver(a, signalsOf(a)));
   let controlled = drivers.filter(d => d.lights.length && d.length);
   for (let tick = 0; controlled.length && tick * step < duration; tick++) {
     updateStops(controlled, tick * step);
@@ -269,7 +252,6 @@ export function buildMotions<T extends CanvasActor>(
   }));
 }
 
-export function buildMotion(actor: CanvasActor, duration: number,
-  changes: readonly MotionChange[] = [], signals: readonly MotionSignal[] = []): ActorMotion {
-  return buildMotions([actor], duration, () => changes, () => signals).get(actor.id)!;
+export function buildMotion(actor: CanvasActor, duration: number, signals: readonly MotionSignal[] = []): ActorMotion {
+  return buildMotions([actor], duration, () => signals).get(actor.id)!;
 }

@@ -1,5 +1,5 @@
 import { mapChoiceIds } from "../data/mapNames";
-import { clearTimedSpeed, egoSpeedSettings, speedEdits } from "./scenarioPlayback";
+import { egoSpeedSettings } from "./scenarioPlayback";
 import { mapNumber } from "./teamMapGeometry";
 import { fallbackEgoSpeedKmh } from "./teamTrajectoryDraft";
 import { defaultWeatherPreset, scenarioWeather } from "./teamScenarioWeather";
@@ -66,18 +66,31 @@ export function newScenarioContent(name: string, mapName: string, count?: number
 export function highestEgoSpeedKmh(content: TeamObject): number | undefined {
   const ego = teamObject(content.ego_vehicle);
   const parameters = teamObject(content.parameters);
-  const timeout = teamObject(content.execution).timeout_s ?? 15;
   const { min, max } = egoSpeedSettings;
   let peak = 0;
   for (const setting of [ego.initial_speed_kmh, ego.target_speed_kmh]) {
     const speed = mapNumber(setting, parameters);
     if (speed !== undefined && speed <= max) peak = Math.max(peak, speed);
   }
-  for (const edit of speedEdits(content, egoSpeedSettings)) {
-    if (typeof timeout === "number" && edit.at >= timeout) break;
-    peak = Math.max(peak, edit.speed);
-  }
   return peak >= min ? peak : undefined;
+}
+
+// Remove only discontinued map settings. Existing light overrides, Oracle
+// selection and other extension data must survive a draft edit.
+function withoutLegacyMotion(content: TeamObject): TeamObject {
+  const extensions = { ...teamObject(content.extensions) };
+  const playback = { ...teamObject(extensions.canvasPlayback) };
+  if (!("canvasRoutes" in extensions) && !("speeds" in playback)) return content;
+  delete extensions.canvasRoutes;
+  if ("speeds" in playback) {
+    delete playback.speeds;
+    if (Object.keys(playback).length) extensions.canvasPlayback = playback;
+    else delete extensions.canvasPlayback;
+  }
+  const result = { ...content };
+  if (Object.keys(extensions).length) result.extensions = extensions;
+  else delete result.extensions;
+  return result;
 }
 
 // Preserve hidden template, import and parameter data when completing the editor payload.
@@ -88,7 +101,7 @@ export function completeScenario(content: TeamObject, name: string, category: st
   // If both are missing use the same default as the 2D preview.
   const limit = highestEgoSpeedKmh(content) ?? route.speed_limit_kmh ?? fallbackEgoSpeedKmh;
   return {
-    ...content,
+    ...withoutLegacyMotion(content),
     ...(content.route ? { route: { ...route, speed_limit_kmh: limit } } : {}),
     schema_version: content.schema_version ?? "1.0",
     metadata: { ...metadata, name: teamString(metadata.name).trim() || name, category: metadata.category || category },
@@ -154,15 +167,6 @@ export function nextNpcId(content: TeamObject) {
   return "npc_" + n;
 }
 
-export function withoutRouteFor(content: TeamObject, id: string): TeamObject {
-  content = clearTimedSpeed(content, id);
-  const extensions = teamObject(content.extensions);
-  if (!extensions.canvasRoutes) return content;
-  const canvasRoutes = { ...teamObject(extensions.canvasRoutes) };
-  delete canvasRoutes[id];
-  return { ...content, extensions: { ...extensions, canvasRoutes } };
-}
-
 // Removing a crossing or actor also invalidates actions triggered by that event.
 export function removeActions(content: TeamObject, shouldRemove: (action: TeamObject) => boolean) {
   const actions = Array.isArray(content.events) ? content.events.map(teamObject) : [];
@@ -195,7 +199,7 @@ export function chooseActor(content: TeamObject, id: string, blueprint: string):
   const replacement = { id, type, blueprint };
   const updated = !blueprint ? actors.filter(item => item.id !== id)
     : actor ? actors.map(item => item.id === id ? replacement : item) : [...actors, replacement];
-  const next = { ...withoutRouteFor(content, id), actors: updated };
+  const next = { ...withoutLegacyMotion(content), actors: updated };
   if (actor && Array.isArray(content.events)) {
     return { ...next, events: removeActions(content, event =>
       event.actor_ref === id || teamObject(event.trigger).actor_ref === id) };

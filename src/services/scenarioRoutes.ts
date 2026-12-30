@@ -2,8 +2,8 @@ import { teamObject, teamString, type TeamObject, type TeamJson } from "./teamCo
 import { mapDistance, mapLocation, mapNumber, type MapPoint } from "./teamMapGeometry";
 import type { TeamSpawnPoint } from "./teamReferenceData";
 import { maxTrajectoryPoints, readTrajectorySpeed, defaultEgoBlueprint } from "./teamTrajectoryDraft";
+import { egoSpeedSettings } from "./scenarioPlayback";
 import { eventSeconds } from "./scenarioVehicleEvents";
-import { clearTimedSpeed, egoSpeedSettings } from "./scenarioPlayback";
 
 const list = (value: TeamJson | undefined) => Array.isArray(value) ? value : [];
 const actors = (content: TeamObject) => list(content.actors).map(teamObject);
@@ -99,7 +99,7 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
 export function changeCanvasSpeed(content: TeamObject, actor: CanvasActor, speed: number): TeamObject {
   if (!Number.isFinite(speed) || speed < actor.min || speed > actor.max || speed === actor.speed) return content;
   if (actor.kind === "ego") {
-    return { ...content, ego_vehicle: { ...teamObject(content.ego_vehicle), target_speed_kmh: speed } };
+    return { ...content, ego_vehicle: { ...teamObject(content.ego_vehicle), initial_speed_kmh: speed, target_speed_kmh: speed } };
   }
   if (actor.crossing >= 0) {
     const field = actor.kind === "pedestrian" ? "speed_ms" : "speed_kmh";
@@ -147,9 +147,11 @@ export function routeProblem(content: TeamObject, actor: CanvasActor, path: MapP
 export function applyCanvasRoute(content: TeamObject, actor: CanvasActor, path: MapPoint[]): TeamObject {
   if (path.length < 2 || path.length > maxTrajectoryPoints) return content;
   const start = toLocation(path[0]);
-  const waypoints = path.slice(1, -1).map(toLocation);
   const goal = toLocation(path[path.length - 1]);
-  if (actor.kind === "ego") return { ...clearTimedSpeed(content, actor.id), route: { ...teamObject(content.route), start, waypoints, goal } };
+  if (actor.kind === "ego") {
+    const waypoints = path.slice(1, -1).map(toLocation);
+    return { ...content, route: { ...teamObject(content.route), start, waypoints, goal } };
+  }
   const allActors = actors(content);
   const index = allActors.findIndex(entry => entry.id === actor.id);
   if (index < 0 || actor.kind === "bicycle") return content;
@@ -177,5 +179,5 @@ export function applyCanvasRoute(content: TeamObject, actor: CanvasActor, path: 
       actor_ref: actor.id, trigger: { type: "simulation_time", time_s: 0 }, params,
     });
   }
-  return clearTimedSpeed({ ...content, actors: allActors, events: allEvents }, actor.id);
+  return { ...content, actors: allActors, events: allEvents };
 }

@@ -2,7 +2,6 @@ import type { TeamObject } from "../services/teamContracts";
 import { describe, expect, it } from "vitest";
 import { changeTown, chooseActor, completeScenario, defaultRoute, highestEgoSpeedKmh, newScenarioContent, sameScenario } from "../services/scenarioComposer";
 import { canvasActors, changeCanvasSpeed } from "../services/scenarioRoutes";
-import { setTimedSpeed } from "../services/scenarioPlayback";
 
 describe("Scenario editor payload", () => {
   it("uses a compatible route and hidden defaults for a new profile", () => {
@@ -17,20 +16,23 @@ describe("Scenario editor payload", () => {
     expect(defaultRoute("Town04", 2)).toEqual({ start: { spawn_point_index: 0 }, goal: { spawn_point_index: 1 } });
   });
 
-  it("saves the highest Ego setting and recalculates it when a speed is lowered", () => {
+  it("saves the new Ego speed from the start and discards obsolete map data without changing lights", () => {
     const scene = newScenarioContent("Demo", "Town03");
     const [ego] = canvasActors(scene, []);
-    const slower = changeCanvasSpeed(scene, ego, 35);
-    const faster = setTimedSpeed(slower, ego, 3, 80);
-    const saved = completeScenario(setTimedSpeed(faster, ego, 7, 0), "Demo", "free_driving");
-    expect(saved.route).toEqual({ ...defaultRoute("Town03"), speed_limit_kmh: 80 });
-    expect(saved.ego_vehicle).toMatchObject({ target_speed_kmh: 35 });
-    const edited = setTimedSpeed(saved, ego, 3, 20);
-    expect(completeScenario(edited, "Demo", "free_driving").route).toMatchObject({ speed_limit_kmh: 35 });
-    expect(saved.route).toMatchObject({ speed_limit_kmh: 80 });
+    const lights = [{ id: "test", at: 4, color: "red", seconds: 12 }];
+    const old = { ...scene, extensions: {
+      canvasRoutes: { npc: [{ x: 1, y: 2 }] }, oracle_config_id: "oracle",
+      canvasPlayback: { lights, speeds: [{ id: "ego", at: 3, speed: 80 }] },
+    } };
+    const saved = completeScenario(changeCanvasSpeed(old, ego, 35), "Demo", "free_driving");
+    expect(saved.route).toEqual({ ...defaultRoute("Town03"), speed_limit_kmh: 35 });
+    expect(saved.ego_vehicle).toMatchObject({ initial_speed_kmh: 35, target_speed_kmh: 35 });
+    expect(saved.extensions).toEqual({ canvasPlayback: { lights }, oracle_config_id: "oracle" });
+    expect(old.extensions.canvasPlayback.speeds).toHaveLength(1);
+    expect(old.extensions.canvasRoutes.npc).toHaveLength(1);
   });
 
-  it("resolves Ego parameters and ignores NPC speeds, malformed edits and commands outside the run", () => {
+  it("keeps unedited speed parameters and removes obsolete timed edits even without a speed change", () => {
     const draft = {
       route: defaultRoute("Town03"), execution: { timeout_s: 15 },
       parameters: { start: { value: 55 }, target: { value: 40 } },
@@ -41,9 +43,11 @@ describe("Scenario editor payload", () => {
         { id: "ego", at: 15, speed: 110 }, { id: "ego", at: 1, speed: 0 },
       ] } },
     };
-    expect(completeScenario(draft, "Demo", "free_driving")).toMatchObject({
-      route: { speed_limit_kmh: 55 }, ego_vehicle: draft.ego_vehicle, extensions: draft.extensions,
+    const saved = completeScenario(draft, "Demo", "free_driving");
+    expect(saved).toMatchObject({
+      route: { speed_limit_kmh: 55 }, ego_vehicle: draft.ego_vehicle,
     });
+    expect(saved).not.toHaveProperty("extensions");
     expect(draft.route).not.toHaveProperty("speed_limit_kmh");
   });
 

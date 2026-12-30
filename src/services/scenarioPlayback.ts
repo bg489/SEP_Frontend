@@ -1,59 +1,26 @@
 import { teamObject, type TeamObject } from "./teamContracts";
 import type { TrafficSignal } from "./scenarioSignals";
-import type { CanvasActor } from "./scenarioRoutes";
 
 export type Lamp = "green" | "yellow" | "red";
 export type LightEdit = { id: string; at: number; color: Lamp; seconds: number; custom?: boolean };
-type SpeedEdit = { id: string; at: number; speed: number };
 type State = { color: Lamp; seconds: number };
 type Phase = Pick<TrafficSignal, "id" | "phase" | "phaseCount" | "groupId">;
 
-// Keep editor-only commands separate from CARLA scenario events. An edit at t
-// replaces the command at t, without changing the initial speed or earlier frames.
+// Older drafts store light overrides here. New signals use CARLA events.
 function playback(content: TeamObject) {
   return teamObject(teamObject(content.extensions).canvasPlayback);
-}
-
-function commands(content: TeamObject, key: "speeds" | "lights") {
-  const items = playback(content)[key];
-  return Array.isArray(items) ? items.map(teamObject).filter(x => typeof x.id === "string"
-    && typeof x.at === "number" && Number.isFinite(x.at) && x.at >= 0) : [];
 }
 
 function patchPlayback(content: TeamObject, patch: TeamObject): TeamObject {
   const extensions = { ...teamObject(content.extensions) };
   const next = { ...playback(content), ...patch };
-  for (const key of ["speeds", "lights"]) if (Array.isArray(next[key]) && !next[key].length) delete next[key];
+  if (Array.isArray(next.lights) && !next.lights.length) delete next.lights;
   if (Object.keys(next).length) extensions.canvasPlayback = next;
   else delete extensions.canvasPlayback;
   return { ...content, extensions };
 }
 
-// Zero is available for a stop on the preview timeline. The initial speed
-// submitted to the scenario API retains its original limits.
 export const egoSpeedSettings = { id: "ego", kind: "ego", min: 5, max: 130 } as const;
-type SpeedTarget = Pick<CanvasActor, "id" | "kind" | "min" | "max">;
-export const timedSpeedMin = (actor: SpeedTarget) => actor.kind === "ego" ? 0 : actor.min;
-
-export function speedEdits(content: TeamObject, actor: SpeedTarget) {
-  return (commands(content, "speeds").filter(x => x.id === actor.id && Number(x.at) > 0
-    && typeof x.speed === "number" && x.speed >= timedSpeedMin(actor) && x.speed <= actor.max) as SpeedEdit[])
-    .sort((a, b) => a.at - b.at);
-}
-
-export function setTimedSpeed(content: TeamObject, actor: CanvasActor, at: number, speed: number) {
-  if (!Number.isFinite(at) || at <= 0 || !Number.isFinite(speed) || speed < timedSpeedMin(actor) || speed > actor.max) return content;
-  const speeds = commands(content, "speeds").filter(x => x.id !== actor.id || x.at !== at);
-  const prior = speedEdits(content, actor).findLast(x => x.at < at)?.speed ?? actor.speed;
-  if (prior !== speed) speeds.push({ id: actor.id, at, speed });
-  return patchPlayback(content, { speeds });
-}
-
-export function clearTimedSpeed(content: TeamObject, id: string) {
-  const speeds = commands(content, "speeds");
-  return speeds.some(x => x.id === id)
-    ? patchPlayback(content, { speeds: speeds.filter(x => x.id !== id) }) : content;
-}
 
 // CARLA 0.9.16 TrafficLightController.h and TrafficLightGroup.cpp.
 // One approach at a time, with a brief all-red clearance between controllers.
@@ -65,7 +32,10 @@ const isLamp = (v: unknown): v is Lamp => v === "red" || v === "yellow" || v ===
 const validSeconds = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 999;
 
 function lightEdits(content: TeamObject) {
-  return commands(content, "lights").filter(x => isLamp(x.color) && validSeconds(x.seconds)) as LightEdit[];
+  const items = playback(content).lights;
+  if (!Array.isArray(items)) return [];
+  return items.map(teamObject).filter(x => typeof x.id === "string" && typeof x.at === "number"
+    && Number.isFinite(x.at) && x.at >= 0 && isLamp(x.color) && validSeconds(x.seconds)) as LightEdit[];
 }
 
 function normalCycle(t: number, period: number): State {
