@@ -26,11 +26,12 @@ export function FlowDialog({ title, onClose, onBack, backLabel, children }: {
   </dialog>;
 }
 
-export function Filters({ value, onChange, order, onOrder, scenario = false }: {
+export function Filters({ value, onChange, order, onOrder, scenario = false, searchLabel }: {
+  searchLabel?: string;
   value: string; onChange: (query: string) => void; order?: string; onOrder?: (sort: string) => void; scenario?: boolean;
 }) {
   const vi = useLocale().locale === "vi";
-  const search = scenario ? vi ? "Tìm kịch bản" : "Search scenarios" : vi ? "Tìm chiến dịch" : "Search campaigns";
+  const search = searchLabel ?? (scenario ? vi ? "Tìm kịch bản" : "Search scenarios" : vi ? "Tìm chiến dịch" : "Search campaigns");
   return <div className="f3-filters">
     {onOrder && <select aria-label={vi ? "Sắp xếp" : "Sort"} value={order} onChange={e => onOrder(e.target.value)}>
       {scenario ? <>

@@ -1,0 +1,64 @@
+.f4-header small, .f4-footnote {
+  font-size: 13px;
+  color: var(--scenario-muted);
+  line-height: 1.5;
+}
+.f4-header h1 { font-size: clamp(22px, 3cqi, 30px); margin: 4px 0 0; outline: none; }
+.f4-footnote { text-align: center; font-size: 12px; }
+.flow4 .f4-close { width: 40px; padding: 0; }
+.f4-meter { display: flex; align-items: center; gap: 12px; color: var(--series); }
+.f4-meter strong { min-width: 7ch; }
+.flow4 .f3-table td:has(.f4-meter) { min-width: auto; }
+.f4-meter span {
+  display: block;
+  border-radius: 4px;
+  background: #edf1ef;
+  height: 6px;
+  width: clamp(54px, 8cqi, 120px);
+}
+.f4-meter i { display: block; height: 100%; background: var(--series); border-radius: inherit; }
+.f4-steps {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  list-style: none;
+  padding: 2px 0;
+  margin: 0;
+  color: var(--scenario-muted);
+  font-size: 13px;
+}
+.f4-steps li, .f4-controls [role="status"] { display: flex; align-items: center; gap: 8px; }
+.f4-steps li:not(:last-child) { flex: auto; }
+.f4-steps li:not(:last-child)::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--scenario-line);
+  margin-left: 8px;
+}
+.f4-steps span {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: white;
+  border: 1px solid var(--scenario-line);
+  font-weight: 650;
+}
+.f4-steps li[aria-current] { color: var(--scenario-ink); font-weight: 700; }
+.f4-steps li[aria-current] span { color: white; background: var(--scenario-accent); border-color: var(--scenario-accent); }
+.f4-steps li[data-complete="true"] span { color: var(--f4-green); background: var(--scenario-selected); }
+.f4-controls [role="status"] { font-size: 13px; color: var(--f4-green); }
+.f4-controls .cm-actions { margin-left: auto; }
+.flow4 .f3-dialog .cm-actions { flex-wrap: nowrap; }
+.flow4 button:focus-visible { outline: 3px solid var(--scenario-focus); outline-offset: 2px; }
+@container campaigns (max-width: 770px) {
+  .f4-meter span { display: none; }
+  .f4-steps { gap: 8px; }
+  .f4-steps li { flex: 1; flex-direction: column; text-align: center; font-size: 12px; }
+  .f4-steps li:not(:last-child) { flex: 1; }
+  .f4-steps li:not(:last-child)::after { display: none; }
+  .f4-controls .cm-actions { justify-content: stretch; width: 100%; }
+  .f4-controls button { flex: auto; height: auto; min-height: 40px; white-space: normal; }
+}

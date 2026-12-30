@@ -19,7 +19,7 @@ async function selectThree(page: Page) {
 
 test('Test Engineer sees only Flow 2 campaigns, never the sample or legacy workspace', async ({ workspace: page, backend }) => {
   const sidebar = page.locator('aside.sidebar');
-  await expect(sidebar.locator('.nav-item')).toHaveText(['Campaign Management', 'Run Campaign', 'Test Result']);
+  await expect(sidebar.locator('.nav-item')).toHaveText(['Campaign Management', 'Run Campaign', 'Test Result', 'Prioritization Effectiveness Report']);
   await expect(sidebar.locator('.project-switch, .nav-group label, .worker-mini')).toHaveCount(0);
   await expect(sidebar.locator('.sidebar-profile')).toContainText('Test Engineer');
   await expect.poll(() => backend.requests.some(req => req.method() === 'GET' && req.url().endsWith(campaigns))).toBe(true);

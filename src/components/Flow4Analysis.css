@@ -67,6 +67,11 @@
 .f4-chart .f4-guide { stroke: var(--scenario-muted); stroke-dasharray: 3 4; }
 .f4-chart text { font-size: 13px; fill: var(--scenario-muted); }
 @container campaigns (max-width: 1120px) {
+  .f4-columns .f4-order { padding: 14px; }
+  .f4-columns .f3-table :is(th, td) { padding-inline: 7px; }
+  .f4-columns .f3-table th { white-space: normal; overflow-wrap: normal; }
+}
+@container campaigns (max-width: 905px) {
   .f4-columns { grid-template-columns: minmax(0, 1fr); }
 }
 @container campaigns (max-width: 960px) {
