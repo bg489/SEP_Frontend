@@ -185,10 +185,10 @@ test('preserves READY version selections across paging, search and read-only exe
   expect(backend.requests.some(req => req.url().endsWith('/draft'))).toBe(false);
 });
 
-test('the immutable signal and unexpected stop packages pause on their violations', async ({ workspace: page }) => {
+test('the immutable signal and blocked lane packages pause on their predicted risks', async ({ workspace: page }) => {
   await action(page, 'Create campaign').click();
   const picker = page.getByRole('dialog');
-  for (const [name, violation] of [['Library scenario 2', 'Traffic-light violation'], ['Library scenario 3', 'Vehicle freezing']]) {
+  for (const [name, violation] of [['Library scenario 2', 'Traffic-light violation'], ['Library scenario 3', 'Estimated TTC']]) {
     await picker.getByLabel('Search scenarios').fill(name);
     await picker.getByRole('button', { name: 'Preview ' + name }).click();
     const slider = picker.getByRole('slider', { name: 'Preview time' });

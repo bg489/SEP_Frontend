@@ -34,6 +34,10 @@ export function createDemoScene(scenario: DemoScenario) {
     });
     return { id, type: "vehicle", blueprint: models[index], spawn: point(start), behavior: goal === undefined ? "idle" : "scripted" };
   });
+  if (scenario.id === "A") events.push(
+    { type: "lead_vehicle_brake", actor_ref: "npc_1", trigger: trigger(3),
+      params: { deceleration_ms2: 6, target_speed_kmh: 5 } },
+  );
   if (scenario.id === "C") events.push(
     { type: "traffic_light_override", trigger: trigger(2), params: { state: "red", duration_s: 5 } },
     { type: "traffic_light_override", trigger: trigger(7), params: { state: "green", duration_s: 10 } },
@@ -45,14 +49,14 @@ export function createDemoScene(scenario: DemoScenario) {
     { type: "traffic_light_override", trigger: trigger(0), params: { state: "green", duration_s: 10 } },
     { type: "traffic_light_override", trigger: trigger(2.65), params: { state: "red", duration_s: 12 } },
   );
+  if (scenario.id === "H") events.push(
+    { type: "traffic_light_override", trigger: trigger(0), params: { state: "red", duration_s: 30 } },
+  );
   const content: TeamObject = {
     map: { name }, route: { start: point(ego[0]), goal: point(ego[1]), speed_limit_kmh: scenario.values[0] },
     ego_vehicle: { target_speed_kmh: scenario.values[0] }, actors,
     events: events.map((event, i) => ({ ...event, id: "event_" + (i + 1) })),
     execution: { timeout_s: seconds ?? 60 },
   };
-  if (scenario.id === "A") content.extensions = { canvasPlayback: { speeds: [{ id: "npc_1", at: 3, speed: 5 }] } };
-  if (scenario.id === "H") content.extensions = { canvasPlayback: { speeds: [{ id: "ego", at: 1, speed: 0 }] } };
-
   return { content, name, actors, seconds };
 }

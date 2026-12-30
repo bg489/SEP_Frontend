@@ -57,26 +57,36 @@ it("shows the traffic light change in a Vietnamese preview", async () => {
   expect(light).toHaveAttribute("data-color", "green");
 });
 
-it.each([
-  ["G", "red_light", "Traffic-light violation", 3, 4],
-  ["H", "freezing", "Vehicle freezing", 13, 14],
-] as const)("stops the read-only %s preview on the first %s and resets on rewind", async (id, kind, label, from, to) => {
+it("stops the read-only preview at a red light violation and resets on rewind", async () => {
   const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
-    <CampaignScenarioPreview scenario={demoScenarios.find(s => s.id === id)!} onBack={vi.fn()} />
+    <CampaignScenarioPreview scenario={demoScenarios.find(s => s.id === "G")!} onBack={vi.fn()} />
   </LocaleContext.Provider>);
   const seek = await screen.findByRole<HTMLInputElement>("slider", { name: "Preview time" });
-  fireEvent.change(seek, { target: { value: String(from) } });
+  fireEvent.change(seek, { target: { value: "3" } });
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.change(seek, { target: { value: seek.max } });
-  expect(screen.getByRole("alert")).toHaveTextContent(label);
-  expect(container.querySelector(".route-canvas")).toHaveAttribute("data-risk", kind);
-  expect(seek.valueAsNumber).toBeGreaterThan(from);
-  expect(seek.valueAsNumber).toBeLessThan(to);
-  if (kind === "red_light") {
-    expect(container.querySelector("[data-stop-line]")).toHaveAttribute("data-stop-line", "2403");
-    expect(screen.getByRole("group", { name: "Traffic light 2403" })).toHaveAttribute("data-color", "red");
-  } else expect(container.querySelector(".rc-marker")).toHaveTextContent("0 km/h");
+  expect(screen.getByRole("alert")).toHaveTextContent("Traffic-light violation");
+  expect(container.querySelector(".route-canvas")).toHaveAttribute("data-risk", "red_light");
+  expect(seek.valueAsNumber).toBeGreaterThan(3);
+  expect(seek.valueAsNumber).toBeLessThan(4);
+  expect(container.querySelector("[data-stop-line]")).toHaveAttribute("data-stop-line", "2403");
+  expect(screen.getByRole("group", { name: "Traffic light 2403" })).toHaveAttribute("data-color", "red");
   fireEvent.click(screen.getByRole("button", { name: "Reset preview" }));
   expect(seek.valueAsNumber).toBe(0);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("holds the configured speed while waiting for a long red without a freezing violation", async () => {
+  render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <CampaignScenarioPreview scenario={demoScenarios.find(s => s.id === "H")!} onBack={vi.fn()} />
+  </LocaleContext.Provider>);
+  const seek = await screen.findByRole<HTMLInputElement>("slider", { name: "Preview time" });
+  const ego = screen.getByRole("button", { name: "Speed · Ego · 30 km/h" });
+  fireEvent.change(seek, { target: { value: seek.max } });
+  expect(ego).toHaveAttribute("data-speed", "0.00");
+  expect(ego).toHaveAccessibleName("Speed · Ego · 30 km/h");
+  expect(screen.getByRole("group", { name: "Traffic light 2403" })).toHaveAttribute("data-color", "red");
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.change(seek, { target: { value: "0" } });
+  expect(ego).toHaveAttribute("data-speed", "30.00");
 });
