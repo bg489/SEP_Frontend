@@ -71,6 +71,35 @@ describe("lane-invasion preview", () => {
 });
 
 describe("CARLA traffic-light preview", () => {
+  it("tracks Town03 signal 2020 from the first moving frame even if the bumper crosses before 2 s", async () => {
+    const planner = await loadScenarioRoads("Town03");
+    const route = [
+      { index: 46, x: 9.185, y: -101.743, z: 0.275, yaw: -88.586 },
+      { index: 238, x: 6.64, y: -156.769, z: 0.275, yaw: -88.586 },
+      { index: 94, x: 42.847, y: -193.132, z: 0.275, yaw: 1.44 },
+    ];
+    const path = planner.playbackPath(route[0], planner.trace(route)!);
+    const actors = [{ ...ego, speed: 60, path }];
+    const override = (time_s: number, state: string, duration_s: number) => ({
+      type: "traffic_light_override", trigger: { type: "simulation_time", time_s },
+      params: { target: "next_on_route", state, duration_s },
+    });
+    const events = [override(0, "green", 10), override(0.874, "red", 47)];
+    const simulation = scenarioSimulation({ events }, actors, [], [], scenarioSignals("Town03"), 15);
+    const stop = simulation.stops.get("ego")![0];
+    expect(stop.signal.id).toBe("2020");
+    expect(simulation.stateAt(stop.signal, 0.8).color).toBe("green");
+    expect(simulation.stateAt(stop.signal, 0.9).color).toBe("red");
+    const motion = simulation.motions.get("ego")!;
+    const front = (at: number) => motion.positionAt(at)!.distance + motion.segments[0].size[0];
+    expect(front(1.4)).toBeLessThan(stop.distance);
+    expect(front(1.45)).toBeGreaterThan(stop.distance);
+    expect(firstSimulationRisk(actors, 2, rules, simulation, planner.markings)).toBeNull();
+    expect(firstSimulationRisk(actors, 15, rules, simulation, planner.markings))
+      .toMatchObject({ kind: "red_light", at: 2.1, stop: { signal: { id: "2020" } } });
+    expect(firstSimulationRisk(actors, 15, { ...rules, redLight: false }, simulation, planner.markings)).toBeNull();
+  });
+
   it("requires a red crossing and continued motion, even without any NPC", () => {
     expect(risk(late, 3.5, [pole])).toBeNull();
     const result = risk(late, 10, [pole]);

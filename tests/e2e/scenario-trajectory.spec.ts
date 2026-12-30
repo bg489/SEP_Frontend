@@ -469,6 +469,39 @@ test('a timed stop can freeze Ego before the destination and a new speed clears 
   expect(Number(await ego.getAttribute('data-distance'))).toBeGreaterThan(50);
 });
 
+test('Town 3 catches an early red after a green override and clears the warning on rewind', async ({ workspace: page, backend }) => {
+  const spawnPoints = [
+    { index: 46, x: 9.185, y: -101.743, z: 0.275, yaw: -88.586 },
+    { index: 238, x: 6.64, y: -156.769, z: 0.275, yaw: -88.586 },
+    { index: 94, x: 42.847, y: -193.132, z: 0.275, yaw: 1.44 },
+  ];
+  await page.route('**/api/v1/reference/maps/Town03', route => route.fulfill({
+    json: { mapName: 'Town03', carlaVersion: '0.9.16', spawnPointCount: 265, spawnPoints },
+  }));
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = {
+    ...draft.content, map: { name: 'Town03' }, execution: { timeout_s: 15, warmup_s: 2 },
+    route: { start: { spawn_point_index: 46 }, waypoints: [{ spawn_point_index: 238 }], goal: { spawn_point_index: 94 } },
+    ego_vehicle: { blueprint: 'vehicle.tesla.model3', initial_speed_kmh: 60, target_speed_kmh: 60 },
+    events: [
+      { id: 'light_1', type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 0 },
+        params: { target: 'next_on_route', state: 'green', duration_s: 10 } },
+      { id: 'light_2', type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 0.874 },
+        params: { target: 'next_on_route', state: 'red', duration_s: 47 } },
+    ],
+  };
+  const map = await openDraft(page);
+  await scrub(map, 1.5);
+  await expect(map.getByRole('alert')).toHaveCount(0);
+  await scrub(map, 2.4);
+  await expect(map.getByRole('alert')).toContainText('Traffic-light violation #2020');
+  await expect(map.getByRole('slider', { name: 'Preview time' })).toHaveValue('2.1');
+  await scrub(map, 0.5);
+  await expect(map.getByRole('alert')).toHaveCount(0);
+  await scrub(map, 8);
+  await expect(map).toHaveAttribute('data-risk', 'red_light');
+});
+
 test('Ego running through a late red pauses the editable map at the affected signal', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, route: { start: { spawn_point_index: 6 }, goal: { spawn_point_index: 7 } } };
