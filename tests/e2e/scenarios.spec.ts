@@ -116,11 +116,11 @@ test('preview routes and NPC counts before creating a sample, including same-tow
   const template = page.getByRole('combobox', { name: 'Scenario template' });
   const preview = page.getByRole('region', { name: 'Template preview' });
   await template.selectOption('lead_vehicle_brake');
-  await expect(preview.locator('[data-background=vehicle]')).toHaveCount(10);
+  await expect(preview.locator('[data-background=vehicle]')).toHaveCount(0);
   await expect(page.getByLabel('Scenario name')).toHaveCount(0);
   await expect(page.getByLabel('Description')).toHaveCount(0);
-  await expect(preview.getByText('11 NPCs')).toBeVisible();
-  await expect(preview.getByText(/10 vehicles/)).toBeVisible();
+  await expect(preview.getByText('1 NPC', { exact: true })).toBeVisible();
+  await expect(preview.getByText(/Background traffic/)).toHaveCount(0);
   await expect(preview.locator('svg[aria-label="Town 4"] polyline').first()).toBeVisible();
   await expect(preview.getByRole('button', { name: /Speed · lead_car/ })).toBeDisabled();
   await expect(preview.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
