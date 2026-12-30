@@ -19,6 +19,8 @@ import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
 import { scenarioSignals } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { ScenarioTrafficLights } from "./ScenarioTrafficLights";
+import { ScenarioMapEvents, VehicleEventEditor } from "./ScenarioMapEvents";
+import { saveVehicleEvent, vehicleEventDraft, type VehicleEventDraft } from "../services/scenarioVehicleEvents";
 import { Icon } from "./Icon";
 import "./ScenarioRouteCanvas.css";
 
@@ -109,9 +111,12 @@ function usePlayback(duration: number, first: PreviewRisk | null, afterTtc: Prev
   // Re-evaluate a changed risk without rewinding an edit made during a pause.
   if (state.routeKey !== routeKey || state.duration !== duration) setState(initial);
   else if (state.first !== first) seek(time);
-  function seek(to: number) {
+  function seek(to: number, jumpToEvent = false) {
     // Rewinding past the warning, resetting or editing re-arms the TTC check.
-    const target = to > 0 && state.first === first && first && to >= first.at ? risk : first;
+    // An explicit event jump can inspect a later action past a TTC warning.
+    // Still stop at the first predicted failure, just as resuming playback does.
+    const pastWarning = jumpToEvent && first?.kind === "ttc" && to > first.at;
+    const target = pastWarning ? afterTtc : to > 0 && state.first === first && first && to >= first.at ? risk : first;
     // A range input may emit the clamped time again with fewer decimal places.
     if (to > 0 && target && to + 1e-8 >= target.at) setState({ ...initial, risk: target, time: target.at, stopped: true });
     else setState({ ...initial, risk: target, time: to });
@@ -206,13 +211,17 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const [hint, setHint] = useState("");
   const [speedId, setSpeedId] = useState("");
   const [lightId, setLightId] = useState<string | null>(null);
-  const pending = Boolean(drawing);
+  const [action, setAction] = useState<VehicleEventDraft | null>(null);
+  const [pickingSpawn, setPickingSpawn] = useState(false);
+  const placing = !!action && pickingSpawn;
+  const pending = Boolean(drawing || action);
+  if (action && (readOnly || actor.id !== action.actorId)) setAction(null);
   useEffect(() => {
     onDrawingChange?.(pending);
     return () => { if (pending) onDrawingChange?.(false); };
   }, [pending, onDrawingChange]);
   // A selection change invalidates any uncommitted points for the previous actor.
-  if (sketch && !pending) setSketch(null);
+  if (sketch && !drawing) setSketch(null);
   if (speedId && (readOnly || speedId !== actor.id)) setSpeedId("");
 
   const image = mapImage(name);
@@ -278,7 +287,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     const scene = map.current?.parentElement;
     if (!scene) return;
     function wheel(event: WheelEvent) {
-      if (event.target instanceof Element && event.target.closest(".rc-speed, .rc-light-display")) return;
+      if (event.target instanceof Element && event.target.closest(".rc-speed, .rc-light-display, .rc-event-editor")) return;
       if (!event.deltaY || !map.current) return;
       event.preventDefault();
       const rect = map.current.getBoundingClientRect();
@@ -290,7 +299,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     return () => scene.removeEventListener("wheel", wheel);
   }, [zoomBy]);
 
-  function pickPoint(event: PointerEvent<HTMLDivElement>) {
+  function pickPoint(event: PointerEvent<HTMLDivElement>): MapPoint | null {
     if (!map.current) return null;
     const rect = map.current.getBoundingClientRect();
     const x = (event.clientX - rect.left - offsetX) / scale;
@@ -301,7 +310,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     if (drag.current || (event.button !== 0 && event.button !== 1)) return;
     if (event.button === 0 && event.target !== map.current) return;
     if (event.button === 1) event.preventDefault();
-    const pan = event.button === 1 || !drawing;
+    const pan = event.button === 1 || (!drawing && !placing);
     setSpeedId("");
     setLightId("");
     setHover(null);
@@ -313,7 +322,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   function pan(event: PointerEvent<HTMLDivElement>) {
     const start = drag.current;
     if (!start?.pan) {
-      if (drawing) setHover(pickPoint(event));
+      if (drawing || placing) setHover(pickPoint(event));
       return;
     }
     if (event.pointerId !== start.id) return;
@@ -332,8 +341,16 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
     cancelStroke(event);
-    if (!drawing || start.pan) return;
+    if (start.pan) return;
     const point = pickPoint(event);
+    if (placing && action) {
+      if (point?.index == null) return setHint(t("Choose a marked road point.", "Chọn một điểm trên đường."));
+      setAction({ ...action, spawn: point.index });
+      setPickingSpawn(false);
+      setHint("");
+      return;
+    }
+    if (!drawing) return;
     if (walking && (!start.point || !point)) return setHint(chooseWalkway);
     if (!point) return setHint(t("Choose a marked road point.", "Chọn một điểm trên đường."));
     // NPCs keep their spawn. A later click or drag replaces the crossing target.
@@ -371,6 +388,24 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
   const { playing, setPlaying, seek, time: previewTime, warning } = usePlayback(duration, risk, afterTtc, routeKey);
   const time = comparison ? clamp(comparison.time, 0, duration) : previewTime;
+  function startAction(event?: TeamObject) {
+    const target = event ? actors.find(a => a.id === event.actor_ref) : actor;
+    if (readOnly || !target || target.kind !== "vehicle") return;
+    setPlaying(false);
+    setSpeedId("");
+    setLightId("");
+    setHint("");
+    onSelectActor(target.id);
+    setAction(vehicleEventDraft(content, target.id, time, event));
+    setPickingSpawn(!target.stops.length);
+    if (!target.stops.length) seek(0);
+  }
+  function closeAction() {
+    setAction(null);
+    setPickingSpawn(false);
+    setHover(null);
+    setHint("");
+  }
   function changeDrawing(next: MapPoint[] | null) {
     setPlaying(false);
     setSpeedId("");
@@ -436,28 +471,33 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     return { ...center, angle, radius: Math.max(26, lane.width * mapDistance(center, forward) / 2) };
   })();
   const selected = !readOnly && actor.id === speedId && markers.find(marker => marker.id === speedId);
-  const canAdjust = (a: CanvasActor) => !readOnly && !drawing && (a.kind !== "pedestrian" || a.crossing >= 0);
+  const canAdjust = (a: CanvasActor) => !readOnly && !pending && (a.kind !== "pedestrian" || a.crossing >= 0);
   const inView = ({ x, y }: { x: number; y: number }) => x >= 0 && x <= size.width && y >= 0 && y <= size.height;
 
   return <><section className="route-canvas" data-risk={warning?.kind} aria-label={t("Routes and speed", "Tuyến đường và tốc độ")}
     onKeyDown={event => {
-      if (event.key === "Escape" && (drawing || selected || lightId)) {
+      if (event.key === "Escape" && (drawing || action || selected || lightId)) {
         event.stopPropagation();
         event.preventDefault();
-        if (drawing || selected) changeDrawing(null);
+        if (action) closeAction();
+        else if (drawing || selected) changeDrawing(null);
         else setLightId("");
       }
     }}>
     {image && <img className="rc-backdrop" src={image} alt="" aria-hidden="true" />}
     <div className="rc-tools">
-      {!readOnly && <div className="rc-group">
-        {drawing ? <>
+      {!readOnly && (!action || placing) && <div className="rc-group">
+        {placing ? <button type="button" onClick={closeAction}>{t("Cancel", "Hủy")}</button>
+        : drawing ? <>
           <button type="button" disabled={!drawing.length} onClick={() => changeDrawing(drawing.slice(0, -1))}>{t("Undo", "Hoàn tác")}</button>
           <button type="button" onClick={() => changeDrawing(null)}>{t("Cancel", "Hủy")}</button>
           <button type="button" className="rc-primary" disabled={drawing.length < 2 || !draftPath || tooManyStops} onClick={finish}><Icon name="check" size={14}/>{t("Apply route", "Áp dụng tuyến")}</button>
         </> : <button type="button" className="rc-primary" disabled={actor.kind === "bicycle" || (walking && !walkways)}
           onClick={() => { changeDrawing([]); seek(0); }}>
           <Icon name="pencil" size={15}/>{t("Draw route", "Vẽ tuyến")}<i style={{ background: actor.color }}/>{actor.label}
+        </button>}
+        {!pending && actor.kind === "vehicle" && <button type="button" onClick={() => startAction()}>
+          <Icon name="plus" size={15} />{t("Vehicle event", "Sự kiện xe")}
         </button>}
         {!pending && actor.kind === "ego" && <button type="button" disabled={!nextLight}
           title={nextLight ? "#" + nextLight : t("No signal ahead on Ego’s route.", "Không còn đèn nào trên đường Ego.")}
@@ -480,7 +520,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       onPointerDown={beginStroke} onPointerMove={pan} onPointerUp={endStroke}
       onPointerCancel={cancelStroke} onLostPointerCapture={cancelStroke} onPointerLeave={() => setHover(null)}
       onAuxClick={event => { if (event.button === 1) event.preventDefault(); }}>
-      <svg ref={map} aria-label={mapLabel(name)} className={panning ? "panning" : drawing ? "drawing" : ""}>
+      <svg ref={map} aria-label={mapLabel(name)} className={panning ? "panning" : drawing || placing ? "drawing" : ""}>
         <title>{t("Scroll to zoom. Hold the middle button and drag to pan.", "Lăn chuột để thu phóng. Giữ nút chuột giữa và kéo để di chuyển.")}</title>
         {image && <image href={image} x={offsetX} y={offsetY} width={projection.width * scale} height={projection.height * scale} preserveAspectRatio="none" />}
         {walking && drawing && walkways && <svg x={offsetX} y={offsetY} width={projection.width * scale}
@@ -489,11 +529,13 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           <path d={walkways.sidewalk} fill="#18bd70" opacity=".56"/>
           <path d={walkways.crossing} fill="#03e6b0" opacity=".68"/>
         </svg>}
-        {(!image || drawing) && actor.kind !== "pedestrian" && points.map(point => {
+        {(!image || drawing || placing) && actor.kind !== "pedestrian" && points.map(point => {
           const { x, y } = screenPoint(point);
           return <circle key={point.index} cx={x} cy={y} r={clamp(scale * 1.2, 1.6, 4.5)} fill="#fff" stroke="#105339" strokeWidth={1}/>;
         })}
         {tracks}
+        {action?.spawn != null && !placing && points.filter(p => p.index === action.spawn).map(p =>
+          <circle key={p.index} cx={screenPoint(p).x} cy={screenPoint(p).y} r={9} fill={actor.color} stroke="white" strokeWidth={3} />)}
         {invasion && <g data-lane-invasion="">
           <polyline points={invasion.line} stroke="white" strokeWidth={7} strokeLinecap="round"/>
           <polyline points={invasion.line} stroke={warningColor} strokeWidth={3} strokeLinecap="round"/>
@@ -531,15 +573,16 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
         })}
         {(draftPath || !allowWaypoints) && nextLeg && <polyline points={nextLeg.map(screenPoint).map(p => p.x + "," + p.y).join(" ")}
           fill="none" stroke={actor.color} strokeWidth={2.5} strokeDasharray="6 5"/>}
-        {drawing && hover && <circle cx={screenPoint(hover).x} cy={screenPoint(hover).y} r={7}
+        {(drawing || placing) && hover && <circle cx={screenPoint(hover).x} cy={screenPoint(hover).y} r={7}
           fill={legStart && !nextLeg ? "#ad322c" : actor.color} stroke="white" strokeWidth={2}/>}
       </svg>
-      {!drawing && !selected && <ScenarioTrafficLights signals={signals} stateAt={stateAt} time={time}
+      {!pending && !selected && <ScenarioTrafficLights signals={signals} stateAt={stateAt} time={time}
         vi={vi} width={size.width} height={size.height} screenPoint={screenPoint} metresToPixels={metresToPixels}
         focus={lightId ?? violation?.signal.id ?? (warning?.kind === "freezing" ? "" : nextLight ?? "")}
         onSelect={id => setLightId(id === lightId ? "" : id)}
         editor={playing || readOnly ? undefined : { content, preview: simulation, onChange }}/>}
       {markers.map((marker, index) => {
+        if (marker.id === action?.actorId && (placing || action.spawn != null)) return null;
         const avatar = marker.kind === "pedestrian" ? pedestrianImage(marker.blueprint) : vehicleImage(marker.blueprint);
         const description = marker.label + " · " + Number(kmh(marker).toFixed(2)) + " km/h";
         const liveSpeed = speedLabel(marker, marker.actual);
@@ -570,12 +613,23 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           if (!readOnly && value !== selected.speed) onChange(changeCanvasSpeed(content, actor, value));
         }}/>}
     </div>
-    {!drawing && hasWalker && !walkways ? <div className="rc-guide" role={nav === null ? "alert" : "status"}>
+    {action && !placing && <VehicleEventEditor content={content} draft={action} points={points} vi={vi}
+      setDraft={setAction} place={() => { setPickingSpawn(true); seek(0); }} cancel={closeAction}
+      save={() => {
+        const next = saveVehicleEvent(content, action, points);
+        if (next === content || readOnly) return;
+        onChange(next);
+        closeAction();
+        seek(0);
+      }} />}
+    {placing && <div className="rc-guide" role={hint ? "alert" : "status"}>{hint ||
+      t(`Choose a starting point for ${actor.label} on the road.`, `Chọn điểm xuất phát cho ${actor.label} trên đường.`)}</div>}
+    {!pending && hasWalker && !walkways ? <div className="rc-guide" role={nav === null ? "alert" : "status"}>
       {nav === null ? <>
         {t("Cannot load pedestrian paths.", "Không tải được vùng đi bộ.")}{" "}
         <button type="button" className="rc-primary" onClick={() => setNav(undefined)}>{t("Retry", "Thử lại")}</button>
       </> : t("Loading pedestrian paths…", "Đang tải vùng đi bộ…")}
-    </div> : !drawing && unavailable && <div className="rc-guide" role="alert">
+    </div> : !pending && unavailable && <div className="rc-guide" role="alert">
       {unavailable.label} · {unavailable.kind === "pedestrian" ? blockedWalk :
         t("Route unavailable. Please redraw on connected roads.", "Tuyến bị đứt. Hãy vẽ lại trên các đường nối nhau.")}
     </div>}
@@ -609,7 +663,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       <button type="button" aria-label={t("Reset preview", "Về đầu bản xem trước")} title={t("Reset preview", "Về đầu bản xem trước")}
         onClick={() => seek(0)}><Icon name="refresh" size={16}/></button>
     </div>}
-    {!comparison && <div className="rc-timeline">
+    {!comparison && !action && <div className="rc-timeline">
       <time>{formatTime(time)}</time>
       <input type="range" min={0} max={duration || 1} step="any" value={time}
         aria-label={t("Preview time", "Thời gian xem trước")} disabled={!canPlay || !duration}
@@ -624,6 +678,10 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       </button>
     </div>}
   </section>
+    {!readOnly && <ScenarioMapEvents content={content} time={time} duration={duration} vi={vi}
+      preview={simulation} issues={simulation.vehicleEventIssues} disabled={pending} edit={startAction}
+      seek={at => { setSpeedId(""); setLightId(null); seek(at, true); }}
+      onChange={next => { onChange(next); seek(0); }} />}
     {renderPlayback?.({ time, duration, simulation, drivers, markings: planner.markings, valid, warning })}
   </>;
 }

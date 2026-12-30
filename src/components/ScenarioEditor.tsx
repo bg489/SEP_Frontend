@@ -335,7 +335,7 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
           <div aria-live="polite">
             {ready ? <span className="sc-ready"><Icon name="circle-check" size={19} />{t("Ready to publish", "Sẵn sàng xuất bản")}</span>
             : busy ? t("Please wait…", "Vui lòng chờ…")
-            : drawing ? t("Finish drawing the route.", "Hãy vẽ xong tuyến đường.")
+            : drawing ? t("Apply or cancel your map changes.", "Áp dụng hoặc hủy thay đổi trên bản đồ.")
             : !speedValid ? t("Check the selected speed.", "Kiểm tra tốc độ đã nhập.")
             : routeIssue || (invalidConditions ? t("Check the simulation time.", "Kiểm tra thời gian mô phỏng.")
             : !nameValid ? t("Enter a scenario name.", "Nhập tên kịch bản.") : "")}
