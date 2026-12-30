@@ -131,8 +131,12 @@ export function npcCapacityIssue(content: TeamObject, vi: boolean, adding = true
   if (actors.length + Number(adding) > 50) {
     return vi ? "Kịch bản đã có đủ 50 đối tượng." : "The scenario has reached its limit of 50 actors.";
   }
+  return eventCapacityIssue(content, vi, adding);
+}
+
+export function eventCapacityIssue(content: TeamObject, vi: boolean, adding = true, placingId?: string) {
   const events = Array.isArray(content.events) ? content.events.map(teamObject) : [];
-  const unplaced = actors.filter(actor =>
+  const unplaced = castMembers(content).filter(actor => actor.id !== placingId &&
     (actor.type === "vehicle" || actor.type === "pedestrian") && !actor.spawn
     && !events.some(event => event.actor_ref === actor.id
       && event.type === (actor.type === "vehicle" ? "vehicle_crossing" : "pedestrian_crossing")));
@@ -160,7 +164,7 @@ export function withoutRouteFor(content: TeamObject, id: string): TeamObject {
 }
 
 // Removing a crossing or actor also invalidates actions triggered by that event.
-function removeActions(content: TeamObject, shouldRemove: (action: TeamObject) => boolean) {
+export function removeActions(content: TeamObject, shouldRemove: (action: TeamObject) => boolean) {
   const actions = Array.isArray(content.events) ? content.events.map(teamObject) : [];
   const removed = new Set(actions.filter(shouldRemove));
   let previousSize = -1;
@@ -215,6 +219,6 @@ export function changeTown(content: TeamObject, name: string, count?: number): T
       return unplaced;
     }),
     events: removeActions(content, event =>
-      ["vehicle_crossing", "pedestrian_crossing"].includes(teamString(event.type))),
+      ["vehicle_crossing", "pedestrian_crossing", "lead_vehicle_brake", "vehicle_cut_in", "traffic_light_override"].includes(teamString(event.type))),
   };
 }

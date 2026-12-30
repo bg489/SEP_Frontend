@@ -2,6 +2,7 @@ import { teamObject, teamString, type TeamObject, type TeamJson } from "./teamCo
 import { mapDistance, mapLocation, mapNumber, type MapPoint } from "./teamMapGeometry";
 import type { TeamSpawnPoint } from "./teamReferenceData";
 import { maxTrajectoryPoints, readTrajectorySpeed, defaultEgoBlueprint } from "./teamTrajectoryDraft";
+import { eventSeconds } from "./scenarioVehicleEvents";
 import { clearTimedSpeed, egoSpeedSettings } from "./scenarioPlayback";
 
 const list = (value: TeamJson | undefined) => Array.isArray(value) ? value : [];
@@ -29,6 +30,10 @@ export function scenarioRouteIssue(content: TeamObject, vi = false): string | nu
     const id = teamString(legacy.id, "NPC");
     return vi ? `Chọn ${id} và vẽ lại tuyến cũ để lưu theo định dạng mới.`
       : `Select ${id} and redraw its old route to save it in the new format.`;
+  }
+  const timeout = mapNumber(teamObject(content.execution).timeout_s, teamObject(content.parameters)) ?? 15;
+  if (events(content).some(event => (eventSeconds(content, event) ?? -1) >= timeout)) {
+    return vi ? "Đặt thời điểm kích hoạt trước khi hết giờ." : "All events must start before the time limit.";
   }
   return null;
 }
