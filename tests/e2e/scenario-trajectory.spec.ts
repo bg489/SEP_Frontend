@@ -52,6 +52,103 @@ test('draws a detour for a goal behind Ego and saves only sparse via points', as
   });
 });
 
+test('places an NPC on the map and saves, edits and removes real brake and cut-in actions', async ({ workspace: page, backend }) => {
+  const map = await openDraft(page);
+  await page.locator('.sc-npc .sc-pick-value').click();
+  const picker = page.getByRole('dialog');
+  await picker.getByRole('searchbox').fill('Ford Mustang');
+  await picker.getByRole('button', { name: 'Ford Mustang' }).click();
+  const vehicle = map.getByRole('button', { name: 'Vehicle event' });
+  const save = page.getByRole('button', { name: 'Save & Validate' });
+  await vehicle.click();
+  const drawing = map.locator('svg.drawing');
+  const dot = drawing.locator(':scope > circle[stroke="#105339"]').nth(1);
+  await drawing.click({ position: { x: Number(await dot.getAttribute('cx')), y: Number(await dot.getAttribute('cy')) } });
+  const editor = map.getByRole('group', { name: 'Vehicle event' });
+  await expect(save).toBeDisabled();
+  await editor.getByLabel('Trigger time').fill('60');
+  await expect(editor.getByRole('button', { name: 'Add event' })).toBeDisabled();
+  await editor.getByLabel('Trigger time').fill('1');
+  await editor.getByLabel('Deceleration').fill('7');
+  await editor.getByRole('button', { name: 'Add event' }).click();
+  const events = page.getByRole('region', { name: 'Map events' });
+  await expect(events).toContainText('Lead vehicle brake');
+  await scrub(map, 2);
+  const npc = map.getByRole('button', { name: /^Speed · NPC 1/ });
+  expect(Number(await npc.getAttribute('data-speed'))).toBeCloseTo(4.8, 1);
+  await save.click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
+    actors: [{ id: 'npc_1', spawn: { spawn_point_index: 1 }, initial_speed_kmh: 30, behavior: 'scripted' }],
+    events: [{ type: 'lead_vehicle_brake', actor_ref: 'npc_1', trigger: { type: 'simulation_time', time_s: 1 },
+      params: { deceleration_ms2: 7, target_speed_kmh: 0 } }],
+  });
+  await events.getByRole('button', { name: /Edit · Lead/ }).click();
+  await editor.getByLabel('Trigger time').fill('5');
+  await editor.getByRole('button', { name: 'Update event' }).click();
+  await vehicle.click();
+  await editor.getByRole('button', { name: 'Vehicle cut-in' }).click();
+  await editor.getByLabel('Approach from').selectOption('left');
+  await editor.getByLabel('Gap ahead').fill('14');
+  await editor.getByRole('button', { name: 'Add event' }).click();
+  await events.getByRole('button', { name: /Remove · Lead/ }).click();
+  await save.click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  expect(backend.drafts.get(ids.draft)?.content.events).toEqual([
+    { id: 'cut_in_1', type: 'vehicle_cut_in', actor_ref: 'npc_1', trigger: { type: 'simulation_time', time_s: 2 },
+      params: { side: 'left', cut_in_gap_m: 14, lane_change_duration_s: 2 } },
+  ]);
+});
+
+test('Town 4 previews a left cut-in followed by braking on the same NPC', async ({ workspace: page, backend }) => {
+  const points = [
+    { index: 8, x: 262.966, y: -391.843, z: 0.282, yaw: -179.57 },
+    { index: 9, x: 260.392, y: -395.363, z: 0.282, yaw: -179.57 },
+    { index: 207, x: 158.488, y: -396.158, z: 0.482, yaw: -179.499 },
+  ];
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = { ...draft.content, map: { name: 'Town04' },
+    route: { start: { spawn_point_index: 9 }, goal: { spawn_point_index: 207 } },
+    ego_vehicle: { blueprint: 'vehicle.tesla.model3', target_speed_kmh: 50 } };
+  await page.route('**/api/v1/reference/maps/Town04', route => route.fulfill({
+    json: { mapName: 'Town04', carlaVersion: '0.9.16', spawnPointCount: 372, spawnPoints: points },
+  }));
+  const map = await openDraft(page);
+  await page.locator('.sc-npc .sc-pick-value').click();
+  const picker = page.getByRole('dialog');
+  await picker.getByRole('searchbox').fill('Audi A2');
+  await picker.getByRole('button', { name: 'Audi A2' }).click();
+  const add = map.getByRole('button', { name: 'Vehicle event' });
+  await add.click();
+  const drawing = map.locator('svg.drawing');
+  const dot = drawing.locator(':scope > circle[stroke="#105339"]').first();
+  await drawing.click({ position: { x: Number(await dot.getAttribute('cx')), y: Number(await dot.getAttribute('cy')) } });
+  const editor = map.getByRole('group', { name: 'Vehicle event' });
+  await editor.getByRole('button', { name: 'Vehicle cut-in' }).click();
+  await editor.getByLabel('Initial speed').fill('50');
+  await editor.getByRole('button', { name: 'Add event' }).click();
+  await add.click();
+  await editor.getByLabel('Trigger time').fill('4');
+  await editor.getByRole('button', { name: 'Add event' }).click();
+  const events = page.getByRole('region', { name: 'Map events' });
+  await expect(events.getByRole('alert')).toHaveCount(0);
+  const npc = map.getByRole('button', { name: /^Speed · NPC 1/ });
+  await events.getByRole('button', { name: '2 s', exact: true }).click();
+  await expect(map.getByRole('slider', { name: 'Preview time' })).toHaveValue('2');
+  const merging = Number(await npc.getAttribute('data-speed'));
+  expect(merging).toBeGreaterThan(50);
+  await events.getByRole('button', { name: '4 s', exact: true }).click();
+  await expect(npc).toHaveAttribute('data-speed', '50.00');
+  await scrub(map, 4.5);
+  expect(Number(await npc.getAttribute('data-speed'))).toBeCloseTo(39.2, 1);
+  await page.getByRole('button', { name: 'Save & Validate' }).click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
+    actors: [{ id: 'npc_1', spawn: { spawn_point_index: 8 }, behavior: 'scripted', initial_speed_kmh: 50 }],
+    events: [{ type: 'vehicle_cut_in', trigger: { time_s: 2 } }, { type: 'lead_vehicle_brake', trigger: { time_s: 4 } }],
+  });
+});
+
 test('draws independent paths, edits each speed, and saves both vehicles', async ({ workspace: page, backend }) => {
   const map = await openDraft(page);
   async function select(which: string, model: string) {
@@ -93,12 +190,15 @@ test('draws independent paths, edits each speed, and saves both vehicles', async
   await expect(page.getByRole('button', { name: 'Save & Validate' })).toBeDisabled();
   await speed.fill('45');
   await speed.press('Enter');
+  await scrub(map, 0.5);
   await map.getByRole('button', { name: /^Speed · NPC 1/ }).click();
   await speed.fill('20');
   await map.getByRole('button', { name: 'Increase speed' }).click();
   await expect(speed).toHaveValue('21');
   await expectSpeedCardToFit();
   await map.getByRole('button', { name: 'Close' }).click();
+  await scrub(map, 0);
+  await expect(map.getByRole('button', { name: /^Speed · NPC 1/ })).toHaveAttribute('data-speed', '21.00');
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
   const saved = backend.drafts.get(ids.draft)?.content;
@@ -107,8 +207,9 @@ test('draws independent paths, edits each speed, and saves both vehicles', async
     route: { start: { spawn_point_index: 0 }, waypoints: [{ spawn_point_index: 1 }], goal: { spawn_point_index: 2 }, speed_limit_kmh: 45 },
     actors: [{ blueprint: 'vehicle.ford.mustang', spawn: { spawn_point_index: 3 }, behavior: 'scripted' }],
     events: [{ type: 'vehicle_crossing', actor_ref: 'npc_1', params: { speed_kmh: 21, destination: { spawn_point_index: 5 } } }],
-    extensions: { canvasRoutes: { npc_1: [{ spawn_point_index: 4 }] } },
   });
+  expect(saved).not.toHaveProperty('extensions.canvasRoutes');
+  expect(saved).not.toHaveProperty('extensions.canvasPlayback.speeds');
   expect(saved).not.toHaveProperty('actors.0.route');
 });
 
@@ -392,12 +493,20 @@ test('Town 10 accepts a pedestrian crossing on the two-lane road and saves its t
   await expect(warning).toHaveCount(0);
   await expect(apply).toBeEnabled();
   await apply.click();
+  await scrub(map, 0.3);
+  const walker = map.getByRole('button', { name: /^Speed · NPC 1/ });
+  await walker.click();
+  const speed = map.getByRole('spinbutton', { name: 'Speed' });
+  await speed.fill('2.1');
+  await speed.press('Enter');
+  await scrub(map, 0);
+  await expect(walker).toHaveAttribute('data-speed', '2.10');
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
   expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
     map: { name: 'Town10HD' },
     actors: [{ type: 'pedestrian', spawn: { y: expect.closeTo(59.5, 0) } }],
-    events: [{ type: 'pedestrian_crossing', params: { sync: { point: { y: expect.closeTo(78, 0) } } } }],
+    events: [{ type: 'pedestrian_crossing', params: { speed_ms: 2.1, sync: { point: { y: expect.closeTo(78, 0) } } } }],
   });
 });
 
@@ -408,44 +517,39 @@ async function scrub(map: Locator, time: number) {
   }, time);
 }
 
-test('a paused speed change preserves the approach and accelerates only from the selected instant', async ({ workspace: page, backend }) => {
+test('a paused speed edit applies to the whole route and replaces legacy timing data on save', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
-  draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } } };
+  draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } },
+    extensions: { future: { retained: true }, canvasPlayback: { speeds: [{ id: 'ego', at: 1, speed: 80 }] } } };
   const map = await openDraft(page);
   const ego = map.getByRole('button', { name: /^Speed · Ego/ });
   const clock = map.getByRole('slider', { name: 'Preview time' });
-  await page.clock.install();
-  await map.getByRole('button', { name: 'Play', exact: true }).click();
-  await page.clock.runFor(1500);
-  await map.getByRole('button', { name: 'Pause' }).click();
-  const at = Number(await clock.inputValue());
-  const before = await ego.getAttribute('data-distance');
-  expect(at).toBeGreaterThan(0);
+  await scrub(map, 1.5);
+  await expect(ego).toHaveAttribute('data-speed', '30.00');
   await ego.click();
   const input = map.getByRole('spinbutton', { name: 'Speed' });
+  await expect(map.locator('.rc-speed')).toContainText('Whole route');
   await input.fill('55');
   await input.press('Enter');
-  expect(Number(await clock.inputValue())).toBeCloseTo(at, 5);
-  await expect(ego).toHaveAttribute('data-distance', before!);
-  await expect(ego).toHaveAttribute('data-speed', '30.00');
-  await scrub(map, at - 0.5);
-  await expect(ego).toHaveAccessibleName('Speed · Ego · 30 km/h');
-  await expect(ego).toHaveAttribute('data-speed', '30.00');
-  await scrub(map, at + 0.5);
-  await expect(ego).toHaveAccessibleName('Speed · Ego · 55 km/h');
-  const speed = Number(await ego.getAttribute('data-speed'));
-  expect(speed).toBeGreaterThan(30);
-  expect(speed).toBeLessThan(55);
+  await expect(clock).toHaveValue('1.5');
+  for (const at of [1.5, 0, 0.5, 2]) {
+    await scrub(map, at);
+    await expect(ego).toHaveAccessibleName('Speed · Ego · 55 km/h');
+    await expect(ego).toHaveAttribute('data-speed', '55.00');
+    expect(Number(await ego.getAttribute('data-distance'))).toBeCloseTo(55 / 3.6 * at, 2);
+  }
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
-  expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
-    ego_vehicle: { target_speed_kmh: 30 },
+  const saved = backend.drafts.get(ids.draft)?.content;
+  expect(saved).toMatchObject({
+    ego_vehicle: { initial_speed_kmh: 55, target_speed_kmh: 55 },
     route: { speed_limit_kmh: 55 },
-    extensions: { future: { retained: true }, canvasPlayback: { speeds: [{ id: 'ego', at: expect.closeTo(at, 5), speed: 55 }] } },
+    extensions: { future: { retained: true } },
   });
+  expect(saved).not.toHaveProperty('extensions.canvasPlayback');
 });
 
-test('a timed stop can freeze Ego before the destination and a new speed clears it', async ({ workspace: page, backend }) => {
+test('scrubbing cannot bypass the minimum speed or create a timed Ego stop', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } } };
   const map = await openDraft(page);
@@ -454,18 +558,101 @@ test('a timed stop can freeze Ego before the destination and a new speed clears 
   await scrub(map, 1);
   await ego.click();
   await input.fill('0');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('button', { name: 'Save & Validate' })).toBeDisabled();
+  await input.fill('25');
   await input.press('Enter');
-  await scrub(map, 20);
-  await expect(map).toHaveAttribute('data-risk', 'freezing');
-  await expect(map.getByRole('alert')).toContainText('Vehicle freezing');
-  await expect(ego).toHaveAttribute('data-speed', '0.00');
-  await scrub(map, 6);
-  await ego.click();
-  await input.fill('30');
-  await input.press('Enter');
+  await scrub(map, 0);
+  await expect(ego).toHaveAttribute('data-speed', '25.00');
   await scrub(map, 20);
   await expect(map.getByRole('alert')).toHaveCount(0);
   expect(Number(await ego.getAttribute('data-distance'))).toBeGreaterThan(50);
+});
+
+test('Town 3 catches an early red after a green override and clears the warning on rewind', async ({ workspace: page, backend }) => {
+  const spawnPoints = [
+    { index: 46, x: 9.185, y: -101.743, z: 0.275, yaw: -88.586 },
+    { index: 238, x: 6.64, y: -156.769, z: 0.275, yaw: -88.586 },
+    { index: 94, x: 42.847, y: -193.132, z: 0.275, yaw: 1.44 },
+  ];
+  await page.route('**/api/v1/reference/maps/Town03', route => route.fulfill({
+    json: { mapName: 'Town03', carlaVersion: '0.9.16', spawnPointCount: 265, spawnPoints },
+  }));
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = {
+    ...draft.content, map: { name: 'Town03' }, execution: { timeout_s: 15, warmup_s: 2 },
+    route: { start: { spawn_point_index: 46 }, waypoints: [{ spawn_point_index: 238 }], goal: { spawn_point_index: 94 } },
+    ego_vehicle: { blueprint: 'vehicle.tesla.model3', initial_speed_kmh: 60, target_speed_kmh: 60 },
+    events: [
+      { id: 'light_1', type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 0 },
+        params: { target: 'next_on_route', state: 'green', duration_s: 10 } },
+      { id: 'light_2', type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 0.874 },
+        params: { target: 'next_on_route', state: 'red', duration_s: 47 } },
+    ],
+  };
+  const map = await openDraft(page);
+  await scrub(map, 1.5);
+  await expect(map.getByRole('alert')).toHaveCount(0);
+  await scrub(map, 2.4);
+  await expect(map.getByRole('alert')).toContainText('Traffic-light violation #2020');
+  await expect(map.getByRole('slider', { name: 'Preview time' })).toHaveValue('2.1');
+  await scrub(map, 0.5);
+  await expect(map.getByRole('alert')).toHaveCount(0);
+  await scrub(map, 8);
+  await expect(map).toHaveAttribute('data-risk', 'red_light');
+});
+
+test('Town 3 keeps the second light at its own junction when Ego slows down', async ({ workspace: page, backend }) => {
+  const town = [
+    { index: 46, x: 9.185, y: -101.743, z: 0.275, yaw: -88.586 },
+    { index: 237, x: 10.139, y: -146.583, z: 0.275, yaw: -88.586 },
+    { index: 51, x: 128.564, y: -190.4, z: 0.275, yaw: 0 },
+    { index: 53, x: 150.919, y: -162.626, z: 4.518, yaw: 90.996 },
+    { index: 54, x: 149.958, y: -102.336, z: 8.306, yaw: 90.996 },
+  ];
+  await page.route('**/api/v1/reference/maps/Town03', route => route.fulfill({
+    json: { mapName: 'Town03', carlaVersion: '0.9.16', spawnPointCount: 265, spawnPoints: town },
+  }));
+  const point = (spawn_point_index: number) => ({ spawn_point_index });
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = {
+    ...draft.content, map: { name: 'Town03' }, execution: { timeout_s: 60, warmup_s: 2 },
+    route: { start: point(46), waypoints: [
+      // The map editor inserts the turning point so CARLA takes the road past #2013.
+      point(237), { x: 13.163902, y: -190.441315, z: 0 }, point(51), point(53),
+    ], goal: point(54), speed_limit_kmh: 60 },
+    ego_vehicle: { blueprint: 'vehicle.tesla.model3', initial_speed_kmh: 60, target_speed_kmh: 60 },
+    actors: [], events: ['green', 'red'].map((state, i) => ({
+      id: 'light_' + (i + 1), type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 3 * i },
+      params: { target: 'next_on_route', state, duration_s: i ? 10 : 60 },
+    })),
+  };
+  const map = await openDraft(page);
+  const list = page.getByRole('region', { name: 'Map events' });
+  const convert = list.getByRole('button', { name: 'Use position' });
+  await expect(convert).toHaveCount(2);
+  await convert.first().click();
+  await convert.click();
+  await expect(list).toContainText('Traffic light #2013');
+  await expect(list).toContainText('Ego ≤ 32.3 m');
+  await expect(list.getByRole('button', { name: '≈ 3 s' })).toBeEnabled();
+  await map.getByRole('button', { name: /^Speed · Ego/ }).click();
+  const speed = map.getByRole('spinbutton', { name: 'Speed' });
+  await speed.fill('30');
+  await speed.press('Enter');
+  await scrub(map, 3);
+  await expect(map.locator('[data-light="2020"]')).toHaveAttribute('data-color', 'green');
+  await list.getByRole('button', { name: '≈ 6 s' }).click();
+  await expect(map.getByRole('slider', { name: 'Preview time' })).toHaveValue('6');
+  await expect(map.locator('[data-light="2013"]')).toHaveAttribute('data-color', 'red');
+  await page.getByRole('button', { name: 'Save & Validate' }).click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  expect(backend.drafts.get(ids.draft)?.content).toMatchObject({ events: [
+    { id: 'light_1', trigger: { type: 'ego_distance_to_location', location: { x: 9.632, y: -126.055, z: 0 } },
+      params: { target: 'next_on_route', state: 'green', duration_s: 60 } },
+    { id: 'light_2', trigger: { type: 'ego_distance_to_location', location: { x: 11.064, y: -184.058, z: 0 } },
+      params: { target: 'next_on_route', state: 'red', duration_s: 10 } },
+  ] });
 });
 
 test('Ego running through a late red pauses the editable map at the affected signal', async ({ workspace: page, backend }) => {
@@ -482,7 +669,7 @@ test('Ego running through a late red pauses the editable map at the affected sig
   await expect(map.getByRole('alert')).toHaveCount(0);
 });
 
-test('a forced red stops Ego, changing to green mid-count releases it and seeking restores the old phase', async ({ workspace: page, backend }) => {
+test('map overrides target Ego’s next light, stop and release Ego, and save executable CARLA events', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, route: { start: { spawn_point_index: 6 }, goal: { spawn_point_index: 7 } } };
   const map = await openDraft(page);
@@ -492,20 +679,18 @@ test('a forced red stops Ego, changing to green mid-count releases it and seekin
   await expect(timer).toHaveValue('10');
   await map.locator('[data-light="389"]').click();
   const other = map.getByRole('group', { name: 'Traffic light 389' });
-  const otherTimer = other.getByRole('textbox');
-  await expect(otherTimer).toHaveValue('30');
-  await otherTimer.fill('12');
-  await other.getByRole('button', { name: 'Green' }).click();
-  await expect(otherTimer).toHaveValue('12');
-  await expect(other).toHaveAttribute('data-color', 'green');
-  await expect(map.locator('[data-light="387"]')).toHaveAttribute('data-color', 'red');
+  await expect(other.getByRole('textbox')).toHaveCount(0);
+  await expect(other.getByRole('button', { name: 'Green' })).toBeDisabled();
+  await expect(other).toContainText('#387');
   await map.locator('[data-light="387"]').click();
   await panel.getByRole('button', { name: 'Red' }).click();
   await timer.fill('999');
+  await expect(timer).toHaveAttribute('aria-invalid', 'true');
+  await timer.fill('120');
   await timer.press('Enter');
-  await expect(timer).toHaveValue('999');
+  await expect(timer).toHaveValue('120');
   await scrub(map, 8);
-  await expect(timer).toHaveValue('991');
+  await expect(timer).toHaveValue('112');
   await expect(ego).toHaveAttribute('data-speed', '0.00');
   const stopped = Number(await ego.getAttribute('data-distance'));
   expect(stopped).toBeGreaterThan(19);
@@ -516,25 +701,26 @@ test('a forced red stops Ego, changing to green mid-count releases it and seekin
   await expect(timer).toHaveValue('7');
   await expect(ego).toHaveAttribute('data-speed', '0.00');
   await scrub(map, 10);
-  await expect(timer).toHaveValue('5');
+  await expect(panel).toHaveAttribute('data-color', 'green');
   expect(Number(await ego.getAttribute('data-distance'))).toBeGreaterThan(stopped);
   await scrub(map, 7);
-  await expect(timer).toHaveValue('992');
+  await expect(timer).toHaveValue('113');
   await expect(panel).toHaveAttribute('data-color', 'red');
   await scrub(map, 15);
-  await expect(panel).toHaveAttribute('data-color', 'yellow');
-  await expect(timer).toHaveValue('3');
+  await expect(map.locator('[data-light="387"]')).toHaveAttribute('data-color', 'red');
+  await scrub(map, 7);
   await map.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(timer).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Yellow' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Red' })).toBeDisabled();
   await map.getByRole('button', { name: 'Pause' }).click();
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
   expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
-    events: [],
-    extensions: { canvasPlayback: { lights: [
-      { id: '387', at: 0, color: 'red', seconds: 999 },
-      { id: '387', at: 8, color: 'green', seconds: 7 },
-    ] } },
+    events: [
+      { type: 'traffic_light_override', trigger: { type: 'ego_distance_to_location', distance_m: expect.any(Number) },
+        params: { target: 'next_on_route', state: 'red', duration_s: 120 } },
+      { type: 'traffic_light_override', trigger: { type: 'after_event', event_ref: 'light_1', delay_s: 8 },
+        params: { target: 'next_on_route', state: 'green', duration_s: 7 } },
+    ],
   });
 });

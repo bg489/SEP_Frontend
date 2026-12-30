@@ -96,13 +96,13 @@
     },
     "route": {
       "start": {
-        "spawn_point_index": 7
+        "spawn_point_index": 9
       },
       "goal": {
         "spawn_point_index": 45
       },
       "speed_limit_kmh": 90,
-      "goal_tolerance_m": 10
+      "goal_tolerance_m": 5
     },
     "ego_vehicle": {
       "blueprint": "vehicle.tesla.model3",
@@ -115,7 +115,7 @@
         "type": "vehicle",
         "blueprint": "vehicle.audi.a2",
         "spawn": {
-          "spawn_point_index": 6
+          "spawn_point_index": 8
         },
         "initial_speed_kmh": 80,
         "behavior": "scripted"
@@ -130,7 +130,7 @@
     },
     "execution": {
       "seed": 7,
-      "timeout_s": 90
+      "timeout_s": 200
     },
     "events": [
       {
@@ -139,7 +139,7 @@
         "trigger": {
           "type": "ego_distance_to_location",
           "location": {
-            "spawn_point_index": 205
+            "spawn_point_index": 207
           },
           "distance_m": 45
         },
@@ -190,7 +190,7 @@
         "spawn_point_index": 296
       },
       "speed_limit_kmh": 130,
-      "goal_tolerance_m": 10
+      "goal_tolerance_m": 5
     },
     "ego_vehicle": {
       "blueprint": "vehicle.tesla.model3",
@@ -218,7 +218,7 @@
     ],
     "traffic": {
       "npc_vehicles": {
-        "count": 10
+        "count": 0
       }
     },
     "execution": {

@@ -16,7 +16,7 @@ describe("campaign demo", () => {
       ["E", 10, [40, 0, 10, 1, 0], 4, 2],
       ["F", 4, [40, 3, expect.closeTo(3.011632947, 8), 0, 6.4], 0, 0],
       ["G", 5, [60, 0, 10, 2, 0], 0, 0],
-      ["H", 5, [30, 0, 10, 0, 0], 0, 0],
+      ["H", 5, [30, 0, 10, 1, 0], 0, 0],
     ]);
     expect(initialCampaigns.map(({ name, scenarioIds }) => [name, scenarioIds])).toEqual([
       ["Urban traffic", ["A", "B", "C", "D"]],
@@ -41,10 +41,15 @@ describe("campaign demo", () => {
   it("distinguishes peak NPC count from total traffic and keeps the light commands in sync", () => {
     for (const scenario of demoScenarios) {
       const { actors, content } = createDemoScene(scenario);
+      expect(content.extensions).toBeUndefined();
       const [, peak, ttc, lights] = scenario.values;
       expect(peak).toBeLessThanOrEqual(actors.length);
       if (!actors.length) expect(ttc).toBe(10);
       const events = content.events as { type: string }[];
+      if (scenario.id === "A") expect(events).toContainEqual(expect.objectContaining({
+        type: "lead_vehicle_brake", actor_ref: "npc_1", trigger: { type: "simulation_time", time_s: 3 },
+        params: { deceleration_ms2: 6, target_speed_kmh: 5 },
+      }));
       expect(events.filter(e => e.type === "traffic_light_override")).toHaveLength(lights);
     }
     const crossing = demoScenarios.find(s => s.id === "E")!;

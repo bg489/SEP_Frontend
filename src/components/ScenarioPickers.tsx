@@ -111,7 +111,7 @@ export function ScenarioPickers({ content, maps, activeActor, onSelectActor, onC
       };
       const initial = defaultRoute(tokens.map, maps.find(m => m.mapName === tokens.map)?.spawnPointCount);
       const route = teamObject(content.route);
-      if (npcs.some(actor => actor.spawn) || Array.isArray(route.waypoints)
+      if (npcs.some(actor => actor.spawn) || Array.isArray(route.waypoints) || (Array.isArray(content.events) && content.events.length > 0)
         || teamObject(route.start).spawn_point_index !== initial.start.spawn_point_index
         || teamObject(route.goal).spawn_point_index !== initial.goal.spawn_point_index) {
         return showDialog({

@@ -53,7 +53,11 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
   const yawPerMetre = Math.tan(35 * Math.PI / 180) * 180 / (Math.PI * 1.2 * extent);
   const goal = ego.path[ego.path.length - 1];
   const end = Math.min(duration, motion.arrival ?? duration);
-  const startTick = Math.max(0, Math.ceil(simulation.warmup * previewHz - epsilon));
+  const warmupTicks = Math.max(0, Math.ceil(simulation.warmup * previewHz - epsilon));
+  // The worker holds Ego still during warm-up. The map's clock starts at
+  // release, so both signal overrides and stop-line crossings start at t=0.
+  // Keep the existing grace period for lane invasion and freezing.
+  const startTick = rules.redLight && stops.length ? 0 : warmupTicks;
   const endTick = Math.floor(end * previewHz + epsilon);
   let previous = motion.positionAt(Math.max(0, startTick - 1) / previewHz);
   let footprint = previous;
@@ -65,7 +69,8 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
     const at = tick / previewHz;
     const pose = motion.positionAt(at);
     if (!pose) break;
-    if (stripes && footprint && pose.distance > footprint.distance) {
+    if (tick < warmupTicks) footprint = pose;
+    else if (stripes && footprint && pose.distance > footprint.distance) {
       // GRP joins can change bearing by 35° in a single frame. Anticipate
       // the next two ticks when the turn would otherwise be too sharp, then
       // enforce the same steering limit from the previous pose.
@@ -108,7 +113,7 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
     // is still on it. Only consider the signal controlling this approach.
     const passed = stops[next - 1];
     const stop = passed && passed.distance >= pose.distance - epsilon ? passed : stops[next];
-    if (rules.freezing && speed < stillSpeed && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
+    if (tick >= warmupTicks && rules.freezing && speed < stillSpeed && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
         !pending && !(stop && stop.distance - front <= 2 && simulation.stateAt(stop.signal, at).color === "red")) {
       // Subtract integer ticks so equality with a fractional threshold stays exact.
       stillSinceTick ??= tick;

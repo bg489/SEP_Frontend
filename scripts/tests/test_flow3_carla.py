@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 with patch.object(sys, "path", [str(SCRIPTS), str(SCRIPTS.parents[1] / "Backend" / "tools"), *sys.path]):
@@ -107,6 +107,26 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(max(row["t"] for row in rows if row["kind"] == "tick"), t)
         self.assertFalse(any(row.get("post_stop") for row in rows))
 
+    def test_scripted_cut_in_yields_to_the_next_brake_on_the_same_tick(self):
+        world = fixtures.FakeCarla()
+        actor = MagicMock(id=5, type_id="vehicle.audi.a2")
+        actor.get_location.return_value = fixtures.Vector(20, -3.5)
+        actor.get_velocity.return_value = MagicMock(x=10, y=0, z=0, length=lambda: 10)
+        world.world.try_spawn_actor.side_effect = [world.ego, actor]
+        rows = world.record(goal_m=60, oracle_config=ORACLE,
+            actors=[{"id": "npc_1", "type": "vehicle", "blueprint": "vehicle.audi.a2",
+                     "behavior": "scripted", "initial_speed_kmh": 36, "spawn": {"x": 20, "y": -3.5, "z": 0}}],
+            events=[{"id": "cut_in_1", "type": "vehicle_cut_in", "actor_ref": "npc_1",
+                     "trigger": {"type": "simulation_time", "time_s": 1},
+                     "params": {"side": "left", "cut_in_gap_m": 12, "lane_change_duration_s": 2}},
+                    {"id": "brake_1", "type": "lead_vehicle_brake", "actor_ref": "npc_1",
+                     "trigger": {"type": "simulation_time", "time_s": 3},
+                     "params": {"deceleration_ms2": 6, "target_speed_kmh": 0}}])
+        actions = [(r["event_id"], r["t"]) for r in rows if r.get("type") == "scenario_action"]
+        self.assertEqual(actions, [("cut_in_1", 2), ("brake_1", 4)])  # one second warmup
+        self.assertGreater(actor.enable_constant_velocity.call_count, 1)
+        self.assertNotIn(True, [call.args[0] for call in actor.set_autopilot.call_args_list])
+
     def test_oracle_radius_does_not_cut_off_the_last_15_metres(self):
         for radius in (5, 15, 100):
             with self.subTest(radius=radius):
@@ -175,6 +195,61 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(ticks[6]["traffic_light"], "green")
         # One second before red, four on red, then strictly over two on green.
         self.assert_stopped(rows, 8.05)
+
+    def test_sensor_ends_many_ticks_before_stop_line_and_phase_is_resampled(self):
+        # Like SCN-00566, the front crosses after CARLA has lost the sensor.
+        # Omit the light from the route index so only the retained actor can identify it.
+        for before, after, disabled in [("Red", "Red", False), ("Green", "Red", False),
+                                        ("Red", "Green", False), ("Red", "Red", True)]:
+            with self.subTest(before=before, after=after, disabled=disabled):
+                world = fixtures.FakeCarla(speed_ms=10)
+                ego = world.ego
+                light = Mock(id=123)
+                light.get_opendrive_id.return_value = "2020"
+                line = fixtures.Transform(fixtures.Vector(30))
+                light.get_affected_lane_waypoints.return_value = [None, Mock(transform=line, lane_width=3.5)]
+                light.get_state.side_effect = lambda: before if ego.x < 24 else after
+                ego.is_at_traffic_light = lambda: 14 <= ego.x <= 20
+                ego.get_traffic_light = lambda: light
+                ego.get_traffic_light_state = light.get_state
+                config = {**ORACLE, "disabledChecks": ["red_light"] if disabled else []}
+                rows = world.record(oracle_config=config)
+                ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+                self.assertEqual(ticks[3.5]["signal_id"], "2020")
+                self.assertEqual(ticks[3.5]["traffic_light"], after.lower())
+                events = [row for row in rows if row.get("type") == "red_light"]
+                if after == "Red":
+                    # At 3.80 s the bumper has crossed. At 4.60 s Ego has driven another 8 m.
+                    self.assertEqual(events, [{"kind": "event", "type": "red_light", "t": 4.6,
+                                               "light_id": 123, "post_stop": False}])
+                else:
+                    self.assertEqual(events, [])
+                if after == "Red" and not disabled:
+                    self.assert_stopped(rows, 4.6)
+                else:
+                    self.assertEqual(rows[-1]["outcome"], "COMPLETED")
+                    self.assertNotIn("signal_id", ticks[5])
+
+    def test_without_sensor_only_a_matching_stop_line_on_the_route_is_used(self):
+        world = fixtures.FakeCarla(speed_ms=10)
+        lights = []
+        # Adjacent lane, overpass, opposing traffic, then the actual stop line.
+        for key, (x, y, z, yaw) in enumerate([(35, 4, 0, 0), (40, 0, 6, 0), (45, 0, 0, 180), (50, 0, 0, 0)]):
+            light = Mock(id=key)
+            line = fixtures.Transform(fixtures.Vector(x, y, z), SimpleNamespace(yaw=yaw))
+            light.get_location.return_value = line.location
+            light.get_opendrive_id.return_value = str(2020 + key)
+            light.get_affected_lane_waypoints.return_value = [Mock(transform=line, lane_width=3.5)]
+            light.get_state.return_value = "Red"
+            lights.append(light)
+        world.world.get_actors.return_value.filter.side_effect = (
+            lambda pattern: lights if pattern.startswith("traffic.") else [])
+        rows = world.record(oracle_config=ORACLE)
+        ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+        self.assertEqual(ticks[2.5]["traffic_light"], "none")
+        self.assertEqual(ticks[3.5]["signal_id"], "2023")
+        self.assertEqual([row["light_id"] for row in rows if row.get("type") == "red_light"], [3])
+        self.assert_stopped(rows, 6.6)
 
     def test_red_light_must_stay_red_after_ego_leaves_the_sensor(self):
         for turns_green, disabled in [(False, False), (True, False), (False, True)]:

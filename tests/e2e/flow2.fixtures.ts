@@ -79,16 +79,17 @@ export const test = base.extend<{ flow2: void }>({
       backend.requests.push(route.request());
       const ready = backend.ready();
       const version = ready.find(row => route.request().url().endsWith(executionPackage(row.scenarioVersionId)))!;
-      // Town01's 387 stop line and a route long enough for the freezing threshold.
+      // Town01's 387 stop line and a parked vehicle on Ego's lane.
       const red = version === ready[3];
-      const frozen = version === ready[4];
+      const blocked = version === ready[4];
       const start = red ? { x: 299.4, y: 133.24, z: 0.3, yaw: 0 } : town01Spawns[0];
       const goal = red ? { x: 335.49, y: 273.743, z: 0.3, yaw: 90 } : { x: 229.014, y: 133.24, z: 0.3, yaw: 0 };
       const resolvedContent = {
         ...content, route: { start, goal }, execution: { timeout_s: 25 },
         ...(red && { events: [{ id: 'red', type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 2.7 },
           params: { state: 'red', duration_s: 12 } }] }),
-        ...(frozen && { extensions: { canvasPlayback: { speeds: [{ id: 'ego', at: 1, speed: 0 }] } } }),
+        ...(blocked && { actors: [{ id: 'npc_1', type: 'vehicle', blueprint: 'vehicle.audi.tt',
+          spawn: { spawn_point_index: 1 }, behavior: 'idle' }] }),
       };
       await route.fulfill({ json: {
         ...version, scenarioStatus: 'ACTIVE', versionStatus: 'READY', runnable: true, issues: [],

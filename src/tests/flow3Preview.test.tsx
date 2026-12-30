@@ -163,7 +163,7 @@ it("bounds concurrent package requests and reuses versions after reordering", as
   expect(result.current.v1.timeoutSeconds).toBe(90);
 });
 
-it("uses the playback acceleration and leaves missing or disabled estimates explicit in Vietnamese", async () => {
+it("ignores legacy speed edits in published previews and identifies missing or disabled estimates in Vietnamese", async () => {
   const client = fixture();
   client.request.mockResolvedValueOnce({ ...scene, resolvedContent: { ...content, actors: [],
     route: { start, goal: content.route.goal },
@@ -173,9 +173,11 @@ it("uses the playback acceleration and leaves missing or disabled estimates expl
     <Flow3Preview client={client} versionId="v1" compact oracle={{ ...oracle, disabledChecks: ["ttc"] }} />
   </LocaleContext.Provider>);
   const slider = await screen.findByRole("slider", { name: "Thời gian xem trước" });
-  fireEvent.change(slider, { target: { value: 2 } });
-  expect(screen.getByText("45.0 km/h")).toBeInTheDocument();
-  expect(screen.getByText("2.50 m/s²")).toBeInTheDocument();
+  for (const value of [2, 0.5, 4]) {
+    fireEvent.change(slider, { target: { value } });
+    expect(screen.getByText("36.0 km/h")).toBeInTheDocument();
+    expect(screen.getByText("0.00 m/s²")).toBeInTheDocument();
+  }
   expect(container.querySelector('[data-check="speeding"]')).toHaveTextContent("Không có dữ liệu");
   expect(container.querySelector('[data-check="ttc"]')).toHaveTextContent("Đã tắt");
 });

@@ -19,11 +19,11 @@ const spawns: Record<string, number[][]> = {
     [261, -74.387, -18.55, 0.275, -90.156],
   ],
   Town04: [
-    [6, 262.914, -384.844, 0.282, -179.57], [7, 260.34, -388.363, 0.282, -179.57],
+    [8, 262.966, -391.843, 0.282, -179.57], [9, 260.392, -395.363, 0.282, -179.57],
     [45, 402.525, -124.738, 0.282, -89.401], [75, -6.299, -187.989, 0.282, 89.775],
     [76, -9.79, -185.575, 0.282, 89.775], [92, -5.905, -87.56, 0.282, 89.775],
     [100, -6.135, -146.16, 0.282, 89.775], [134, -5.329, 50.697, 0.282, 89.711],
-    [205, 158.427, -389.158, 0.482, -179.499], [295, -8.438, 128.214, 0.282, 89.711],
+    [207, 158.488, -396.158, 0.482, -179.499], [295, -8.438, 128.214, 0.282, 89.711],
     [296, -4.948, 126.296, 0.282, 89.711],
   ],
   Town05: [
@@ -48,7 +48,7 @@ describe("scenario template preview", () => {
   const samples: [string, string, string[], number, number, number][] = [
     ["pedestrian_crossing", "Town05", ["pedestrian_crossing"], 1, 10, 5],
     ["cut_in_brake", "Town04", ["vehicle_cut_in", "lead_vehicle_brake"], 1, 15, 0],
-    ["lead_vehicle_brake", "Town04", ["lead_vehicle_brake"], 1, 10, 0],
+    ["lead_vehicle_brake", "Town04", ["lead_vehicle_brake"], 1, 0, 0],
     ["stopped_vehicle", "Town04", [], 1, 0, 0],
     ["slow_vehicle", "Town04", [], 1, 0, 0],
     ["red_light", "Town03", ["traffic_light_override"], 0, 15, 0],
@@ -142,7 +142,7 @@ describe("scenario template preview", () => {
     </LocaleContext.Provider>);
     fireEvent.change(screen.getByLabelText("Scenario template"), { target: { value: lead.key } });
     expect(await screen.findByRole("button", { name: /Speed · lead_car/ })).toBeDisabled();
-    expect(screen.getByText("11 NPCs")).toBeVisible();
+    expect(screen.getByText("1 NPC")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Create from sample" }));
     expect(await screen.findByText("Connection interrupted")).toBeVisible();
     expect(screen.getByRole("region", { name: "Template preview" })).toBeVisible();

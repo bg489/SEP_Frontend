@@ -2,7 +2,8 @@ import { teamObject, teamString, type TeamObject, type TeamJson } from "./teamCo
 import { mapDistance, mapLocation, mapNumber, type MapPoint } from "./teamMapGeometry";
 import type { TeamSpawnPoint } from "./teamReferenceData";
 import { maxTrajectoryPoints, readTrajectorySpeed, defaultEgoBlueprint } from "./teamTrajectoryDraft";
-import { clearTimedSpeed, egoSpeedSettings } from "./scenarioPlayback";
+import { egoSpeedSettings } from "./scenarioPlayback";
+import { eventSeconds } from "./scenarioVehicleEvents";
 
 const list = (value: TeamJson | undefined) => Array.isArray(value) ? value : [];
 const actors = (content: TeamObject) => list(content.actors).map(teamObject);
@@ -29,6 +30,10 @@ export function scenarioRouteIssue(content: TeamObject, vi = false): string | nu
     const id = teamString(legacy.id, "NPC");
     return vi ? `Chọn ${id} và vẽ lại tuyến cũ để lưu theo định dạng mới.`
       : `Select ${id} and redraw its old route to save it in the new format.`;
+  }
+  const timeout = mapNumber(teamObject(content.execution).timeout_s, teamObject(content.parameters)) ?? 15;
+  if (events(content).some(event => (eventSeconds(content, event) ?? -1) >= timeout)) {
+    return vi ? "Đặt thời điểm kích hoạt trước khi hết giờ." : "All events must start before the time limit.";
   }
   return null;
 }
@@ -67,7 +72,6 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
     speed: readTrajectorySpeed(content, "ego"), crossing: -1, delay: 0,
   }];
   const allEvents = events(content);
-  const previews = teamObject(teamObject(content.extensions).canvasRoutes);
   for (const actor of actors(content)) {
     const id = teamString(actor.id), kind = actor.type;
     if (!id || (kind !== "vehicle" && kind !== "pedestrian" && kind !== "bicycle")) continue;
@@ -76,12 +80,15 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
       && event.type === (pedestrian ? "pedestrian_crossing" : "vehicle_crossing"));
     const params = teamObject(allEvents[crossing]?.params);
     const trigger = teamObject(allEvents[crossing]?.trigger);
-    const destination = pedestrian ? teamObject(params.sync).point : params.destination;
+    // A crossing has a single target. Ignore older preview-only via points,
+    // even when opening an existing draft or a published campaign.
+    const destination = (pedestrian ? teamObject(params.sync).point : params.destination)
+      ?? list(actor.route).at(-1);
     const speed = pedestrian ? mapNumber(params.speed_ms, parameters) ?? 1.4
       : mapNumber(params.speed_kmh, parameters) ?? mapNumber(actor.initial_speed_kmh, parameters) ?? (actor.behavior === "idle" ? 0 : 30);
     result.push({
       id, kind, blueprint: teamString(actor.blueprint), crossing, speed,
-      ...resolve([actor.spawn, ...(destination ? [...list(previews[id]), destination] : list(actor.route))]),
+      ...resolve(destination == null ? [actor.spawn] : [actor.spawn, destination]),
       min: pedestrian ? 0.3 : crossing >= 0 ? 5 : 0, max: pedestrian ? 6 : crossing >= 0 ? 100 : 130,
       delay: trigger.type === "simulation_time" ? mapNumber(trigger.time_s, parameters) ?? 0 : 0,
     });
@@ -92,7 +99,7 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
 export function changeCanvasSpeed(content: TeamObject, actor: CanvasActor, speed: number): TeamObject {
   if (!Number.isFinite(speed) || speed < actor.min || speed > actor.max || speed === actor.speed) return content;
   if (actor.kind === "ego") {
-    return { ...content, ego_vehicle: { ...teamObject(content.ego_vehicle), target_speed_kmh: speed } };
+    return { ...content, ego_vehicle: { ...teamObject(content.ego_vehicle), initial_speed_kmh: speed, target_speed_kmh: speed } };
   }
   if (actor.crossing >= 0) {
     const field = actor.kind === "pedestrian" ? "speed_ms" : "speed_kmh";
@@ -140,9 +147,11 @@ export function routeProblem(content: TeamObject, actor: CanvasActor, path: MapP
 export function applyCanvasRoute(content: TeamObject, actor: CanvasActor, path: MapPoint[]): TeamObject {
   if (path.length < 2 || path.length > maxTrajectoryPoints) return content;
   const start = toLocation(path[0]);
-  const waypoints = path.slice(1, -1).map(toLocation);
   const goal = toLocation(path[path.length - 1]);
-  if (actor.kind === "ego") return { ...clearTimedSpeed(content, actor.id), route: { ...teamObject(content.route), start, waypoints, goal } };
+  if (actor.kind === "ego") {
+    const waypoints = path.slice(1, -1).map(toLocation);
+    return { ...content, route: { ...teamObject(content.route), start, waypoints, goal } };
+  }
   const allActors = actors(content);
   const index = allActors.findIndex(entry => entry.id === actor.id);
   if (index < 0 || actor.kind === "bicycle") return content;
@@ -170,16 +179,5 @@ export function applyCanvasRoute(content: TeamObject, actor: CanvasActor, path: 
       actor_ref: actor.id, trigger: { type: "simulation_time", time_s: 0 }, params,
     });
   }
-  // CARLA computes its own path to the crossing destination. Keep intermediate
-  // sketch points exclusively as editor metadata, outside the executable data.
-  const next: TeamObject = { ...content, actors: allActors, events: allEvents };
-  const extensions = { ...teamObject(content.extensions) };
-  const preview = { ...teamObject(extensions.canvasRoutes) };
-  if (waypoints.length) preview[actor.id] = waypoints;
-  else delete preview[actor.id];
-  if (Object.keys(preview).length) extensions.canvasRoutes = preview;
-  else delete extensions.canvasRoutes;
-  if (Object.keys(extensions).length) next.extensions = extensions;
-  else delete next.extensions;
-  return clearTimedSpeed(next, actor.id);
+  return { ...content, actors: allActors, events: allEvents };
 }
