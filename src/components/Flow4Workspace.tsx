@@ -25,6 +25,7 @@ function ReportDetail({ report, close, persist }: {
   const vi = useLocale().locale === "vi";
   const [step, setStep] = useState<Step>(report.step);
   const [saved, setSaved] = useState(false);
+  const [exportState, setExportState] = useState<"idle" | "working" | "error">("idle");
   const { result, randomIds, publishedAt } = report;
   const { proposed, random } = compareOrders(result, randomIds);
   const names = vi ? ["Thứ tự đề xuất", "Thứ tự ngẫu nhiên", "Đường cong phát hiện tích lũy"]
@@ -36,6 +37,17 @@ function ReportDetail({ report, close, persist }: {
     window.scrollTo(0, 0);
   }, [step, publishedAt]);
   const move = (next: Step) => { setStep(next); setSaved(false); };
+  async function exportPdf() {
+    if (!publishedAt || exportState === "working") return;
+    setExportState("working");
+    try {
+      const { downloadReport } = await import("../services/flow4Pdf");
+      await downloadReport(result, proposed, random, publishedAt, vi);
+      setExportState("idle");
+    } catch {
+      setExportState("error");
+    }
+  }
 
   return <>
     <div className="cm-row f4-header">
@@ -45,13 +57,21 @@ function ReportDetail({ report, close, persist }: {
         <h1 ref={heading} tabIndex={-1}>{result.name}</h1>
       </div>
       <div className="cm-actions">
-        {publishedAt && <span className="f4-note">{vi ? "Công bố ngày " : "Published "}{dateLabel(publishedAt)}</span>}
+        {publishedAt && <>
+          <span className="f4-note">{vi ? "Công bố ngày " : "Published "}{dateLabel(publishedAt)}</span>
+          <button className="btn btn-primary" disabled={exportState === "working"} onClick={exportPdf}>
+            <Icon name="download" size={16} />{exportState === "working" ? vi ? "Đang xuất…" : "Exporting…" : vi ? "Xuất PDF" : "Export to PDF"}
+          </button>
+        </>}
         {!publishedAt && index > 0 && <button className="btn btn-light f3-back" onClick={() => move(steps[index - 1])}>
           <Icon name="arrow-right" size={16} />{vi ? "Quay lại" : "Back"}</button>}
         <button className="btn btn-light f4-close" aria-label={vi ? "Đóng" : "Close"} onClick={close}><Icon name="close" size={16} /></button>
       </div>
     </div>
     {publishedAt ? <>
+      {exportState === "error" && <div role="alert" className="f3-error">
+        {vi ? "Không thể xuất PDF. Vui lòng thử lại." : "Could not export the PDF. Please try again."}
+      </div>}
       <div className="f4-columns">
         <Flow4Order score={proposed} kind="proposed" />
         <Flow4Order score={random} kind="random" />

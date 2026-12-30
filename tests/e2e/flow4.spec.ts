@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { readFile } from 'node:fs/promises';
 
 test.use({ devRole: 'TEST_ENGINEER' });
 
@@ -58,6 +59,11 @@ test('previews the chosen mock Test Result, saves a step and publishes the same 
   await expect(main.getByRole('table')).toHaveCount(3);
   expect(await main.getByRole('table').nth(1).innerText()).toBe(order);
   await expect(action('Save')).toHaveCount(0);
+  const [download] = await Promise.all([page.waitForEvent('download'), action('Export to PDF').click()]);
+  expect(download.suggestedFilename()).toBe('APFD-DEMO-012.pdf');
+  const file = await readFile(await download.path());
+  expect(file.subarray(0, 5).toString()).toBe('%PDF-');
+  expect(file.toString('latin1').match(/\/Type\s*\/Page\b/g)).toHaveLength(2);
   expect(backend.requests.filter(r => r.method() !== 'GET' || /demo-\d/i.test(r.url()))).toEqual([]);
 });
 
