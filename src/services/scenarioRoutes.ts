@@ -67,7 +67,6 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
     speed: readTrajectorySpeed(content, "ego"), crossing: -1, delay: 0,
   }];
   const allEvents = events(content);
-  const previews = teamObject(teamObject(content.extensions).canvasRoutes);
   for (const actor of actors(content)) {
     const id = teamString(actor.id), kind = actor.type;
     if (!id || (kind !== "vehicle" && kind !== "pedestrian" && kind !== "bicycle")) continue;
@@ -76,12 +75,15 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
       && event.type === (pedestrian ? "pedestrian_crossing" : "vehicle_crossing"));
     const params = teamObject(allEvents[crossing]?.params);
     const trigger = teamObject(allEvents[crossing]?.trigger);
-    const destination = pedestrian ? teamObject(params.sync).point : params.destination;
+    // A crossing has a single target. Ignore older preview-only via points,
+    // even when opening an existing draft or a published campaign.
+    const destination = (pedestrian ? teamObject(params.sync).point : params.destination)
+      ?? list(actor.route).at(-1);
     const speed = pedestrian ? mapNumber(params.speed_ms, parameters) ?? 1.4
       : mapNumber(params.speed_kmh, parameters) ?? mapNumber(actor.initial_speed_kmh, parameters) ?? (actor.behavior === "idle" ? 0 : 30);
     result.push({
       id, kind, blueprint: teamString(actor.blueprint), crossing, speed,
-      ...resolve([actor.spawn, ...(destination ? [...list(previews[id]), destination] : list(actor.route))]),
+      ...resolve(destination == null ? [actor.spawn] : [actor.spawn, destination]),
       min: pedestrian ? 0.3 : crossing >= 0 ? 5 : 0, max: pedestrian ? 6 : crossing >= 0 ? 100 : 130,
       delay: trigger.type === "simulation_time" ? mapNumber(trigger.time_s, parameters) ?? 0 : 0,
     });
@@ -170,16 +172,5 @@ export function applyCanvasRoute(content: TeamObject, actor: CanvasActor, path: 
       actor_ref: actor.id, trigger: { type: "simulation_time", time_s: 0 }, params,
     });
   }
-  // CARLA computes its own path to the crossing destination. Keep intermediate
-  // sketch points exclusively as editor metadata, outside the executable data.
-  const next: TeamObject = { ...content, actors: allActors, events: allEvents };
-  const extensions = { ...teamObject(content.extensions) };
-  const preview = { ...teamObject(extensions.canvasRoutes) };
-  if (waypoints.length) preview[actor.id] = waypoints;
-  else delete preview[actor.id];
-  if (Object.keys(preview).length) extensions.canvasRoutes = preview;
-  else delete extensions.canvasRoutes;
-  if (Object.keys(extensions).length) next.extensions = extensions;
-  else delete next.extensions;
-  return clearTimedSpeed(next, actor.id);
+  return clearTimedSpeed({ ...content, actors: allActors, events: allEvents }, actor.id);
 }

@@ -20,7 +20,8 @@ const entries = (value: TeamJson | undefined) => Array.isArray(value) ? value : 
 export function readTrajectory(content: TeamObject, vehicle: TrajectoryVehicle, mapPoints: TeamSpawnPoint[]): MapPoint[] {
   const route = teamObject(content.route);
   const npc = teamObject(entries(content.actors)[trajectoryNpcIndex(content)]);
-  const locations = vehicle === "ego" ? [route.start, ...entries(route.waypoints), route.goal] : [npc.spawn, ...entries(npc.route)];
+  // Older NPC sketches may include intermediate points. Only Ego uses waypoints.
+  const locations = vehicle === "ego" ? [route.start, ...entries(route.waypoints), route.goal] : [npc.spawn, ...entries(npc.route).slice(-1)];
   const parameters = teamObject(content.parameters);
   const resolved = locations.map(location => mapLocation(location, mapPoints, parameters));
   if (locations.length > 1 && resolved.some(point => !point)) return [];
@@ -56,7 +57,7 @@ export function saveTrajectory(content: TeamObject, vehicle: TrajectoryVehicle, 
   const index = trajectoryNpcIndex(content);
   if (index < 0) return content;
   const actor = teamObject(entries(content.actors)[index]);
-  return schemaUpdate(content, ["actors", index], { ...actor, spawn: start, route: rest });
+  return schemaUpdate(content, ["actors", index], { ...actor, spawn: start, route: rest.slice(-1) });
 }
 
 export function setNpcBlueprint(content: TeamObject, blueprint: string, mapPoints: TeamSpawnPoint[]) {

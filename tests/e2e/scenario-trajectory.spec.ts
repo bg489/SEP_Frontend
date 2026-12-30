@@ -107,8 +107,9 @@ test('draws independent paths, edits each speed, and saves both vehicles', async
     route: { start: { spawn_point_index: 0 }, waypoints: [{ spawn_point_index: 1 }], goal: { spawn_point_index: 2 }, speed_limit_kmh: 45 },
     actors: [{ blueprint: 'vehicle.ford.mustang', spawn: { spawn_point_index: 3 }, behavior: 'scripted' }],
     events: [{ type: 'vehicle_crossing', actor_ref: 'npc_1', params: { speed_kmh: 21, destination: { spawn_point_index: 5 } } }],
-    extensions: { canvasRoutes: { npc_1: [{ spawn_point_index: 4 }] } },
   });
+  expect(saved).not.toHaveProperty('extensions.canvasRoutes');
+  expect(saved).not.toHaveProperty('extensions.canvasPlayback.speeds');
   expect(saved).not.toHaveProperty('actors.0.route');
 });
 

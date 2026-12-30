@@ -175,6 +175,7 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     return () => onRouteValidityChange?.(false);
   }, [valid, onRouteValidityChange]);
   const actor = actors.find(a => a.id === activeActor) ?? actors[0];
+  const allowWaypoints = actor.kind === "ego";
   const walking = actor.kind === "pedestrian";
   const chooseWalkway = t("Choose a point on a highlighted sidewalk or crossing.",
     "Chọn điểm trên vỉa hè hoặc phần đường được tô màu.");
@@ -188,17 +189,19 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     return walking ? { path: drawing, stops: drawing } : planner.plan(drawing);
   }, [walking, drawing, planner]);
   const draftPath = draft?.path;
-  const tooManyStops = !!draft && draft.stops.length > maxTrajectoryPoints;
+  const tooManyStops = allowWaypoints && !!draft && draft.stops.length > maxTrajectoryPoints;
   const hasDetour = !!draft && !!drawing && draft.stops.length > drawing.length;
-  const last = drawing?.at(-1);
+  const legStart = allowWaypoints ? drawing?.at(-1) : drawing?.[0];
   const nextLeg = useMemo(() => {
-    if (!hover || !last || mapDistance(hover, last) < 0.1) return null;
-    if (!walking) return planner.trace([last, hover]);
-    return walkways?.canWalk(last, hover) && (!drawing || drawing.length < 2 || walkways.canWalk(drawing[0], hover))
-      ? [last, hover] : null;
-  }, [walking, last, hover, planner, drawing, walkways]);
-  const noRoad = t("No connected route found. Undo and choose another road point.",
-    "Không tìm thấy tuyến đường nối hai điểm. Hãy hoàn tác và chọn điểm khác.");
+    if (!hover || !legStart || mapDistance(hover, legStart) < 0.1) return null;
+    if (!walking) return planner.trace([legStart, hover]);
+    return walkways?.canWalk(legStart, hover) ? [legStart, hover] : null;
+  }, [walking, legStart, hover, planner, walkways]);
+  const noRoad = allowWaypoints
+    ? t("No connected route found. Undo and choose another road point.",
+        "Không tìm thấy tuyến đường nối hai điểm. Hãy hoàn tác và chọn điểm khác.")
+    : t("No connected route found. Choose a different destination.",
+        "Không tìm thấy tuyến đường nối hai điểm. Hãy chọn điểm cuối khác.");
   const tooLong = t("The detour needs more than 52 stops. Undo and use fewer points.",
     "Đường vòng cần hơn 52 điểm. Hãy hoàn tác và chọn ít điểm hơn.");
   const [hint, setHint] = useState("");
@@ -334,10 +337,12 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     const point = pickPoint(event);
     if (walking && (!start.point || !point)) return setHint(chooseWalkway);
     if (!point) return setHint(t("Choose a marked road point.", "Chọn một điểm trên đường."));
-    const next = [...drawing];
-    if (start.point && Math.hypot(start.x - event.clientX, start.y - event.clientY) > 12
+    // NPCs keep their spawn. A later click or drag replaces the crossing target.
+    const next = allowWaypoints ? [...drawing] : drawing.slice(0, 1);
+    if ((allowWaypoints || !next.length) && start.point && Math.hypot(start.x - event.clientX, start.y - event.clientY) > 12
         && (!next.length || mapDistance(start.point, next[next.length - 1]) > 0.1)) next.push(start.point);
     if (!next.length || mapDistance(point, next[next.length - 1]) > 0.1) next.push(point);
+    else if (!allowWaypoints) return setHint(t("Choose an end point different from the start.", "Chọn điểm cuối khác điểm đầu."));
     if (next.length > maxTrajectoryPoints) return setHint(t("Route limited to 52 points.", "Tuyến có tối đa 52 điểm."));
     if (walking && !walkways?.validPath(next)) return setHint(blockedWalk);
     setSketch({ id: actor.id, points: next });
@@ -380,9 +385,8 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     if (walking && !walkways?.validPath(drawing)) return setHint(blockedWalk);
     const issue = routeProblem(content, actor, drawing, points, vi);
     if (issue) return setHint(issue);
-    // Persist sparse detour points, never the full 2 m sampling. Undo still
-    // removes just the last user click while the drawing is in progress.
-    onChange(applyCanvasRoute(content, actor, draft.stops));
+    // Only Ego can persist detour points. CARLA routes NPCs to their target.
+    onChange(applyCanvasRoute(content, actor, allowWaypoints ? draft.stops : drawing));
     changeDrawing(null);
     seek(0);
   }
@@ -517,10 +521,10 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
             </g>}
           </g>;
         })}
-        {draftPath && nextLeg && <polyline points={nextLeg.map(screenPoint).map(p => p.x + "," + p.y).join(" ")}
+        {(draftPath || !allowWaypoints) && nextLeg && <polyline points={nextLeg.map(screenPoint).map(p => p.x + "," + p.y).join(" ")}
           fill="none" stroke={actor.color} strokeWidth={2.5} strokeDasharray="6 5"/>}
         {drawing && hover && <circle cx={screenPoint(hover).x} cy={screenPoint(hover).y} r={7}
-          fill={last && !nextLeg ? "#ad322c" : actor.color} stroke="white" strokeWidth={2}/>}
+          fill={legStart && !nextLeg ? "#ad322c" : actor.color} stroke="white" strokeWidth={2}/>}
       </svg>
       {!drawing && !selected && <ScenarioTrafficLights signals={signals} stateAt={stateAt} time={time}
         vi={vi} width={size.width} height={size.height} screenPoint={screenPoint} metresToPixels={metresToPixels}
@@ -571,12 +575,11 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
         t("Route unavailable. Please redraw on connected roads.", "Tuyến bị đứt. Hãy vẽ lại trên các đường nối nhau.")}
     </div>}
     {drawing && <div className="rc-guide" role={hint || !draftPath || tooManyStops ? "alert" : "status"}>
-      {hint || (!draftPath ? noRoad : tooManyStops ? tooLong : walking ? drawing.length < 2 ? chooseWalkway
-        : t("Crossing clear. Apply the route or add a point.", "Lối đi thông thoáng. Áp dụng tuyến hoặc thêm điểm.")
-        : drawing.length < 2 ? t("Choose at least two road points.", "Chọn ít nhất hai điểm trên đường.")
-        : hasDetour && actor.kind === "ego" ? t("Detour found. Apply to include the turn in the route.", "Đã tìm được đường vòng. Bấm Áp dụng tuyến để lưu các điểm rẽ.")
-        : actor.kind === "ego" ? t("Add points or apply the route.", "Thêm điểm hoặc áp dụng tuyến.")
-        : t("The simulator routes to the last point.", "Mô phỏng sẽ tự tìm đường đến điểm cuối."))}
+      {hint || (!draftPath ? noRoad : tooManyStops ? tooLong
+        : drawing.length < 2 ? walking ? chooseWalkway : t("Choose a start and an end point.", "Chọn điểm đầu và điểm cuối.")
+        : !allowWaypoints ? t("Apply the route or click to replace the destination.", "Áp dụng tuyến hoặc bấm để đổi điểm cuối.")
+        : hasDetour ? t("Detour found. Apply to include the turn in the route.", "Đã tìm được đường vòng. Bấm Áp dụng tuyến để lưu các điểm rẽ.")
+        : t("Add points or apply the route.", "Thêm điểm hoặc áp dụng tuyến."))}
     </div>}
     {warning && <div className="rc-risk" role="alert"
       style={alertAbove ? { top: size.width >= 790 ? 12 : 61, bottom: "auto" } : undefined}>

@@ -37,9 +37,9 @@ describe("Scenario Management route data", () => {
       { id: "crossing_2", type: "vehicle_crossing", actor_ref: "npc_1",
         trigger: { type: "simulation_time", time_s: 0 }, params: { destination: { spawn_point_index: 44 }, speed_kmh: 30 } },
     ]);
-    expect(drawn.extensions).toEqual({ oracle_config_id: "fixture", canvasRoutes: { npc_1: [{ spawn_point_index: 55 }] } });
+    expect(drawn.extensions).toEqual({ oracle_config_id: "fixture" });
     const [ego, npc] = canvasActors(drawn, points);
-    expect(npc.path).toEqual([points[2], points[4], points[3]]);
+    expect(npc.path).toEqual([points[2], points[3]]);
     expect(ego.speed).toBe(60);
     const changed = changeCanvasSpeed(drawn, npc, 20);
     expect(canvasActors(changed, points).map(a => a.speed)).toEqual([60, 20]);
@@ -54,10 +54,29 @@ describe("Scenario Management route data", () => {
       waypoints: [{ spawn_point_index: 55 }], goal_tolerance_m: 5 });
   });
 
+  it("ignores legacy NPC via points when previewing saved vehicle and pedestrian crossings", () => {
+    const previous: TeamObject = {
+      ...sample,
+      actors: [
+        { id: "car", type: "vehicle", spawn: { spawn_point_index: 33 } },
+        { id: "walker", type: "pedestrian", spawn: { spawn_point_index: 11 } },
+      ],
+      events: [
+        { type: "vehicle_crossing", actor_ref: "car", params: { destination: { spawn_point_index: 44 } } },
+        { type: "pedestrian_crossing", actor_ref: "walker", params: { sync: { point: { spawn_point_index: 22 } } } },
+      ],
+      extensions: { canvasRoutes: { car: [{ spawn_point_index: 999 }], walker: [{ spawn_point_index: 55 }] } },
+    };
+    const [, car, walker] = canvasActors(previous, points);
+    expect(car.path).toEqual([points[2], points[3]]);
+    expect(walker.path).toEqual([points[0], points[1]]);
+  });
+
   it("keeps the walker target and walking speed in the pedestrian event", () => {
-    const scenario = { ...sample, actors: [{ id: "walker", type: "pedestrian", blueprint: "walker.pedestrian.0001" }] };
-    const drawn = applyCanvasRoute(scenario, canvasActors(scenario, points)[1], [{ x: 0, y: 5 }, { x: 0, y: -5 }]);
+    const scenario: TeamObject = { ...sample, actors: [{ id: "walker", type: "pedestrian", blueprint: "walker.pedestrian.0001" }] };
+    const drawn = applyCanvasRoute(scenario, canvasActors(scenario, points)[1], [{ x: 0, y: 5 }, { x: 3, y: 3 }, { x: 0, y: -5 }]);
     const actor = canvasActors(drawn, points)[1];
+    expect(drawn.extensions).toEqual(scenario.extensions);
     expect(actor.speed).toBe(1.4);
     expect(actor.path).toHaveLength(2);
     expect(changeCanvasSpeed(drawn, actor, 6.1)).toBe(drawn);
@@ -201,7 +220,15 @@ it("draws through real spawn points and locks changes when showing a published r
   fireEvent.pointerDown(map, pos(2));
   fireEvent.pointerUp(map, pos(2));
   expect(screen.getByRole("button", { name: "Apply route" })).toBeDisabled();
+  fireEvent.pointerDown(map, pos(4));
+  fireEvent.pointerUp(map, pos(4));
+  expect(screen.getByText(/replace the destination/)).toBeVisible();
   fireEvent.pointerDown(map, pos(3));
+  fireEvent.pointerUp(map, pos(3));
+  // Only the most recent target remains. Undo once to return to the spawn.
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(screen.getByRole("button", { name: "Apply route" })).toBeDisabled();
+  fireEvent.pointerDown(map, pos(4));
   fireEvent.pointerUp(map, pos(3));
   fireEvent.click(screen.getByRole("button", { name: "Apply route" }));
   expect(onChange).toHaveBeenCalledWith(applyCanvasRoute(sample, canvasActors(sample, townSpawns)[1], [townSpawns[2], townSpawns[3]]));
