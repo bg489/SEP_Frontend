@@ -234,6 +234,63 @@ test('custom map and vehicle are applied to the server draft together with hidde
   });
 });
 
+test('back from an unsaved READY edit preserves the published scenario and its filter', async ({ workspace: page, backend }) => {
+  const card = page.locator('.team-scenario-card').filter({ hasText: 'Rain crossing' });
+  const edit = page.getByRole('button', { name: 'Edit', exact: true });
+  const back = page.getByRole('button', { name: 'Back to scenarios' });
+  const time = page.getByRole('textbox', { name: 'Time', exact: true });
+  const status = page.getByRole('combobox', { name: 'Status', exact: true });
+  await status.selectOption('READY');
+  await card.click();
+  await edit.click();
+  await time.fill('45');
+  await expect(page.locator('.sc-title .team-scenario-state')).toHaveText('Ready');
+  await back.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(time).toHaveValue('45');
+  await back.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
+  await expect(status).toHaveValue('READY');
+  await expect(card.locator('.team-scenario-state')).toHaveText('Ready');
+  await card.click();
+  await expect(time).toBeDisabled();
+  await expect(time).toHaveValue('60');
+  await edit.click();
+  await back.click();
+  await expect(card.locator('.team-scenario-state')).toHaveText('Ready');
+  expect(backend.drafts.has(ids.rain)).toBe(false);
+  expect(backend.requests.filter(req => req.url().includes('/scenarios/' + ids.rain + '/draft'))).toHaveLength(0);
+});
+
+test('Save & Validate creates one draft from READY and Back preserves the saved changes', async ({ workspace: page, backend }) => {
+  const card = page.locator('.team-scenario-card').filter({ hasText: 'Rain crossing' });
+  const time = page.getByRole('textbox', { name: 'Time', exact: true });
+  const back = page.getByRole('button', { name: 'Back to scenarios' });
+  const path = '/api/v1/scenarios/' + ids.rain + '/draft';
+  await card.click();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await time.fill('45');
+  expect(backend.drafts.has(ids.rain)).toBe(false);
+  await page.getByRole('button', { name: 'Save & Validate' }).click();
+  await expect(page.getByText('Ready to publish')).toBeVisible();
+  await expect(page.locator('.sc-title .team-scenario-state')).toHaveText('Draft');
+  const writes = backend.requests.filter(req => new URL(req.url()).pathname === path && req.method() !== 'GET');
+  expect(writes.map(req => req.method())).toEqual(['POST', 'PUT']);
+  expect(new URL(writes[0].url()).searchParams.get('fromVersion')).toBe('1');
+  expect(writes[1].headers()['if-match']).toBe('"1"');
+  await back.click();
+  await expect(card.locator('.team-scenario-state')).toHaveText('Draft');
+  await card.click();
+  await expect(time).toHaveValue('45');
+  await time.fill('30');
+  await back.click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard changes' }).click();
+  await expect(card.locator('.team-scenario-state')).toHaveText('Draft');
+  await card.click();
+  await expect(time).toHaveValue('45');
+  expect(backend.scenarios.get(ids.rain)?.latestContent?.execution).toMatchObject({ timeout_s: 60 });
+});
+
 test('save and validate a draft with its revision, then publish an immutable READY version', async ({ workspace: page, backend }) => {
   await page.getByRole('button', { name: /Draft crossing/ }).click();
   const publish = page.getByRole('button', { name: 'Publish', exact: true });
