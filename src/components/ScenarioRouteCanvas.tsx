@@ -16,7 +16,7 @@ import { referenceApi, type TeamMapDetail, type TeamSpawnPoint } from "../servic
 import { maxTrajectoryPoints } from "../services/teamTrajectoryDraft";
 import { backgroundActors } from "../services/scenarioBackground";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
-import { changeLight, setTimedSpeed, timedSpeedMin } from "../services/scenarioPlayback";
+import { setTimedSpeed, timedSpeedMin } from "../services/scenarioPlayback";
 import { scenarioSignals } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
 import { ScenarioTrafficLights } from "./ScenarioTrafficLights";
@@ -421,9 +421,9 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
     const target = speeds.get(a.id)?.findLast(edit => edit.at <= time)?.speed ?? a.speed;
     return [{ ...a, ...pos, heading, speed: target, actual: at.speed, distance: at.distance }];
   });
-  const travelled = markers.find(m => m.id === actor.id)?.distance ?? 0;
-  const nextLight = warning?.kind === "freezing" ? undefined :
-    stops.get(actor.id)?.find(s => s.distance >= travelled)?.signal.id;
+  const egoDistance = motions.get("ego")?.positionAt(time)?.distance;
+  const nextLight = egoDistance == null ? undefined :
+    stops.get("ego")?.find(s => s.distance > egoDistance)?.signal.id;
   const violation = warning?.kind === "red_light" ? warning.stop : null;
   const invasion = warning?.kind === "lane_invasion" ? {
     ...screenPoint(warning.crossing.point),
@@ -461,6 +461,16 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           onClick={() => { changeDrawing([]); seek(0); }}>
           <Icon name="pencil" size={15}/>{t("Draw route", "Vẽ tuyến")}<i style={{ background: actor.color }}/>{actor.label}
         </button>}
+        {!pending && actor.kind === "ego" && <button type="button" disabled={!nextLight}
+          title={nextLight ? "#" + nextLight : t("No signal ahead on Ego’s route.", "Không còn đèn nào trên đường Ego.")}
+          onClick={() => {
+            const pole = signals.find(s => s.id === nextLight);
+            if (!pole) return;
+            setPlaying(false);
+            setSpeedId("");
+            setLightId(pole.id);
+            setCamera(current => ({ center: projection.project(pole), zoom: Math.max(4, current.zoom) }));
+          }}><Icon name="activity" size={15} />{t("Next light", "Đèn kế tiếp")}</button>}
       </div>}
       <div className="rc-group rc-zoom">
         <button type="button" aria-label={t("Zoom out", "Thu nhỏ")} disabled={camera.zoom <= 1} onClick={() => zoomBy(1 / 1.5)}>−</button>
@@ -528,11 +538,9 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       </svg>
       {!drawing && !selected && <ScenarioTrafficLights signals={signals} stateAt={stateAt} time={time}
         vi={vi} width={size.width} height={size.height} screenPoint={screenPoint} metresToPixels={metresToPixels}
-        focus={lightId ?? violation?.signal.id ?? nextLight ?? ""} onSelect={id => setLightId(id === lightId ? "" : id)}
-        onEdit={playing || readOnly ? undefined : (pole, color, seconds) => {
-          setLightId(pole.id);
-          onChange(changeLight(content, signals, pole, time, color, seconds));
-        }}/>}
+        focus={lightId ?? violation?.signal.id ?? (warning?.kind === "freezing" ? "" : nextLight ?? "")}
+        onSelect={id => setLightId(id === lightId ? "" : id)}
+        editor={playing || readOnly ? undefined : { content, preview: simulation, onChange }}/>}
       {markers.map((marker, index) => {
         const avatar = marker.kind === "pedestrian" ? pedestrianImage(marker.blueprint) : vehicleImage(marker.blueprint);
         const description = marker.label + " · " + Number(kmh(marker).toFixed(2)) + " km/h";

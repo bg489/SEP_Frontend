@@ -483,7 +483,7 @@ test('Ego running through a late red pauses the editable map at the affected sig
   await expect(map.getByRole('alert')).toHaveCount(0);
 });
 
-test('a forced red stops Ego, changing to green mid-count releases it and seeking restores the old phase', async ({ workspace: page, backend }) => {
+test('map overrides target Ego’s next light, stop and release Ego, and save executable CARLA events', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, route: { start: { spawn_point_index: 6 }, goal: { spawn_point_index: 7 } } };
   const map = await openDraft(page);
@@ -493,20 +493,18 @@ test('a forced red stops Ego, changing to green mid-count releases it and seekin
   await expect(timer).toHaveValue('10');
   await map.locator('[data-light="389"]').click();
   const other = map.getByRole('group', { name: 'Traffic light 389' });
-  const otherTimer = other.getByRole('textbox');
-  await expect(otherTimer).toHaveValue('30');
-  await otherTimer.fill('12');
-  await other.getByRole('button', { name: 'Green' }).click();
-  await expect(otherTimer).toHaveValue('12');
-  await expect(other).toHaveAttribute('data-color', 'green');
-  await expect(map.locator('[data-light="387"]')).toHaveAttribute('data-color', 'red');
+  await expect(other.getByRole('textbox')).toHaveCount(0);
+  await expect(other.getByRole('button', { name: 'Green' })).toBeDisabled();
+  await expect(other).toContainText('#387');
   await map.locator('[data-light="387"]').click();
   await panel.getByRole('button', { name: 'Red' }).click();
   await timer.fill('999');
+  await expect(timer).toHaveAttribute('aria-invalid', 'true');
+  await timer.fill('120');
   await timer.press('Enter');
-  await expect(timer).toHaveValue('999');
+  await expect(timer).toHaveValue('120');
   await scrub(map, 8);
-  await expect(timer).toHaveValue('991');
+  await expect(timer).toHaveValue('112');
   await expect(ego).toHaveAttribute('data-speed', '0.00');
   const stopped = Number(await ego.getAttribute('data-distance'));
   expect(stopped).toBeGreaterThan(19);
@@ -517,25 +515,26 @@ test('a forced red stops Ego, changing to green mid-count releases it and seekin
   await expect(timer).toHaveValue('7');
   await expect(ego).toHaveAttribute('data-speed', '0.00');
   await scrub(map, 10);
-  await expect(timer).toHaveValue('5');
+  await expect(panel).toHaveAttribute('data-color', 'green');
   expect(Number(await ego.getAttribute('data-distance'))).toBeGreaterThan(stopped);
   await scrub(map, 7);
-  await expect(timer).toHaveValue('992');
+  await expect(timer).toHaveValue('113');
   await expect(panel).toHaveAttribute('data-color', 'red');
   await scrub(map, 15);
-  await expect(panel).toHaveAttribute('data-color', 'yellow');
-  await expect(timer).toHaveValue('3');
+  await expect(map.locator('[data-light="387"]')).toHaveAttribute('data-color', 'red');
+  await scrub(map, 7);
   await map.getByRole('button', { name: 'Play', exact: true }).click();
   await expect(timer).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Yellow' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Red' })).toBeDisabled();
   await map.getByRole('button', { name: 'Pause' }).click();
   await page.getByRole('button', { name: 'Save & Validate' }).click();
   await expect(page.getByText('Ready to publish')).toBeVisible();
   expect(backend.drafts.get(ids.draft)?.content).toMatchObject({
-    events: [],
-    extensions: { canvasPlayback: { lights: [
-      { id: '387', at: 0, color: 'red', seconds: 999 },
-      { id: '387', at: 8, color: 'green', seconds: 7 },
-    ] } },
+    events: [
+      { type: 'traffic_light_override', trigger: { type: 'ego_distance_to_location', distance_m: expect.any(Number) },
+        params: { target: 'next_on_route', state: 'red', duration_s: 120 } },
+      { type: 'traffic_light_override', trigger: { type: 'after_event', event_ref: 'light_1', delay_s: 8 },
+        params: { target: 'next_on_route', state: 'green', duration_s: 7 } },
+    ],
   });
 });

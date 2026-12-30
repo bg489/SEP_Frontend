@@ -75,10 +75,10 @@ function normalCycle(t: number, period: number): State {
   return { color: "red", seconds: secondsLeft(period - elapsed) };
 }
 
-export function signalProgram(content: TeamObject, signals: readonly Phase[], scenarioEdits: LightEdit[] = []) {
+function previewProgram(content: TeamObject, signals: readonly Phase[]) {
   const byId = new Map(signals.map(signal => [signal.id, signal]));
   const groups = new Map<string, (LightEdit & { phase: number })[]>();
-  for (const edit of [...scenarioEdits, ...lightEdits(content)].sort((a, b) => a.at - b.at)) {
+  for (const edit of lightEdits(content).sort((a, b) => a.at - b.at)) {
     const pole = byId.get(edit.id);
     if (!pole) continue;
     const group = groups.get(pole.groupId) ?? [];
@@ -117,6 +117,49 @@ export function signalProgram(content: TeamObject, signals: readonly Phase[], sc
   };
 }
 
+// CARLA freezes the group during an override and restores the previous state
+// on expiry. A shorter overlapping override can end before the first one.
+export function signalProgram(content: TeamObject, signals: readonly Phase[], scenarioEdits: LightEdit[] = []) {
+  const base = previewProgram(content, signals);
+  if (!scenarioEdits.length) return base;
+  const byId = new Map(signals.map(signal => [signal.id, signal]));
+  const groups = new Map<string, LightEdit[]>();
+  for (const edit of [...scenarioEdits].sort((a, b) => a.at - b.at)) {
+    const pole = byId.get(edit.id);
+    if (!pole) continue;
+    const group = groups.get(pole.groupId) ?? [];
+    group.push(edit);
+    groups.set(pole.groupId, group);
+  }
+  return (pole: Phase, time: number): State => {
+    const group = groups.get(pole.groupId);
+    if (!group) return base(pole, time);
+    let frozen = 0, until = 0;
+    let active: LightEdit | undefined;
+    for (const edit of group) {
+      if (edit.at > time) break;
+      const end = edit.at + edit.seconds;
+      frozen += Math.max(0, Math.min(time, end) - Math.max(until, edit.at));
+      until = Math.max(until, end);
+      // For a forced green the worker turns every other approach red.
+      if (end > time && (edit.id === pole.id || edit.color === "green")) active = edit;
+    }
+    if (active) return {
+      color: active.id === pole.id ? active.color : "red",
+      seconds: secondsLeft(active.at + active.seconds - time),
+    };
+    return base(pole, time - frozen);
+  };
+}
+
+export function clearPreviewLight(content: TeamObject, signals: readonly Phase[], pole: Phase, at: number) {
+  const group = new Set(signals.filter(s => s.groupId === pole.groupId).map(s => s.id));
+  const edits = lightEdits(content);
+  const lights = edits.filter(e => e.at !== at || !group.has(e.id));
+  return lights.length === edits.length ? content : patchPlayback(content, { lights });
+}
+
+// Retained for old 2D-only scenarios. Never use this to author a CARLA event.
 export function changeLight(content: TeamObject, signals: readonly Phase[], pole: Phase,
   at: number, color: Lamp, seconds?: number) {
   if (!Number.isFinite(at) || at < 0 || !isLamp(color) || (seconds !== undefined && !validSeconds(seconds))) return content;
