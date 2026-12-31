@@ -5,11 +5,12 @@ import type { AdminOracle } from "../services/teamAdministration";
 const draft = { ...newDraft(), name: "  Town driving  " };
 const active: AdminOracle = {
   ...draft, name: "Default", version: 2, id: "v2", isActive: true, createdAt: "2026-12-30T08:00:00Z",
-  description: null, speedingToleranceKmh: 0, speedingMinDurationS: 4,
+  description: null, ttcThresholdS: 2.5, speedingToleranceKmh: 0, speedingMinDurationS: 4,
   disabledChecks: ["speeding", "sync_missed", "collision"],
 };
 const saved: AdminOracle = {
-  ...active, name: "Town driving", id: "v3", version: 3, isActive: false, disabledChecks: ["sync_missed", "speeding"],
+  ...active, name: "Town driving", id: "v3", version: 3, isActive: false, ttcThresholdS: 1.5,
+  disabledChecks: ["sync_missed", "speeding"],
 };
 const client = () => ({ request: vi.fn(), download: vi.fn() });
 
@@ -54,19 +55,32 @@ describe("Flow 5 Oracle configuration", () => {
     expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: [...ruleIds, "ttc"] }, draft, active)).toBe(true);
   });
 
-  it("uses backend defaults for the first version and accepts inclusive limits with all visible switches off", async () => {
+  it("forces TTC on at 1.5 seconds even if a previous version disabled it or a stale draft set another threshold", async () => {
     const api = client();
-    await createVersion(api, { ...draft, disabledChecks: [...ruleIds], ttcThresholdS: 60,
+    const previous = { ...active, disabledChecks: ["ttc", "future_rule"] };
+    const staleDraft = { ...draft, ttcThresholdS: 4 };
+    await createVersion(api, staleDraft, previous);
+    expect(JSON.parse(api.request.mock.calls[0][1].body)).toMatchObject({
+      ttcThresholdS: 1.5, disabledChecks: ["speeding", "sync_missed", "future_rule"],
+    });
+    expect(previous.disabledChecks).toEqual(["ttc", "future_rule"]);
+    expect(confirmedVersion({ ...saved, disabledChecks: ["speeding", "sync_missed", "ttc"] }, draft, active)).toBe(false);
+    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: ruleIds }, draft, active)).toBe(false);
+    expect(confirmedVersion({ ...saved, ttcThresholdS: 4 }, staleDraft, active)).toBe(false);
+  });
+
+  it("keeps TTC enabled for the first version with all visible switches off", async () => {
+    const api = client();
+    await createVersion(api, { ...draft, disabledChecks: [...ruleIds],
       routeGoalToleranceM: 100, freezingMaxStillS: 3600 });
     expect(JSON.parse(api.request.mock.calls[0][1].body)).toMatchObject({
-      name: "Town driving", speedingToleranceKmh: 5, speedingMinDurationS: 2,
+      name: "Town driving", ttcThresholdS: 1.5, speedingToleranceKmh: 5, speedingMinDurationS: 2,
       disabledChecks: [...ruleIds, "speeding", "sync_missed"],
     });
   });
 
   it.each([
     { name: "     " }, { name: "x".repeat(121) },
-    { ttcThresholdS: 0 }, { ttcThresholdS: 60.01 },
     { routeGoalToleranceM: -1 }, { routeGoalToleranceM: 101 },
     { freezingMaxStillS: NaN }, { freezingMaxStillS: 3601 },
   ])("rejects invalid Oracle inputs before POST %o", async changes => {

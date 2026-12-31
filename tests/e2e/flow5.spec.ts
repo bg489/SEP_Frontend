@@ -6,7 +6,7 @@ test.use({ devRole: 'ADMIN' });
 const endpoint = '/api/v1/admin/oracle-configs';
 const versions: AdminOracle[] = ['Basic', 'Highway', 'Roundabouts', 'Intersections', 'Urban driving'].map((name, index) => ({
   name, version: index + 1, id: 'config-' + index, createdAt: '2026-12-2' + index + 'T08:00:00Z',
-  description: null, isActive: index === 4, disabledChecks: index === 3 ? ['lane_invasion', 'speeding'] : [],
+  description: null, isActive: index === 4, disabledChecks: index === 3 ? ['lane_invasion', 'speeding'] : index === 4 ? ['ttc'] : [],
   ttcThresholdS: 1.8, routeGoalToleranceM: 8, freezingMaxStillS: 15, speedingToleranceKmh: 4, speedingMinDurationS: 3,
 }));
 
@@ -17,6 +17,7 @@ test('Admin sees two tabs and reviews five read-only rules with live version his
   await page.getByRole('button', { name: 'Oracle Management' }).click();
   const rows = page.locator('.f5-versions tbody tr');
   await expect(rows.first()).toContainText('Urban driving');
+  await expect(rows.first()).toContainText('5 / 5');
   await page.getByRole('button', { name: 'Next page' }).click();
   await expect(rows.last()).toContainText('Basic');
   await page.getByRole('combobox', { name: 'Sort' }).selectOption('oldest');
@@ -104,18 +105,24 @@ test('Activate sends five editable rules and fixed TTC and retries just the seco
   expect(activations).toBe(2);
 });
 
-test('never activates a creation response with sync_missed enabled', async ({ workspace: page }) => {
-  await page.route('**' + endpoint, route => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: versions });
-    return route.fulfill({ json: { ...route.request().postDataJSON(), id: 'mismatch', version: 7,
-      isActive: false, disabledChecks: ['speeding'] } });
+for (const [reason, changes] of [
+  ['sync_missed enabled', { disabledChecks: ['speeding'] }],
+  ['TTC disabled', { disabledChecks: ['speeding', 'sync_missed', 'ttc'] }],
+  ['a changed TTC threshold', { ttcThresholdS: 2 }],
+] as const) {
+  test('never activates a creation response with ' + reason, async ({ workspace: page }) => {
+    await page.route('**' + endpoint, route => {
+      if (route.request().method() === 'GET') return route.fulfill({ json: versions });
+      return route.fulfill({ json: { ...route.request().postDataJSON(), id: 'mismatch', version: 7,
+        isActive: false, ...changes } });
+    });
+    await page.getByRole('button', { name: 'Oracle Management' }).click();
+    const form = page.getByRole('form');
+    await form.getByRole('textbox').fill('New rules');
+    await form.getByRole('button', { name: 'Activate' }).click();
+    await expect(form.getByRole('alert')).toContainText('Activation was skipped');
   });
-  await page.getByRole('button', { name: 'Oracle Management' }).click();
-  const form = page.getByRole('form');
-  await form.getByRole('textbox').fill('New rules');
-  await form.getByRole('button', { name: 'Activate' }).click();
-  await expect(form.getByRole('alert')).toContainText('Activation was skipped');
-});
+}
 
 test('Vietnamese controls and review fit a phone screen', async ({ workspace: page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
