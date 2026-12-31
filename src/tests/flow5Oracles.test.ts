@@ -55,7 +55,7 @@ describe("Flow 5 Oracle configuration", () => {
     expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: [...ruleIds, "ttc"] }, draft, active)).toBe(true);
   });
 
-  it("forces TTC on at 1.5 seconds even if a previous version disabled it or a stale draft set another threshold", async () => {
+  it("enables TTC at 1.5 seconds with Collision even if the previous version disabled it", async () => {
     const api = client();
     const previous = { ...active, disabledChecks: ["ttc", "future_rule"] };
     const staleDraft = { ...draft, ttcThresholdS: 4 };
@@ -69,13 +69,35 @@ describe("Flow 5 Oracle configuration", () => {
     expect(confirmedVersion({ ...saved, ttcThresholdS: 4 }, staleDraft, active)).toBe(false);
   });
 
-  it("keeps TTC enabled for the first version with all visible switches off", async () => {
+  it("follows the Collision switch for hidden TTC without changing saved versions", async () => {
+    const api = client();
+    const settings = { ...newDraft(), name: saved.name };
+    settings.disabledChecks.push("collision");
+    expect(isDisabled(settings, "ttc")).toBe(true);
+    expect(isDisabled(active, "ttc")).toBe(false);
+    await createVersion(api, settings, active);
+    expect(JSON.parse(api.request.mock.calls[0][1].body)).toMatchObject({
+      ttcThresholdS: 1.5, disabledChecks: ["collision", "ttc", "speeding", "sync_missed"],
+    });
+    expect(settings.disabledChecks).toEqual(["collision"]);
+    const bothOff = { ...saved, disabledChecks: ["speeding", "sync_missed", "collision", "ttc"] };
+    expect(confirmedVersion(bothOff, settings, active)).toBe(true);
+    expect(confirmedVersion({ ...saved, disabledChecks: active.disabledChecks }, settings, active)).toBe(false);
+    const enabledChecks = ruleIds.filter(id => id !== "collision");
+    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks }, settings, active)).toBe(true);
+    settings.disabledChecks = [];
+    expect(isDisabled(settings, "ttc")).toBe(false);
+    await createVersion(api, settings, bothOff);
+    expect(JSON.parse(api.request.mock.calls[1][1].body).disabledChecks).toEqual(["speeding", "sync_missed"]);
+  });
+
+  it("disables TTC for the first version with all visible switches off", async () => {
     const api = client();
     await createVersion(api, { ...draft, disabledChecks: [...ruleIds],
       routeGoalToleranceM: 100, freezingMaxStillS: 3600 });
     expect(JSON.parse(api.request.mock.calls[0][1].body)).toMatchObject({
       name: "Town driving", ttcThresholdS: 1.5, speedingToleranceKmh: 5, speedingMinDurationS: 2,
-      disabledChecks: [...ruleIds, "speeding", "sync_missed"],
+      disabledChecks: [...ruleIds, "ttc", "speeding", "sync_missed"],
     });
   });
 

@@ -48,7 +48,7 @@ test('a failed list request can be retried without substituting example versions
   await expect(page.getByText('No Oracle versions yet.')).toBeVisible();
 });
 
-test('Activate sends five editable rules and fixed TTC and retries just the second request on failure', async ({ workspace: page }) => {
+test('Activate disables hidden TTC with Collision and retries only activation on failure', async ({ workspace: page }) => {
   let list = versions;
   let creates = 0;
   let activations = 0;
@@ -61,7 +61,7 @@ test('Activate sends five editable rules and fixed TTC and retries just the seco
       const body = request.postDataJSON();
       expect(body).toEqual({
         name: 'Town 5', description: null, ttcThresholdS: 1.5, freezingMaxStillS: 20, routeGoalToleranceM: 12.5,
-        speedingToleranceKmh: 4, speedingMinDurationS: 3, disabledChecks: ['lane_invasion', 'speeding', 'sync_missed'],
+        speedingToleranceKmh: 4, speedingMinDurationS: 3, disabledChecks: ['collision', 'lane_invasion', 'ttc', 'speeding', 'sync_missed'],
       });
       const created = { ...body, id: 'new-id', version: 9, isActive: false, createdAt: '2026-12-31T10:00:00Z' };
       list = [...list, created];
@@ -91,14 +91,16 @@ test('Activate sends five editable rules and fixed TTC and retries just the seco
   await expect(goal).toBeFocused();
   expect(creates).toBe(0);
   await goal.fill('12.5');
+  await form.getByRole('switch', { name: 'Collision', exact: true }).click();
   await form.getByRole('switch', { name: 'Lane Invasion' }).click();
+  await expect(form).toContainText('3 / 5 enabled');
   await submit.click();
   await expect(form.getByRole('alert')).toContainText('v9');
   await expect(form.getByRole('textbox')).toBeDisabled();
   await form.getByRole('button', { name: 'Retry activation' }).click();
   const row = page.getByRole('row').filter({ hasText: 'Town 5' });
   await expect(row).toContainText('Active');
-  await expect(row).toContainText('4 / 5');
+  await expect(row).toContainText('3 / 5');
   await expect(page.getByRole('row').filter({ hasText: 'Urban driving' })).toContainText('Inactive');
   await expect(form.getByRole('textbox')).toHaveValue('');
   expect(creates).toBe(1);

@@ -21,7 +21,10 @@ export function newDraft(): OracleDraft {
 }
 
 export function isDisabled(value: OracleDraft | AdminOracle, rule: string): boolean {
-  return "id" in value ? !isOracleCheckEnabled(value, rule) : value.disabledChecks.some(id => id === rule);
+  if ("id" in value) return !isOracleCheckEnabled(value, rule);
+  // Only new versions link hidden TTC to the Collision switch.
+  const control = rule === "ttc" ? "collision" : rule;
+  return value.disabledChecks.some(id => id === control);
 }
 
 export function enabledCount(value: OracleDraft | AdminOracle): number {
@@ -35,6 +38,7 @@ function disabledChecks(config: AdminOracle): readonly string[] {
 }
 
 function requestBody(draft: OracleDraft, active?: AdminOracle) {
+  const disabled = managedChecks.filter(id => isDisabled(draft, id));
   const inherited = active ? disabledChecks(active).filter(id => !managedChecks.includes(id)) : [];
   return {
     name: draft.name.trim(), description: null,
@@ -42,7 +46,7 @@ function requestBody(draft: OracleDraft, active?: AdminOracle) {
     freezingMaxStillS: draft.freezingMaxStillS,
     speedingToleranceKmh: active?.speedingToleranceKmh ?? 5,
     speedingMinDurationS: active?.speedingMinDurationS ?? 2,
-    disabledChecks: [...new Set([...draft.disabledChecks, ...alwaysDisabled, ...inherited])],
+    disabledChecks: [...new Set([...disabled, ...alwaysDisabled, ...inherited])],
   } satisfies OracleInput;
 }
 
