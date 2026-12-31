@@ -85,10 +85,10 @@ class CampaignChecks:
                 return "speeding"
         else:
             self.fast_since = None
-        # A red light or a stopped actor breaks the interval regardless of other enabled checks.
+        # Waiting behind vehicles counts, even if a vehicle stops midway through the interval.
         if ("freezing" not in self.disabled and traffic_light != "red" and t >= header["warmup_s"]
                 and speed < STILL_SPEED_MS and not self.within_goal_tolerance(header, ego)
-                and not stopped_ahead(ego, actors)):
+                and not stopped_ahead(ego, (a for a in actors if a.get("type") != "vehicle"))):
             if self.still_since is None:
                 self.still_since = t
             elif t - self.still_since > self.freezing_s:

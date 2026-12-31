@@ -53,6 +53,15 @@ class CampaignCheckTests(unittest.TestCase):
         ]))
         self.assertFalse(client.stopped_ahead(north, [{**actor, "x": 2, "y": 0}]))
 
+    def test_crawling_ego_behind_crawling_vehicle_still_counts_below_speed_threshold(self):
+        header = {"warmup_s": 1, "goal": {"x": 55, "y": 0}}
+        ego = {"x": 0, "y": 0, "vx": 0.099, "vy": 0}
+        lead = {**ego, "type": "vehicle", "x": 10.01}
+        checks = client.CampaignChecks(ORACLE)
+        for t, vx in [(1, 0), (2, 0.1), (3, 0.099), (5, 0.099)]:
+            self.assertIsNone(checks.motion_failure(header, {**ego, "vx": vx}, t, actors=[lead]), t)
+        self.assertEqual(checks.motion_failure(header, ego, 5.05, actors=[lead]), "freezing")
+
     def test_speeding_uses_route_limit_and_resets_when_back_within_tolerance(self):
         checks = client.CampaignChecks(ORACLE)
         header = {"warmup_s": 0, "route_speed_limit_kmh": 26, "goal": {"x": 55, "y": 0}}
@@ -203,17 +212,51 @@ class RecordTests(unittest.TestCase):
         self.assert_stopped(rows, 2)
         self.assertEqual([row["type"] for row in rows if row["kind"] == "event"], ["lane_invasion"])
 
-    def test_background_actor_breaks_freezing_until_it_moves_again(self):
+    def test_freezing_behind_scripted_vehicle_keeps_actor_telemetry_even_when_disabled(self):
+        for disabled in (False, True):
+            with self.subTest(disabled=disabled):
+                world = fixtures.FakeCarla(speed_ms=0)
+                lead = fixtures.FakeEgo(0)
+                lead.id, lead.x = 2, 10.01
+                world.world.try_spawn_actor.side_effect = [world.ego, lead]
+                world.world.get_actors.return_value.__iter__.return_value = [world.ego, lead]
+                config = {**ORACLE, "freezingMaxStillS": 20, "disabledChecks": ["freezing"] if disabled else []}
+                rows = world.record(oracle_config=config, timeout_s=22, actors=[
+                    {"id": "npc_1", "type": "vehicle", "blueprint": lead.type_id, "behavior": "idle",
+                     "spawn": {"x": lead.x, "y": 0, "z": 0}}])
+                self.assertEqual(rows[0]["scripted_actors"]["npc_1"], lead.id)
+                actor = rows[-2]["actors"][0]
+                self.assertEqual((actor["id"], actor["x"], actor["vx"]), (lead.id, 10.01, 0))
+                if disabled:
+                    self.assertEqual(rows[-1], {"kind": "end", "outcome": "TIMED_OUT", "t": 23})
+                else:
+                    self.assert_stopped(rows, 21.05)  # 1 s warmup + strictly over 20 s stopped.
+
+    def test_background_actor_stopping_ahead_does_not_reset_freezing(self):
         world = fixtures.FakeCarla(speed_ms=0)
         blocker = fixtures.FakeEgo(0)
         blocker.id, blocker.x = 2, 15
-        blocker.get_velocity = lambda: fixtures.Vector(0 if 40 <= world.frame - world.frame0 < 120 else 0.1)
+        blocker.get_velocity = lambda: fixtures.Vector(0 if world.frame - world.frame0 >= 40 else 0.1)
         world.world.get_actors.return_value.__iter__.return_value = [world.ego, blocker]
         rows = world.record(oracle_config=ORACLE)
         ticks = {row["t"]: row for row in rows if row["kind"] == "tick"}
+        self.assertEqual(ticks[1]["actors"][0]["vx"], 0.1)
         self.assertEqual(ticks[2]["actors"][0]["vx"], 0)
-        self.assertEqual(ticks[6]["actors"][0]["vx"], 0.1)
-        self.assert_stopped(rows, 8.05)
+        self.assert_stopped(rows, 3.05)
+
+    def test_non_vehicle_blocker_resets_freezing_even_with_a_stopped_vehicle_ahead(self):
+        for type_id in ("walker.pedestrian.0001", "static.prop.trafficcone01"):
+            with self.subTest(type_id=type_id):
+                world = fixtures.FakeCarla(speed_ms=0)
+                lead = fixtures.FakeEgo(0)
+                lead.id, lead.x = 2, 10.01
+                blocker = fixtures.FakeEgo(0)
+                blocker.id, blocker.type_id, blocker.x = 3, type_id, 5
+                world.world.get_actors.return_value.__iter__.side_effect = lambda: iter(
+                    [world.ego, lead, blocker] if 40 <= world.frame - world.frame0 < 120 else [world.ego, lead])
+                rows = world.record(oracle_config=ORACLE)
+                # The blocker is present from 2 to 6 s. A fresh interval starts after it clears.
+                self.assert_stopped(rows, 8.05)
 
     def test_route_red_suppresses_freezing_before_entering_the_trigger_volume(self):
         for distance, expected_light, failure_t in [(30, "red", 8.05), (30.01, "none", 3.05)]:
