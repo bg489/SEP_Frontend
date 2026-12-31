@@ -173,6 +173,9 @@ small {
   display: grid;
   place-items: center;
 }
+.sidebar .nav-group[hidden] {
+  display: none;
+}
 .nav-group {
   margin-bottom: 23px;
 }

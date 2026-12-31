@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 
-test.use({ devRole: 'ADMIN' });
+test.use({ devRole: 'ADMIN', legacyAdmin: true });
 
 const oracle = {
   id: '00000000-0000-4000-8000-000000000501', version: 2, name: 'City driving',

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 
-test.use({ devRole: 'ADMIN' });
+test.use({ devRole: 'ADMIN', legacyAdmin: true });
 
 test('BA04 saves and reads back an independent Oracle rule version', async ({ workspace: page }) => {
   const originalId = '00000000-0000-4000-8000-000000000421';

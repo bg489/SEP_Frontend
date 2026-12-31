@@ -230,6 +230,7 @@ class OperationsApi {
 }
 
 export const test = base.extend<{ operations: OperationsApi }>({
+  legacyAdmin: true,
   operations: [async ({ page, backend }, provide) => {
     const operations = new OperationsApi(page, backend.campaigns, backend.ready(), campaign => backend.runs(campaign));
     const handler = (route: Route) => operations.handle(route);
@@ -258,3 +259,4 @@ export function resultPanel(page: Page) {
 }
 
 export { expect, ids };
+export { reloadLegacyAdmin } from './fixtures';

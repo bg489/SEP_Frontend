@@ -90,7 +90,8 @@ type Page = AppPage;
 const scenarioManagementTitle = "Scenario Management";
 const campaignManagementTitle = "Campaign Management";
 const effectivenessTitle = "Prioritization Effectiveness Report";
-const testNavShort: Partial<Record<Page, [string, string]>> = {
+const navShort: Partial<Record<Page, [string, string]>> = {
+  users: ["Users", "Người dùng"],
   campaigns: ["Campaigns", "Chiến dịch"],
   execution: ["Run", "Chạy"],
   "run-detail": ["Results", "Kết quả"],
@@ -181,6 +182,7 @@ const navByRole: Record<
     { id: "profile", label: "My profile", icon: "users", group: "ACCOUNT" },
   ],
   Administrator: [
+    { id: "users", label: "User management", icon: "users", group: "" },
     { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
     { id: "backend-data", label: "Backend data", icon: "activity", group: "WORKSPACE" },
     { id: "coverage", label: "Scenario coverage", icon: "map", group: "WORKSPACE" },
@@ -191,7 +193,6 @@ const navByRole: Record<
     { id: "failures", label: "Failure insights", icon: "failures", group: "ANALYZE" },
     { id: "review", label: "Review queue", icon: "shield", group: "ANALYZE" },
     { id: "report", label: "Campaign reports", icon: "activity", group: "ANALYZE" },
-    { id: "users", label: "User management", icon: "users", group: "ACCESS" },
     { id: "nodes", label: "Simulation nodes", icon: "nodes", group: "SYSTEM" },
     { id: "worker-protocol", label: "Worker API tools", icon: "nodes", group: "SYSTEM" },
     { id: "oracles", label: "Test oracles", icon: "oracles", group: "SYSTEM" },
@@ -285,17 +286,19 @@ function AppContent() {
   const auth = useSelector((state: RootState) => state.auth);
   const user = auth.user;
   const [profilePreview, setProfilePreview] = useState<DemoUser | null>(null);
-  const [requestedPage, setPage] = useState<Page>("overview");
+  const [requestedPage, setPage] = useState<Page>();
   const [reportPreview, setReportPreview] = useState<TestResult>();
   const isTestEngineer = user?.role === "Test Engineer";
-  const page = isTestEngineer && requestedPage === "overview" ? "campaigns" : requestedPage;
+  const isAdmin = user?.role === "Administrator";
+  const page = isTestEngineer && (!requestedPage || requestedPage === "overview") ? "campaigns"
+    : requestedPage ?? (isAdmin ? "users" : "overview");
   const isCampaignManagement = isTestEngineer && page === "campaigns";
   const isFlow3 = isTestEngineer && (page === "execution" || page === "run-detail");
   const isFlow4 = isTestEngineer && (page === "effectiveness" || (page === "run-detail" && !!reportPreview));
   const isScenarioManagement = teamScenarioPages.includes(page);
   const activeNavPage = isScenarioManagement ? "scenarios" : page;
   const isEngineer = user?.role === "Scenario Engineer";
-  const compactNav = isEngineer || isTestEngineer;
+  const compactNav = isEngineer || isTestEngineer || isAdmin;
   const engineerDashboard = isEngineer && page === "overview";
   const dashboardTitle = vi ? "Bảng điều khiển" : "Dashboard";
   const pageTitle = engineerDashboard ? dashboardTitle : isScenarioManagement ? scenarioManagementTitle
@@ -390,7 +393,7 @@ function AppContent() {
   };
   const signOut = () => {
     dispatch(logoutRequested());
-    setPage("overview");
+    setPage(undefined);
   };
 
   useEffect(() => {
@@ -1092,7 +1095,7 @@ function AppContent() {
         </button>}
         {[...new Set(navByRole[role].map((item) => item.group))].map(
           (group) => (
-            <div className="nav-group" key={group}>
+            <div className="nav-group" key={group} hidden={isAdmin && !!group}>
               {group && <label>{group}</label>}
               {navByRole[role]
                 .filter((n) => n.group === group && (usesTeamBackend ? isTestEngineer || n.id !== "execution" : !teamUtilityPages.includes(n.id)))
@@ -1101,8 +1104,8 @@ function AppContent() {
                     className={"nav-item " + (activeNavPage === n.id ? "active" : "")}
                     key={n.id}
                     aria-current={activeNavPage === n.id ? "page" : undefined}
-                    data-short-label={isTestEngineer ? testNavShort[n.id]?.[vi ? 1 : 0] : undefined}
-                    aria-label={compactNav ? (n.id === "overview" ? dashboardTitle : n.label) : undefined}
+                    data-short-label={isTestEngineer || isAdmin ? navShort[n.id]?.[vi ? 1 : 0] : undefined}
+                    aria-label={compactNav ? (isEngineer && n.id === "overview" ? dashboardTitle : n.label) : undefined}
                     onClick={() => {
                       navigate(n.id);
                     }}
@@ -1116,24 +1119,6 @@ function AppContent() {
           ),
         )}
         <div className="sidebar-spacer" />
-        {!usesTeamBackend && role === "Administrator" && (
-          <div className="worker-mini">
-            <span className="worker-mini-icon">
-              <Icon name="activity" size={15} />
-            </span>
-            <span>
-              <b>Simulation cluster</b>
-              <small>
-                <i /> {workers.filter((w) => w.status !== "Offline").length} of {workers.length} workers online
-              </small>
-            </span>
-            <button
-              onClick={() => navigate("nodes")}
-            >
-              <Icon name="arrow-right" size={14} />
-            </button>
-          </div>
-        )}
         {!isEngineer && <div className="sidebar-profile">
           <Avatar
             initials={user.name
@@ -1176,7 +1161,7 @@ function AppContent() {
           <div className="topbar-right">
             {isTeamDevAuth && <DevRoleSelect compact value={getDevRole()} disabled={auth.busy} onChange={nextRole => {
               if (nextRole === getDevRole()) return;
-              setPage("overview");
+              setPage(undefined);
               setSelectedScenario(null);
               setDialog(null);
               setToast("");

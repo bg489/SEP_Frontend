@@ -143,6 +143,7 @@ class BrowserApi {
     }
     if (method === 'GET') {
       if (path === '/api/v1/auth/me') return reply({ id: uuid(900), displayName: 'Browser tester', email: 'browser@example.invalid', role: 'ADMIN', isActive: true });
+      if (path === '/api/v1/admin/users') return reply({ items: [], page: 1, pageSize: 25, totalCount: 0, totalPages: 1 });
       if (path === '/api/v1/reference/catalog') return reply({ schemaVersion: '1.0', categories: ['free_driving', 'following'], weatherPresets: ['ClearNoon', 'HardRainNoon'], eventTypes: ['lead_vehicle_brake'], triggerTypes: [], actorTypes: [] });
       if (path === '/api/v1/reference/scenario-schema') return reply(schema);
       if (path === '/api/v1/reference/maps') return reply(['Town01', 'Town02'].map(mapName => ({ mapName, carlaVersion: '0.9.16', spawnPointCount: 2, previewImagePath: null })));
@@ -284,16 +285,33 @@ class BrowserApi {
   }
 }
 
-type Fixtures = { backend: BrowserApi; workspace: Page; devRole: DevRole };
+// Only older regression suites opt into the hidden Admin tools. Leave the
+// real navigation untouched for tests of the current Admin workspace.
+async function openLegacyAdmin(page: Page) {
+  const groups = page.locator('.sidebar .nav-group[hidden]');
+  await expect(groups.first()).toBeAttached();
+  await groups.evaluateAll(items => items.forEach(item => item.removeAttribute('hidden')));
+  await page.locator('.sidebar').getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Refresh overview', exact: true })).toBeEnabled();
+}
+
+export async function reloadLegacyAdmin(page: Page) {
+  await page.reload();
+  await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
+  await openLegacyAdmin(page);
+}
+
+type Fixtures = { backend: BrowserApi; workspace: Page; devRole: DevRole; legacyAdmin: boolean };
 export const test = base.extend<Fixtures>({
   devRole: ['SCENARIO_ENGINEER', { option: true }],
+  legacyAdmin: [false, { option: true }],
   backend: async ({ page }, provide) => {
     const backend = new BrowserApi();
     await page.route('**/api/**', route => backend.handle(route));
     await provide(backend);
     expect(backend.unhandled, 'Every API request must be mocked; the real backend is never contacted').toEqual([]);
   },
-  workspace: async ({ page, backend, devRole }, provide) => {
+  workspace: async ({ page, backend, devRole, legacyAdmin }, provide) => {
     void backend;
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -307,6 +325,10 @@ export const test = base.extend<Fixtures>({
       await expect(page.locator('.scenario-dashboard')).toHaveAttribute('aria-busy', 'false');
     } else if (devRole === 'TEST_ENGINEER') {
       await expect(page.getByRole('heading', { name: 'Campaign Management', exact: true })).toBeVisible();
+    } else if (devRole === 'ADMIN') {
+      await expect(page.getByRole('heading', { name: 'User management', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+      if (legacyAdmin) await openLegacyAdmin(page);
     } else {
       await expect(page.getByRole('button', { name: 'Refresh overview', exact: true })).toBeEnabled();
     }
