@@ -19,6 +19,22 @@
 }
 
 .scenario-oracle-rules strong { color: var(--condition-ink, #244437); font-size: 13px; font-weight: 600; }
+.scenario-oracle-rule-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.scenario-oracle-rules > li[data-violation="true"] {
+  padding-inline-start: 12px;
+  box-shadow: inset 3px 0 #d51f32;
+  background: #fff1f0;
+  color: #ad1827;
+}
+.scenario-oracle-rules > li[data-violation="true"] strong { color: inherit; }
+.scenario-oracle-hit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 .scenario-oracle-rule-setting { display: flex; align-items: center; gap: 10px; }
 .scenario-oracle-rule-threshold { font-variant-numeric: tabular-nums; white-space: nowrap; }
 

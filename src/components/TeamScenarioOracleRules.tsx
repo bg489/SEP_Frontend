@@ -1,6 +1,8 @@
 import { useLocale } from "../localeContext";
 import type { OracleConfig } from "../services/teamOperations";
+import type { PlaybackRisk } from "../services/scenarioPreviewRisk";
 import { isOracleCheckEnabled } from "../services/teamScenarioOracle";
+import { Icon } from "./Icon";
 import "./TeamScenarioOracleRules.css";
 
 const checks = [
@@ -20,23 +22,36 @@ const checks = [
     threshold: "freezingMaxStillS", unit: "s", unitVi: "giây" },
 ] as const;
 
-export function TeamScenarioOracleRules({ oracle }: { oracle: OracleConfig }) {
+type Props = { oracle: OracleConfig; violations?: readonly PlaybackRisk[] };
+
+export function TeamScenarioOracleRules({ oracle, violations = [] }: Props) {
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const format = new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US", { maximumFractionDigits: 12 });
+  const seconds = new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const rows = checks.map(check => {
+    const enabled = isOracleCheckEnabled(oracle, check.id);
+    const at = enabled ? violations.find(event => event.kind === check.id)?.at : undefined;
+    return { check, enabled, at };
+  }).sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
 
   return (
-    <ul className="scenario-oracle-rules" aria-label={t("Oracle rules", "Quy tắc Oracle")}>
-      {checks.map(check => {
+    <ul className="scenario-oracle-rules" aria-label={t("Oracle rules", "Quy tắc Oracle")} aria-live="polite">
+      {rows.map(({ check, enabled, at }) => {
         const name = t(check.name, check.vi);
-        const enabled = isOracleCheckEnabled(oracle, check.id);
         const state = enabled ? t("Enabled", "Bật") : t("Disabled", "Tắt");
 
         return (
-          <li key={check.id} title={t(check.detail, check.detailVi)}>
-            <strong>{name}</strong>
+          <li key={check.id} title={t(check.detail, check.detailVi)} data-violation={at !== undefined}>
+            <div className="scenario-oracle-rule-name">
+              <strong>{name}</strong>
+              {at !== undefined && <span className="scenario-oracle-hit">
+                <Icon name="warning" size={14} />
+                {t("Violation", "Vi phạm")} · {seconds.format(at)} {t("s", "giây")}
+              </span>}
+            </div>
             <div className="scenario-oracle-rule-setting">
-              {"threshold" in check && <strong className="scenario-oracle-rule-threshold">
+              {"threshold" in check && Number.isFinite(oracle[check.threshold]) && <strong className="scenario-oracle-rule-threshold">
                 {format.format(oracle[check.threshold])} {t(check.unit, check.unitVi)}
               </strong>}
               <span className="scenario-oracle-rule-state" data-enabled={enabled}>{state}</span>

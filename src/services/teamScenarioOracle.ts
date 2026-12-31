@@ -42,6 +42,7 @@ export function scenarioOracle(configs: readonly OracleConfig[]) {
     laneInvasion: !latest || isOracleCheckEnabled(latest, "lane_invasion"),
     ttc: !latest || isOracleCheckEnabled(latest, "ttc"),
     redLight: !latest || isOracleCheckEnabled(latest, "red_light"),
+    routeIncomplete: !latest || isOracleCheckEnabled(latest, "route_incomplete"),
     freezing: !latest || isOracleCheckEnabled(latest, "freezing"),
     freezingMaxStillS: still != null && Number.isFinite(still) && still > 0 ? still : 10,
     routeGoalToleranceM: goal != null && Number.isFinite(goal) && goal >= 0 ? goal : 5,

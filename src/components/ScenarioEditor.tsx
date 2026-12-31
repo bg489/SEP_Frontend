@@ -11,6 +11,7 @@ import { completeScenario, initialTown, matchesValidation, newScenarioContent, s
 import { normalizeScenarioOracle } from "../services/teamScenarioOracle";
 import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { scenarioRouteIssue } from "../services/scenarioRoutes";
+import type { PlaybackRisk } from "../services/scenarioPreviewRisk";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
 import { scenarioTemplatePreview } from "../services/scenarioTemplatePreview";
 import { scenarioTimeHasError } from "../services/teamScenarioTime";
@@ -53,6 +54,7 @@ function NpcSummary({ content, preview = false }: { content: TeamObject; preview
 
 export function ScenarioEditor({ service, admin, maps, id, templates, onBack, onChanged, onNotify }: Props) {
   const oracle = useScenarioOracle(service.client, admin);
+  const [violations, setViolations] = useState<PlaybackRisk[]>([]);
   const { locale } = useLocale();
   const vi = locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
@@ -310,12 +312,12 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
         readOnly={!editable} locked={busy || drawing} onChange={edit} />
       <NpcSummary content={content} />
       <ScenarioRouteCanvas key={teamString(teamObject(content.map).name)} client={service.client}
-        previewRules={oracle.rules} rulesLoading={oracle.loading}
+        previewRules={oracle.rules} rulesLoading={oracle.loading} onViolationsChange={oracle.latest ? setViolations : undefined}
         content={content} activeActor={actor} onSelectActor={setActor} readOnly={!editable || busy}
         durationSeconds={teamNumber(teamObject(content.execution).timeout_s, content) || 15}
         onChange={edit} onDrawingChange={setDrawing} onSpeedValidityChange={setSpeedValid} onRouteValidityChange={setRouteValid} />
       <TeamScenarioConditions content={content} readOnly={!editable || busy}
-        onChange={edit} oracleState={oracle} onValidityChange={conditionsChanged} />
+        onChange={edit} oracleState={oracle} violations={violations} onValidityChange={conditionsChanged} />
       {error && <div role="alert" className="team-message team-error">{error}
         {conflict && <button className="btn btn-light" onClick={back}>{t("Return to list", "Về danh sách")}</button>}
       </div>}

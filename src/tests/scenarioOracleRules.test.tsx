@@ -27,6 +27,21 @@ it("shows five Oracle rules with badges and thresholds, without TTC or checkboxe
   expect(screen.getByTitle(/red light .*stopped vehicle or pedestrian .*15 m ahead/)).toHaveTextContent("Vehicle freezing");
 });
 
+it("promotes the most recent violation while retaining earlier hits and ignoring disabled rules", () => {
+  render(<LocaleContext.Provider value={{ locale: "vi", setLocale: vi.fn() }}>
+    <TeamScenarioOracleRules oracle={oracle} violations={[
+      { kind: "collision", at: 0, actorId: "npc" },
+      { kind: "freezing", at: 23.15, actorId: "ego", stillFor: 20.05 },
+      { kind: "route_incomplete", at: 30, actorId: "ego" },
+    ]} />
+  </LocaleContext.Provider>);
+  const rows = screen.getAllByRole("listitem");
+  expect(rows[0]).toHaveTextContent("Chưa hoàn thành tuyếnVi phạm · 30,00 giây");
+  expect(rows[1]).toHaveTextContent("Xe đứng yên quá lâuVi phạm · 23,15 giây");
+  expect(rows[2]).toHaveTextContent("Va chạmTắt");
+  expect(rows[2]).toHaveAttribute("data-violation", "false");
+});
+
 it("renders time thresholds in Vietnamese while preserving the metre unit", () => {
   render(<LocaleContext.Provider value={{ locale: "vi", setLocale: vi.fn() }}>
     <TeamScenarioOracleRules oracle={oracle} />

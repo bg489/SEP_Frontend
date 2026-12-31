@@ -1,12 +1,11 @@
 import { loadScenarioRoads } from "./loadScenarioRoads";
 import { collisionTime } from "./runTelemetry";
 import { castMembers } from "./scenarioComposer";
-import { firstDrivingRisk } from "./scenarioDrivingChecks";
 import type { SolidMarkings } from "./scenarioLaneMarkings";
 import { previewHz, type ActorMotion } from "./scenarioMotion";
 import { scenarioNpcCounts } from "./scenarioNpcCounts";
 import { previewMap, previewPlan } from "./scenarioPreviewPlan";
-import { firstPreviewRisk, type PreviewRisk } from "./scenarioPreviewRisk";
+import { simulationRisksByRule, type PreviewRisk } from "./scenarioPreviewRisk";
 import { routeProjection } from "./scenarioRouteMap";
 import { canvasActors, type CanvasActor } from "./scenarioRoutes";
 import { scenarioSignals } from "./scenarioSignals";
@@ -81,21 +80,7 @@ type Prediction = PreviewRisk | { kind: "speeding"; at: number };
 export function previewPredictions(content: TeamObject, oracle: OracleConfig | undefined, drivers: readonly CanvasActor[],
   duration: number, simulation: Simulation, markings?: SolidMarkings) {
   const rules = scenarioOracle(oracle ? [oracle] : []).rules;
-  const events: Prediction[] = [];
-  if (rules.ttc) {
-    const ttc = firstPreviewRisk(drivers, duration, { ...rules, collision: false }, simulation.motions);
-    if (ttc) events.push(ttc);
-  }
-  if (rules.collision) {
-    const contact = firstPreviewRisk(drivers, duration, { ...rules, ttc: false }, simulation.motions);
-    if (contact) events.push(contact);
-  }
-  for (const key of ["redLight", "freezing", "laneInvasion"] as const) {
-    if (!rules[key]) continue;
-    const risk = firstDrivingRisk(drivers, duration,
-      { ...rules, redLight: false, freezing: false, laneInvasion: false, [key]: true }, simulation, markings);
-    if (risk) events.push(risk);
-  }
+  const events: Prediction[] = simulationRisksByRule(drivers, duration, rules, simulation, markings);
   const limit = speedThreshold(content, oracle);
   const ego = simulation.motions.get("ego");
   if (ego && oracle && limit !== undefined && isOracleCheckEnabled(oracle, "speeding")) {

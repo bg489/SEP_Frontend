@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { useLocale } from "../localeContext";
 import { teamObject, type TeamObject } from "../services/teamContracts";
 import type { ScenarioOracleState } from "../hooks/useScenarioOracle";
+import type { PlaybackRisk } from "../services/scenarioPreviewRisk";
 import { schemaUpdate } from "../services/teamSchemaEditor";
 import { displayScenarioTime, isScenarioTimeout, maxScenarioTimeout, minScenarioTimeout,
   scenarioTimeHasError, toScenarioSeconds, type TimeUnit } from "../services/teamScenarioTime";
@@ -14,10 +15,11 @@ type Props = {
   readOnly: boolean;
   onChange: (content: TeamObject) => void;
   oracleState: ScenarioOracleState;
+  violations?: readonly PlaybackRisk[];
   onValidityChange?: (valid: boolean) => void;
 };
 
-export function TeamScenarioConditions({ content, readOnly, onChange, oracleState, onValidityChange }: Props) {
+export function TeamScenarioConditions({ content, readOnly, onChange, oracleState, violations, onValidityChange }: Props) {
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const id = useId();
@@ -83,7 +85,7 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
             "The 2D preview uses the latest Oracle version.",
             "Mô phỏng 2D sử dụng phiên bản Oracle mới nhất.",
           )}</p>
-          <TeamScenarioOracleRules oracle={oracle} />
+          <TeamScenarioOracleRules oracle={oracle} violations={violations} />
         </div>}
         {oracleState.rules.estimated && oracleState.rules.ttc && <div className="team-oracle-estimate">
           <p role="status">{!oracle && (oracleState.failed

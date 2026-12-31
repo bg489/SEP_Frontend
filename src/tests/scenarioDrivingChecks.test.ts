@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changeLight } from "../services/scenarioPlayback";
 import { scriptedMotion } from "../services/scenarioMotion";
-import { firstSimulationRisk } from "../services/scenarioPreviewRisk";
+import { editorPlaybackRisks, firstSimulationRisk } from "../services/scenarioPreviewRisk";
 import type { CanvasActor } from "../services/scenarioRoutes";
 import { scenarioSignals, type TrafficSignal } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
@@ -24,6 +24,28 @@ function risk(content: TeamObject, duration = 25, signals: TrafficSignal[] = [],
   const simulation = scenarioSimulation(content, actors, [], [], signals, duration);
   return firstSimulationRisk(actors, duration, checks, simulation);
 }
+
+describe("editor Oracle timeline", () => {
+  it("keeps later violations after a TTC warning and checks the route only at timeout", () => {
+    const marks = new SolidMarkings([[[40, -5, 0], [40, 5, 0]]]);
+    const npc: CanvasActor = { ...ego, kind: "vehicle", id: "npc", speed: 0, path: [{ x: 30, y: 0 }] };
+    const actors = [ego, npc];
+    const simulation = scenarioSimulation({}, actors, [], [], [], 6);
+    const events = editorPlaybackRisks(actors, 6, rules, simulation, marks);
+    expect(events.map(event => event.kind)).toEqual(["ttc", "collision", "lane_invasion", "route_incomplete"]);
+    expect(events.at(-1)?.at).toBe(6);
+    expect(editorPlaybackRisks(actors, 6, { ...rules, laneInvasion: false, routeIncomplete: false }, simulation, marks)
+      .map(event => event.kind)).toEqual(["ttc", "collision"]);
+  });
+
+  it("respects the goal radius and avoids a route violation on an incomplete drawing", () => {
+    const simulation = scenarioSimulation({}, [ego], [], [], [], 9);
+    expect(editorPlaybackRisks([ego], 9, { ...rules, routeGoalToleranceM: 10 }, simulation)).toEqual([]);
+    expect(editorPlaybackRisks([ego], 9, { ...rules, routeGoalToleranceM: 9 }, simulation))
+      .toEqual([{ kind: "route_incomplete", at: 9, actorId: "ego" }]);
+    expect(editorPlaybackRisks([{ ...ego, path: [ego.path[0]] }], 9, rules, simulation)).toEqual([]);
+  });
+});
 
 describe("lane-invasion preview", () => {
   it("keeps the car within its lane through overlapping samples and the Town 3 roundabout exit", async () => {
