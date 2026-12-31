@@ -30,6 +30,14 @@ describe("Flow 2 draft lifecycle", () => {
     await saveFlow2Order(api, saved, order, true);
     expect(api.request.mock.calls.map(([url]) => url)).toEqual([path, path, path, path + "/publish"]);
   });
+  it("rejects a changed Oracle and verifies the reviewed Oracle again at publish", async () => {
+    const pinned = { ...saved, oracleConfigId: "v3" };
+    const api = transport({ ...saved, oracleConfigId: "v4" }, pinned, { ...queued, oracleConfigId: "v3" });
+    await expect(saveFlow2Order(api, pinned, order, true)).rejects.toMatchObject({ status: 409 });
+    expect(api.request).toHaveBeenCalledTimes(1);
+    await saveFlow2Order(api, pinned, order, true);
+    expect(JSON.parse(api.request.mock.calls[2][1].body)).toEqual({ expectedOrder: order, expectedOracleConfigId: "v3" });
+  });
   it.each([queued, saved, { ...draft, strategy: "risk_first" }])("does not overwrite a stale draft (%#)", async latest => {
     const api = transport(latest);
     await expect(saveFlow2Order(api, draft, order, true)).rejects.toMatchObject({ status: 409 });

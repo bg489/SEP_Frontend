@@ -6,8 +6,9 @@ import { flow2Strategy, saveFlow2Order } from "../services/flow2Campaigns";
 import { Flow2RankingError, rankFlow2, type CampaignRanking } from "../services/flow2Ranking";
 import { TeamApiError } from "../services/teamClient";
 import type { TeamApiClient } from "../services/teamContracts";
-import { operationsApi, type TeamCampaign } from "../services/teamOperations";
+import { operationsApi, type OracleConfig, type TeamCampaign } from "../services/teamOperations";
 import { CampaignAnalysis, type AnalysisProgress } from "./CampaignAnalysis";
+import { CampaignOracle } from "./CampaignOracle";
 import { CampaignBrowser } from "./CampaignBrowser";
 import { Icon } from "./Icon";
 
@@ -32,6 +33,22 @@ function Loading() {
   const vi = useLocale().locale === "vi";
   return <div role="status" className="cm-row cm-empty">
     <i className="button-spinner" aria-hidden="true" />{vi ? "Đang tải…" : "Loading…"}
+  </div>;
+}
+
+function PublishedOracle({ client, oracleId }: { client: TeamApiClient; oracleId: string }) {
+  const vi = useLocale().locale === "vi";
+  const [oracle, setOracle] = useState<OracleConfig | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    operationsApi(client).listOracleConfigs(controller.signal).then(configs => {
+      if (!controller.signal.aborted) setOracle(configs.find(c => c.id === oracleId) ?? null);
+    }).catch(() => { if (!controller.signal.aborted) setOracle(null); });
+    return () => controller.abort();
+  }, [client, oracleId]);
+  if (oracle === undefined) return <Loading />;
+  return oracle ? <CampaignOracle oracle={oracle} /> : <div className="cm-empty" role="status">
+    {vi ? "Không tải được Oracle của chiến dịch." : "Could not load this campaign’s Oracle."}
   </div>;
 }
 
@@ -80,11 +97,11 @@ function DraftRanking({ client, campaign, pending, onSave, onPublish }: {
     let current = true;
     void Promise.resolve().then(async () => {
       if (!current) return;
-      const ranking = await rankFlow2(client, request.ids);
+      const ranking = await rankFlow2(client, request.ids, campaign.oracleConfigId ?? undefined);
       if (current) setResult({ ranking });
     }).catch(error => { if (current) setResult({ error }); });
     return () => { current = false; };
-  }, [client, request]);
+  }, [client, request, campaign.oracleConfigId]);
 
   function recalculate() {
     setResult(undefined);
@@ -100,13 +117,13 @@ function DraftRanking({ client, campaign, pending, onSave, onPublish }: {
     }}>{vi ? "Thử lại" : "Retry"}</button>
   </div>;
 
-  const { analysis, scenarios } = result.ranking;
+  const { analysis, scenarios, oracle } = result.ranking;
   const order = analysis.order.map(({ index }) => scenarios[index].versionId);
   function advance(next: AnalysisProgress) {
     setProgress({ ...next, unlocked: Math.max(progress.unlocked, next.step) });
   }
   return <CampaignAnalysis campaign={{ ...progress, name: campaign.name, published: false }}
-    scenarios={scenarios} analysis={analysis} unlockedStep={progress.unlocked} onChange={advance}
+    scenarios={scenarios} analysis={analysis} oracle={oracle} unlockedStep={progress.unlocked} onChange={advance}
     pending={pending} onRecalculate={recalculate}
     onSave={() => onSave(progress.confirmed === order.length ? order : campaign.scenarioVersionIds)}
     onPublish={() => onPublish(order)} />;
@@ -196,9 +213,11 @@ export function Flow2Campaigns({ client, onNotify, onRun }: Props) {
         </div>}
         {!!error && <div role="alert" className="cm-row cm-empty">{message(error, vi)}</div>}
         {item.status === "Draft"
-          ? <DraftRanking key={item.id} campaign={item} client={client} pending={pending}
+          ? <DraftRanking key={item.id + ":" + item.oracleConfigId} campaign={item} client={client} pending={pending}
               onSave={ids => write(item, "save", ids)} onPublish={ids => confirm(item, ids)} />
           : <PublishedOrder campaign={item} pending={pending} onStart={() => onRun(item.id)} />}
+        {item.status !== "Draft" && item.oracleConfigId &&
+          <PublishedOracle key={item.oracleConfigId} client={client} oracleId={item.oracleConfigId} />}
       </>}
     </CampaignBrowser>
     {dialog}

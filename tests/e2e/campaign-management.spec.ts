@@ -44,17 +44,29 @@ test('uses the API ranking rounds, saves the order before publish and starts onl
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   const vectors = main.getByRole('table', { name: 'Scenario vectors' });
   await expect(vectors.locator('tbody tr')).toHaveCount(4);
+  await expect(vectors.locator('thead th.cm-oracle-off')).toContainText('Light overrides');
+  await expect(vectors.locator('tbody td.cm-oracle-off')).toHaveText(['0', '0', '0', '0']);
+  await expect(vectors.locator('.cm-violations td:last-child s')).toHaveText('Freezing');
+  await expect(vectors.locator('tbody td:last-child.cm-oracle-off')).toHaveCount(0);
+  const oracle = main.getByRole('region', { name: 'Oracle', exact: true });
+  await expect(oracle.locator('dd')).toHaveText(['Urban safety', '2']);
+  const rules = oracle.getByRole('list', { name: 'Oracle rules' });
+  await expect(rules.getByRole('listitem')).toHaveCount(5);
+  await expect(rules.getByRole('listitem').filter({ hasText: 'Traffic-light violation' })).toContainText('Disabled');
+  await expect(rules).not.toContainText('TTC');
   await main.getByLabel('Campaign status').selectOption('draft');
   await expect(vectors.locator('tbody tr').first().locator('td')).toHaveText(['30', '0', '2', '0', '0']);
   expect(calls(campaigns)[0].postDataJSON()).toMatchObject({
     strategy: 'flow2_v1', name: 'City traffic', description: 'Morning checks', scenarioVersionIds: [a, b, c, d],
   });
-  expect(calls(rank)[0].postDataJSON()).toMatchObject({ strategy: 'flow2_v1', scenarioVersionIds: [a, b, c, d] });
+  expect(calls(rank)[0].postDataJSON()).toMatchObject({ strategy: 'flow2_v1', scenarioVersionIds: [a, b, c, d], oracleConfigId: 'pinned-2' });
   await expect(main).not.toContainText(/wind|wetness|weather/i);
   for (const name of ['Min–max', 'Diversity & risk', 'Prioritization']) {
     await expect(steps.getByRole('button', { name })).toBeDisabled();
   }
   await main.locator('.cm-body').getByRole('button', { name: 'Min–max' }).click();
+  await expect(main.locator('.cm-vectors tbody td.cm-oracle-off')).toHaveText(['—', '—', '—', '—']);
+  await expect(main.locator('.cm-vectors tfoot td.cm-oracle-off')).toHaveText('—');
   await expect(main.getByRole('table', { name: 'Normalized values' }).locator('tbody td:nth-child(4)'))
     .toHaveText(['0', '0.5', '1', '1']);
   await expect(steps.getByRole('button', { name: 'Diversity & risk' })).toBeDisabled();
@@ -86,13 +98,14 @@ test('uses the API ranking rounds, saves the order before publish and starts onl
   expect(calls(created)[0].method()).toBe('PATCH');
   expect(calls(created)[0].postDataJSON()).toMatchObject({ scenarioVersionIds: order });
   expect(calls(created + '/publish')).toHaveLength(1);
-  expect(calls(created + '/publish')[0].postDataJSON()).toEqual({ expectedOrder: order });
+  expect(calls(created + '/publish')[0].postDataJSON()).toEqual({ expectedOrder: order, expectedOracleConfigId: 'pinned-2' });
   expect(backend.campaigns.get(ids.created)).toMatchObject({ status: 'Queued', runCount: 0, scenarioVersionIds: order });
   expect(calls(created + '/start')).toHaveLength(0);
 
   await page.reload();
   await page.getByRole('button', { name: 'Open development workspace' }).click();
   await expect(ranked).toHaveText([/Highway braking/, /Library scenario 1/, /Library scenario 2/, /Rain crossing/]);
+  await expect(oracle.locator('dd')).toHaveText(['Urban safety', '2']);
   await expect(button('Publish')).toHaveCount(0);
   let ready = false;
   await page.route('**/api/v1/flow3/worker**', async route => {
@@ -207,6 +220,8 @@ test('Vietnamese layout keeps real campaign vectors and the selector inside a na
   await page.setViewportSize({ width: 320, height: 760 });
   await page.getByRole('button', { name: 'Switch to Vietnamese' }).click();
   await expect(page.getByRole('heading', { name: 'Quản lý chiến dịch' })).toBeVisible();
+  await expect(page.locator('.cm-vectors th.cm-oracle-off')).toContainText('Oracle đã tắt');
+  await expect(page.getByRole('list', { name: 'Quy tắc Oracle' }).getByRole('listitem')).toHaveCount(5);
   await expect(page.locator('aside.sidebar .nav-item')).toHaveText(['Quản lý chiến dịch', 'Chạy chiến dịch', 'Kết quả kiểm thử', 'Báo cáo hiệu quả ưu tiên']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.getByRole('button', { name: 'Tạo chiến dịch' }).click();

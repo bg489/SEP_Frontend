@@ -70,6 +70,7 @@ export interface ReadyVersionQuery {
 export interface PrioritizationStrategy { id: string; label: string; description: string }
 export interface PrioritizationInput {
   scenarioVersionIds?: string[]; strategy: string;
+  oracleConfigId?: string;
   params?: { diversityWeight?: number; riskWeight?: number; seed?: number; limit?: number };
 }
 
@@ -82,8 +83,8 @@ export function operationsApi(client: TeamApiClient) {
     getCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`),
     createCampaign: (body: CampaignCreateInput) => client.request<TeamCampaign>("/api/v1/campaigns", write("POST", body)),
     updateCampaign: (campaignId: string, body: CampaignUpdateInput) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}`, write("PATCH", body)),
-    publishCampaign: (campaignId: string, expectedOrder: string[]) =>
-      client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/publish`, write("POST", { expectedOrder })),
+    publishCampaign: (campaignId: string, expectedOrder: string[], expectedOracleConfigId?: string) =>
+      client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/publish`, write("POST", { expectedOrder, expectedOracleConfigId })),
     startCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/start`, { method: "POST" }),
     rerunCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/rerun`, { method: "POST" }),
     cancelCampaign: (campaignId: string) => client.request<TeamCampaign>(`/api/v1/campaigns/${id(campaignId)}/cancel`, { method: "POST" }),

@@ -99,7 +99,7 @@ class BrowserApi {
       status: 'Draft', progress: 0, passRate: 0, failedRuns: 0, estimatedDuration: '2 min',
       owner: 'Browser tester', createdAt: timestamp, startedAt: null, runCount: 0,
       ...(this.acceptCampaignRunSettings ? { iterations: input.iterations, baseSeed: input.baseSeed } : {}),
-      oracleConfigId: input.oracleConfigId,
+      oracleConfigId: input.oracleConfigId ?? (input.strategy === 'flow2_v1' ? 'pinned-2' : undefined),
       sut: { type: input.sutType ?? 'behavior_agent', behavior: input.sutBehavior ?? 'normal', carlaVersion: input.sutCarlaVersion ?? '0.9.16' },
       scenarioVersionIds: input.scenarioVersionIds,
       scenarios: input.scenarioVersionIds.map((versionId, sortOrder) => {

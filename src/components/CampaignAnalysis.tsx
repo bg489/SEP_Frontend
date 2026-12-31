@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useLocale } from "../localeContext";
-import type { CampaignRanking, RankedScenario } from "../services/flow2Ranking";
+import { flow2Features, type CampaignRanking, type RankedScenario } from "../services/flow2Ranking";
+import { isOracleCheckEnabled } from "../services/teamScenarioOracle";
+import { CampaignOracle } from "./CampaignOracle";
 import { Icon } from "./Icon";
 import "./CampaignAnalysis.css";
 
@@ -24,56 +26,80 @@ function ScenarioName({ scenario }: { scenario: RankedScenario }) {
   return <th scope="row"><span className="cm-letter">{scenario.id}</span>{scenario.name}</th>;
 }
 
-function Vectors({ scenarios, analysis, scaled }: CampaignRanking & { scaled: boolean }) {
+function Vectors({ scenarios, analysis, oracle, scaled }: CampaignRanking & { scaled: boolean }) {
   const vi = useLocale().locale === "vi";
-  const collision = vi ? "Va chạm" : "Collision";
-  const collisionAndLaneInvasion = vi ? "Va chạm · Lấn làn" : "Collision · Lane invasion";
+  const checks = {
+    collision: vi ? "Va chạm" : "Collision",
+    lane_invasion: vi ? "Lấn làn" : "Lane invasion",
+    red_light: vi ? "Vi phạm đèn tín hiệu" : "Traffic light violation",
+    freezing: vi ? "Xe bị kẹt" : "Freezing",
+  };
   const seconds = vi ? "Giây · ước tính" : "Seconds · est.";
-  const features = [
-    [vi ? "Giới hạn tốc độ" : "Speed limit", "km/h", collisionAndLaneInvasion],
-    [vi ? "Số xe NPC cùng lúc tối đa" : "Peak concurrent NPCs", vi ? "Cùng làn và hướng với Ego · ước tính" : "Ego’s lane and direction · est.",
-      collisionAndLaneInvasion],
-    [vi ? "TTC nhỏ nhất" : "Min. TTC", seconds, collision],
-    [vi ? "Ép đổi đèn" : "Light overrides", vi ? "Số lệnh" : "Commands",
-      vi ? "Vi phạm đèn tín hiệu" : "Traffic light violation"],
-    [vi ? "Vật cản trong 10 m phía trước" : "Object within 10 m ahead", seconds,
-      vi ? "Va chạm · Xe bị kẹt" : "Collision · Freezing"],
-  ];
-  const excluded = features.filter((_, col) => !analysis.active[col]).map(([label]) => label);
+  const descriptions = {
+    speedLimitKmh: [vi ? "Giới hạn tốc độ" : "Speed limit", "km/h"],
+    peakSharedVehicles: [vi ? "Số xe NPC cùng lúc tối đa" : "Peak concurrent NPCs", vi ? "Cùng làn và hướng với Ego · ước tính" : "Ego’s lane and direction · est."],
+    minTtcS: [vi ? "TTC nhỏ nhất" : "Min. TTC", seconds],
+    lightOverrideCount: [vi ? "Ép đổi đèn" : "Light overrides", vi ? "Số lệnh" : "Commands"],
+    frontObjectSeconds: [vi ? "Vật cản trong 10 m phía trước" : "Object within 10 m ahead", seconds],
+  };
+  const features = flow2Features.map(({ key, checks }, i) => {
+    const [label, unit] = descriptions[key];
+    const off = analysis.excludedByOracle?.[i] ?? false;
+    return { key, checks, label, unit, off, className: off ? "cm-oracle-off" : undefined };
+  });
+  const excluded = features.filter((feature, col) => !feature.off && !analysis.active[col]).map(f => f.label);
+  const available = features.filter(f => !f.off).length;
+  const offLabel = vi ? "Oracle đã tắt" : "Disabled by Oracle";
   const warnings = scenarios.filter(s => s.warnings.length);
   const title = scaled ? (vi ? "Giá trị chuẩn hóa" : "Normalized values") : (vi ? "Vector kịch bản" : "Scenario vectors");
   return <>
     <div className="cm-row">
       <h2>{title}</h2>
-      <small>{scenarios.length} {vi ? "kịch bản" : scenarios.length === 1 ? "scenario" : "scenarios"} · {features.length} {vi ? "đặc trưng" : "features"}</small>
+      <small>{scenarios.length} {vi ? "kịch bản" : scenarios.length === 1 ? "scenario" : "scenarios"} · {available} / {features.length} {vi ? "đặc trưng được bật" : "features enabled"}</small>
     </div>
     <div className="cm-scroll">
       <table className="cm-table cm-vectors" aria-label={title}>
         <thead>
           <tr className="cm-violations">
             <th scope="row">{vi ? "Vi phạm có thể xảy ra" : "Potential violations"}</th>
-            {features.map(([label, , risk]) => <td key={label}>{risk}</td>)}
+            {features.map(feature => <td key={feature.key} className={feature.className}>
+              {feature.checks.map((id, i) => <span key={id}>
+                {i > 0 && " · "}
+                {oracle && !isOracleCheckEnabled(oracle, id)
+                  ? <s title={offLabel}>{checks[id]}</s> : checks[id]}
+              </span>)}
+            </td>)}
           </tr>
           <tr>
             <th scope="col">{vi ? "Kịch bản" : "Scenario"}</th>
-            {features.map(([label, unit], col) =>
-              <th scope="col" key={label} className={scaled && !analysis.active[col] ? "cm-excluded" : undefined}>
-                {label}{!scaled && <small>{unit}</small>}
+            {features.map(({ key, label, unit, off, className }, col) =>
+              <th scope="col" key={key} className={className ?? (scaled && !analysis.active[col] ? "cm-excluded" : undefined)}>
+                {label}{off ? <small>{offLabel}</small> : !scaled && <small>{unit}</small>}
               </th>)}
           </tr>
         </thead>
         <tbody>{scenarios.map((scenario, i) => <tr key={scenario.id}>
           <ScenarioName scenario={scenario} />
           {(scaled ? analysis.normalized[i] : scenario.values).map((value, col) =>
-            <td key={col}>{!scaled && value == null ? <small>{vi ? "Thiếu dữ liệu" : "Missing"}</small> : format(value)}</td>)}
+            <td key={col} className={features[col].className}>{!scaled && value == null ? <small>{vi ? "Thiếu dữ liệu" : "Missing"}</small> : format(value)}</td>)}
         </tr>)}</tbody>
         {scaled && <tfoot><tr>
           <th scope="row">{vi ? "Khoảng gốc" : "Original min–max"}</th>
-          {analysis.min.map((value, i) => <td key={i}>{format(value)} – {format(analysis.max[i])}</td>)}
+          {analysis.min.map((value, i) => <td key={i} className={features[i].className}>
+            {features[i].off ? "—" : <>{format(value)} – {format(analysis.max[i])}</>}
+          </td>)}
         </tr></tfoot>}
       </table>
     </div>
-    {!scaled && scenarios.some(s => s.values[0] == null) && <small>
+    {available < features.length && <small className="cm-oracle-note">
+      {vi ? "Cột màu xám không tham gia chuẩn hóa và tính khoảng cách. Cột dùng chung vẫn được tính nếu còn quy tắc liên quan đang bật."
+        : "Gray columns are excluded from normalization and distance. Shared columns count while at least one related rule is enabled."}
+    </small>}
+    {!analysis.active.some(Boolean) && <small>
+      {vi ? "Không còn cột nào để tính khoảng cách. Độ đa dạng bằng 0, thứ tự chỉ dựa trên rủi ro."
+        : "No features contribute to distance. Diversity is zero, so only risk determines the order."}
+    </small>}
+    {!scaled && !features[0].off && scenarios.some(s => s.values[0] == null) && <small>
       {vi ? "Thiếu giới hạn tốc độ nên cả chiến dịch bỏ qua cột này khi tính khoảng cách. Hãy lưu lại kịch bản, xuất bản và chọn phiên bản mới."
         : "A missing speed limit excludes this column from all campaign distances. Save and republish the affected scenarios, then select the new versions."}
     </small>}
@@ -167,7 +193,7 @@ function PriorityList({ scenarios, analysis, confirmed }: CampaignRanking & { co
   </>;
 }
 
-export function CampaignAnalysis({ campaign, unlockedStep, scenarios, analysis, onChange, onSave, onPublish,
+export function CampaignAnalysis({ campaign, unlockedStep, scenarios, analysis, oracle, onChange, onSave, onPublish,
   onRecalculate, demo, pending }: Props) {
   const vi = useLocale().locale === "vi";
   const labels = vi ? ["Vector", "Min–max", "Đa dạng và rủi ro", "Xếp ưu tiên"]
@@ -209,7 +235,7 @@ export function CampaignAnalysis({ campaign, unlockedStep, scenarios, analysis, 
   </div>;
   const save = !published && <button className="btn btn-light" onClick={onSave}>{vi ? "Lưu" : "Save"}</button>;
 
-  return <section className="cm-analysis" aria-label={campaign.name}>
+  return <><section className="cm-analysis" aria-label={campaign.name}>
     <div className="cm-steps" role="group" aria-label={vi ? "Các bước phân tích" : "Analysis steps"}>
       {labels.map((label, index) => <button key={index} disabled={busy || index > unlockedStep}
         aria-current={step === index ? "step" : undefined} onClick={() => move(index)}>
@@ -221,7 +247,7 @@ export function CampaignAnalysis({ campaign, unlockedStep, scenarios, analysis, 
     </div>}
     <fieldset className="cm-body" aria-label={labels[step]} disabled={busy} aria-busy={busy}>
       {step < 2 && <>
-        <Vectors scenarios={scenarios} analysis={analysis} scaled={step === 1} />
+        <Vectors scenarios={scenarios} analysis={analysis} oracle={oracle} scaled={step === 1} />
         <div className="cm-actions">{save}
           <button className="btn btn-primary" onClick={() => move(step + 1)}>
             {labels[step + 1]}<Icon name="arrow-right" size={16} />
@@ -245,5 +271,7 @@ export function CampaignAnalysis({ campaign, unlockedStep, scenarios, analysis, 
           </div>}
       </>}
     </fieldset>
-  </section>;
+  </section>
+    {oracle && <CampaignOracle oracle={oracle} />}
+  </>;
 }

@@ -4,6 +4,10 @@ import { content, expect, ids, test as base, town01Spawns } from './fixtures';
 export const campaigns = '/api/v1/campaigns';
 export const created = campaigns + '/' + ids.created;
 export const rank = '/api/v1/prioritization/rank';
+const oracle = {
+  id: 'pinned-2', name: 'Urban safety v2', version: 2, disabledChecks: ['red_light', 'freezing'],
+  ttcThresholdS: 1.5, routeGoalToleranceM: 15, freezingMaxStillS: 20,
+};
 export const executionPackage = (id: string) => '/api/v1/scenario-versions/' + id + '/execution-package';
 
 // Fixtures for three- and four-version responses. Matrix order and
@@ -13,7 +17,7 @@ function ranking(versions: TeamReadyVersion[]) {
     { key: 'speedLimitKmh', unit: 'km/h', min: 30, max: 60, active: true },
     { key: 'peakSharedVehicles', unit: 'vehicles', min: 0, max: 0, active: false },
     { key: 'minTtcS', unit: 's', min: 2, max: 10, active: true },
-    { key: 'lightOverrideCount', unit: 'commands', min: 0, max: 0, active: false },
+    { key: 'lightOverrideCount', unit: 'commands', min: null, max: null, active: false },
     { key: 'frontObjectSeconds', unit: 's', min: 0, max: 0, active: false },
   ];
   const versionIds = versions.map(v => v.scenarioVersionId);
@@ -21,7 +25,7 @@ function ranking(versions: TeamReadyVersion[]) {
   const values = [[30, 0, 2, 0, 0], [30, 0, 6, 0, 0], [60, 0, 10, 0, 0], [30, 0, 10, 0, 0]];
   const normalized = [[0, 0, 0, 0, 0], [0, 0, 0.5, 0, 0], [1, 0, 1, 0, 0], [0, 0, 1, 0, 0]];
   const rows = versionIds.map((scenarioVersionId, i) => ({
-    scenarioVersionId, values: values[i], normalized: normalized[i], warnings: [],
+    scenarioVersionId, values: values[i], normalized: normalized[i].map((v, col) => col === 3 ? null : v), warnings: [],
     pass: [10, 2, 0, 3][i], fail: [0, 8, 0, 7][i], risk: [0, 0.8, 0.5, 0.7][i], isDefault: i === 2,
   }));
   const distance = [[0, 0.5, Math.SQRT2, 1], [0.5, 0, Math.sqrt(1.25), 0.5],
@@ -44,12 +48,16 @@ function ranking(versions: TeamReadyVersion[]) {
     strategy: 'flow2_v1', featureNames: columns.map(column => column.key),
     ordered: order.map((i, index) => ({ ...versions[i], rank: index + 1, score: scores[index] })),
     distanceMatrix: distance.slice(0, versions.length).map(row => row.slice(0, versions.length)),
-    flow2: { matrixVersionIds: versionIds, columns, rows, rounds },
+    flow2: { oracle, matrixVersionIds: versionIds, rows, rounds,
+      columns: columns.map(col => ({ ...col, excludedByOracle: col.key === 'lightOverrideCount' })) },
   };
 }
 
 export const test = base.extend<{ flow2: void }>({
   flow2: [async ({ page, backend }, use) => {
+    await page.route('**/api/v1/oracle-configs', route => route.fulfill({
+      json: [{ ...oracle, id: 'latest', name: 'Latest', version: 3, disabledChecks: [] }, oracle],
+    }));
     await page.route('**' + rank, async route => {
       backend.requests.push(route.request());
       const { strategy, scenarioVersionIds } = route.request().postDataJSON();
@@ -63,7 +71,7 @@ export const test = base.extend<{ flow2: void }>({
       const item = backend.campaigns.get(ids.created)!;
       expect(route.request().method()).toBe('POST');
       expect(item.status).toBe('Draft');
-      expect(route.request().postDataJSON()).toEqual({ expectedOrder: item.scenarioVersionIds });
+      expect(route.request().postDataJSON()).toEqual({ expectedOrder: item.scenarioVersionIds, expectedOracleConfigId: oracle.id });
       item.status = 'Queued';
       await route.fulfill({ json: item });
     });

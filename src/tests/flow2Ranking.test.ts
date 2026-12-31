@@ -22,6 +22,7 @@ function fixture(versions = ids) {
     })).reverse(),
     distanceMatrix: versions.map((_, i) => versions.map((_, j) => Math.abs(i - j) / 3)),
     flow2: {
+      oracle: { id: "pinned", version: 2, name: "Oracle", disabledChecks: [] as string[] },
       matrixVersionIds: [...versions],
       columns: [
         { key: "speedLimitKmh", min: 40, max: 60, active: true },
@@ -29,7 +30,7 @@ function fixture(versions = ids) {
         { key: "minTtcS", min: 10, max: 10, active: false },
         { key: "lightOverrideCount", min: 0, max: 0, active: false },
         { key: "frontObjectSeconds", active: false },
-      ],
+      ].map(column => ({ ...column, excludedByOracle: false })),
       rows: versions.map((scenarioVersionId, i) => ({
         scenarioVersionId, values: [40 + i * 10, 0, 10, 0, null], normalized: [i / 2, 0, 0, 0, null],
         warnings: ["frontObjectSeconds: MISSING_DATA"], pass: i, fail: 0, risk: i ? 0 : 0.5, isDefault: !i,
@@ -64,6 +65,24 @@ describe("flow2_v1 ranking", () => {
     expect(analysis.rounds[0][0]).toEqual({ index: 0, diversity: null, score: null });
     expect(analysis.rounds[1][0]).toEqual({ index: 0, diversity: 0.12, score: 0.12345 });
     expect(analysis.accepted).toEqual([[2], [1, 0]]);
+  });
+
+  it("uses only the reviewed Oracle and distinguishes disabled features from constant ones", async () => {
+    const payload = fixture();
+    const { columns, oracle, rows } = payload.flow2;
+    oracle.disabledChecks = ["collision", "ttc"];
+    const client = clientFor(payload);
+    await expect(rankFlow2(client, ids, "different")).rejects.toThrow(Flow2RankingError);
+    await expect(rankFlow2(client, ids, oracle.id)).rejects.toThrow(Flow2RankingError);
+    Object.assign(columns[2], { excludedByOracle: true, min: null, max: null });
+    await expect(rankFlow2(client, ids, oracle.id)).rejects.toThrow(Flow2RankingError);
+    rows.forEach(row => { row.normalized[2] = null; });
+    const ranking = await rankFlow2(client, ids, oracle.id);
+    expect(JSON.parse(client.request.mock.calls.at(-1)![1].body).oracleConfigId).toBe(oracle.id);
+    expect(ranking.oracle).toBe(oracle);
+    expect(ranking.analysis.excludedByOracle).toEqual([false, false, true, false, false]);
+    expect(ranking.scenarios[0].values[2]).toBe(10);
+    expect(ranking.analysis.normalized[0][2]).toBeNull();
   });
 
   it("preserves a complete matrix and distinct labels for a 100-version campaign", async () => {
