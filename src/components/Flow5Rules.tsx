@@ -1,5 +1,5 @@
 import { useLocale } from "../localeContext";
-import { isDisabled, limits, newDraft, ruleIds, type OracleDraft, type RuleId, type ThresholdRule } from "../services/flow5Oracles";
+import { isDisabled, limits, newDraft, ruleIds, type OracleDraft, type RuleId } from "../services/flow5Oracles";
 import type { AdminOracle } from "../services/teamAdministration";
 import { Flow5Scene } from "./Flow5Scene";
 import "./Flow5Rules.css";
@@ -7,7 +7,6 @@ import "./Flow5Rules.css";
 const names: Record<RuleId, [string, string]> = {
   collision: ["Collision", "Va chạm"],
   lane_invasion: ["Lane Invasion", "Lấn làn"],
-  ttc: ["TTC", "TTC"],
   red_light: ["Traffic-light Violation", "Vượt đèn đỏ"],
   route_incomplete: ["Route Incompletion", "Không hoàn thành lộ trình"],
   freezing: ["Vehicle Freezing", "Xe đứng yên quá lâu"],
@@ -15,12 +14,11 @@ const names: Record<RuleId, [string, string]> = {
 const details: Record<RuleId, [string, string]> = {
   collision: ["Detect any collision involving Ego.", "Phát hiện mọi va chạm của xe Ego."],
   lane_invasion: ["Detect crossings of single or double solid lines.", "Phát hiện khi xe cắt vạch liền đơn hoặc đôi."],
-  ttc: ["Warn when time to collision falls below the threshold.", "Cảnh báo khi thời gian đến va chạm thấp hơn ngưỡng."],
   red_light: ["Detect when Ego crosses a stop line on red.", "Phát hiện khi Ego vượt vạch dừng lúc đèn đỏ."],
   route_incomplete: ["Set how close Ego must get to the destination.", "Đặt khoảng cách tối đa để tính là đã đến đích."],
   freezing: ["Limit how long Ego can stop without a valid reason.", "Giới hạn thời gian Ego dừng mà không có lý do hợp lệ."],
 };
-const fields = { ttc: "ttcThresholdS", route_incomplete: "routeGoalToleranceM", freezing: "freezingMaxStillS" } as const;
+const fields = { route_incomplete: "routeGoalToleranceM", freezing: "freezingMaxStillS" } as const;
 
 type Props = { value: OracleDraft; onChange: (draft: OracleDraft) => void } | { value: AdminOracle; onChange?: never };
 
@@ -32,7 +30,7 @@ export function Flow5Rules({ value, onChange }: Props) {
       const enabled = !isDisabled(value, rule);
       const name = names[rule][lang];
       const status = enabled ? vi ? "Đã bật" : "Enabled" : vi ? "Đã tắt" : "Disabled";
-      const threshold = rule in fields ? rule as ThresholdRule : undefined;
+      const threshold = rule in fields ? rule as keyof typeof fields : undefined;
       const field = threshold && fields[threshold];
       const amount = field && value[field];
       const max = threshold && limits[threshold];

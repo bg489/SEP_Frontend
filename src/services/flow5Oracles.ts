@@ -2,7 +2,8 @@ import { administrationApi, type AdminOracle, type OracleInput } from "./teamAdm
 import type { TeamApiClient } from "./teamContracts";
 import { isOracleCheckEnabled } from "./teamScenarioOracle";
 
-export const ruleIds = ["collision", "lane_invasion", "ttc", "red_light", "route_incomplete", "freezing"] as const;
+export const ruleIds = ["collision", "lane_invasion", "red_light", "route_incomplete", "freezing"] as const;
+const managedChecks = [...ruleIds, "ttc"];
 export type RuleId = typeof ruleIds[number];
 export type ThresholdRule = "ttc" | "route_incomplete" | "freezing";
 export const limits: Record<ThresholdRule, number> = { ttc: 60, route_incomplete: 100, freezing: 3600 };
@@ -29,14 +30,14 @@ export function enabledCount(value: OracleDraft | AdminOracle): number {
 
 const within = (value: number, max: number) => Number.isFinite(value) && value > 0 && value <= max;
 
-// Only the six editable checks can be enabled on versions created here.
+// TTC is managed by Flow 5 even though it has no switch in the Admin interface.
 const alwaysDisabled = ["speeding", "sync_missed"];
 function disabledChecks(config: AdminOracle): readonly string[] {
-  return config.disabledChecks ?? [...ruleIds, ...alwaysDisabled].filter(id => isDisabled(config, id));
+  return config.disabledChecks ?? [...managedChecks, ...alwaysDisabled].filter(id => isDisabled(config, id));
 }
 
 function requestBody(draft: OracleDraft, active?: AdminOracle) {
-  const inherited = active ? disabledChecks(active).filter(id => !ruleIds.some(rule => rule === id)) : [];
+  const inherited = active ? disabledChecks(active).filter(id => !managedChecks.includes(id)) : [];
   return {
     name: draft.name.trim(), description: null,
     ttcThresholdS: draft.ttcThresholdS, routeGoalToleranceM: draft.routeGoalToleranceM,

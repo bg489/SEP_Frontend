@@ -14,12 +14,13 @@ const saved: AdminOracle = {
 const client = () => ({ request: vi.fn(), download: vi.fn() });
 
 describe("Flow 5 Oracle configuration", () => {
-  it("counts only the six visible rules, supporting both API switch formats", () => {
-    expect(enabledCount(active)).toBe(5);
-    expect(enabledCount(newDraft())).toBe(6);
-    expect(enabledCount(saved)).toBe(6);
+  it("counts only the five visible rules, supporting both API switch formats", () => {
+    expect(enabledCount(active)).toBe(4);
+    expect(enabledCount(newDraft())).toBe(5);
+    expect(enabledCount(saved)).toBe(5);
+    expect(enabledCount({ ...saved, disabledChecks: ["ttc"] })).toBe(5);
     const older = { ...active, disabledChecks: undefined, enabledChecks: ["ttc", "speeding"] };
-    expect(enabledCount(older)).toBe(1);
+    expect(enabledCount(older)).toBe(0);
     expect(isDisabled(older, "freezing")).toBe(true);
     expect(isDisabled(older, "ttc")).toBe(false);
   });
@@ -44,13 +45,13 @@ describe("Flow 5 Oracle configuration", () => {
     expect(settings.disabledChecks).toEqual(["red_light"]);
   });
 
-  it("turns off both hidden rules even when the active version enabled them", async () => {
+  it("turns off speeding and sync_missed even when the active version enabled them", async () => {
     const api = client();
     await createVersion(api, draft, { ...active, disabledChecks: ["future_rule"] });
     expect(JSON.parse(api.request.mock.calls[0][1].body).disabledChecks).toEqual(["speeding", "sync_missed", "future_rule"]);
     await createVersion(api, draft, { ...active, disabledChecks: undefined, enabledChecks: ["speeding"] });
     expect(JSON.parse(api.request.mock.calls[1][1].body).disabledChecks).toEqual(["speeding", "sync_missed"]);
-    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: ruleIds }, draft, active)).toBe(true);
+    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: [...ruleIds, "ttc"] }, draft, active)).toBe(true);
   });
 
   it("uses backend defaults for the first version and accepts inclusive limits with all visible switches off", async () => {

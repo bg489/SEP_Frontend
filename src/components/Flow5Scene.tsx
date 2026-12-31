@@ -1,5 +1,7 @@
+import type { RuleId } from "../services/flow5Oracles";
+
 type SceneProps = {
-  rule: "collision" | "lane_invasion" | "ttc" | "red_light" | "route_incomplete" | "freezing";
+  rule: RuleId;
   value?: number;
   vi: boolean;
 };
@@ -74,15 +76,6 @@ function Diagram({ rule, value, vi }: SceneProps) {
           <circle r="10" fill="#e45334" stroke="#ffe8d4" strokeWidth="1.5" />
           <path d="M0-5V1M0 5V5" stroke="white" strokeWidth="3" />
         </g>
-      </>;
-    case "ttc":
-      return <>
-        <path d="M11 42H30M19 50H30" stroke="#cae8ff" strokeWidth="2" />
-        <Car x={70} />
-        <Car x={250} other />
-        <path d="M110 37V59M210 37V59M110 53H210M116 48L110 53L116 58M204 48L210 53L204 58"
-          stroke="#ffdb8c" strokeWidth="2" fill="none" />
-        <Measure x={160} y={34} text={label("s")} />
       </>;
     case "red_light":
       return <>
