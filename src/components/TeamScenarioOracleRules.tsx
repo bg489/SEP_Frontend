@@ -63,6 +63,21 @@ function useRuleMotion(order: string) {
   return list;
 }
 
+export function OracleSummary({ note, ...props }: Props & { note: string }) {
+  const vi = useLocale().locale === "vi";
+  const { oracle } = props;
+  const name = oracle.name.trim().replace(/\s+(?:·\s*)?v(\d+)$/i,
+    (suffix, version) => version === String(oracle.version) ? "" : suffix);
+  return <div className="team-oracle-summary">
+    <dl className="team-oracle-version">
+      <div><dt>{vi ? "Tên" : "Name"}</dt><dd translate="no">{name || "Oracle"}</dd></div>
+      <div><dt>{vi ? "Phiên bản" : "Version"}</dt><dd>{oracle.version}</dd></div>
+    </dl>
+    <p className="team-condition-note">{note}</p>
+    <TeamScenarioOracleRules {...props} />
+  </div>;
+}
+
 export function TeamScenarioOracleRules({ oracle, violations = [], freezing }: Props) {
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;

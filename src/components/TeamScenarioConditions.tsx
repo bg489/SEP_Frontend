@@ -7,7 +7,7 @@ import { schemaUpdate } from "../services/teamSchemaEditor";
 import { displayScenarioTime, isScenarioTimeout, maxScenarioTimeout, minScenarioTimeout,
   scenarioTimeHasError, toScenarioSeconds, type TimeUnit } from "../services/teamScenarioTime";
 import { Icon } from "./Icon";
-import { TeamScenarioOracleRules } from "./TeamScenarioOracleRules";
+import { OracleSummary } from "./TeamScenarioOracleRules";
 import "./TeamScenarioConditions.css";
 
 type Props = {
@@ -31,8 +31,6 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
   const execution = teamObject(content.execution);
   const timeout = execution.timeout_s;
   const oracle = oracleState.latest;
-  const name = oracle?.name.trim().replace(/\s+(?:·\s*)?v(\d+)$/i,
-    (suffix, version) => version === String(oracle.version) ? "" : suffix);
   const timeText = timeEdit ?? (typeof timeout === "number" ? displayScenarioTime(timeout, timeUnit) : (timeout == null ? "" : String(timeout)));
   const timeInvalid = timeEdit !== null ? !isScenarioTimeout(toScenarioSeconds(timeEdit, timeUnit)) : scenarioTimeHasError(content);
 
@@ -79,17 +77,10 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
     </div>
     <div className="team-condition-content">
       {oracleState.loading ? <p role="status">{t("Loading Oracle…", "Đang tải Oracle…")}</p> : <>
-        {oracle && <div className="team-oracle-summary">
-          <dl className="team-oracle-version">
-            <div><dt>{t("Name", "Tên")}</dt><dd translate="no">{name || "Oracle"}</dd></div>
-            <div><dt>{t("Version", "Phiên bản")}</dt><dd>{oracle.version}</dd></div>
-          </dl>
-          <p className="team-condition-note">{t(
-            "The 2D preview uses the latest Oracle version.",
-            "Mô phỏng 2D sử dụng phiên bản Oracle mới nhất.",
-          )}</p>
-          <TeamScenarioOracleRules oracle={oracle} {...frame} />
-        </div>}
+        {oracle && <OracleSummary oracle={oracle} {...frame} note={t(
+          "The 2D preview uses the latest Oracle version.",
+          "Mô phỏng 2D sử dụng phiên bản Oracle mới nhất.",
+        )} />}
         {oracleState.rules.estimated && oracleState.rules.ttc && <div className="team-oracle-estimate">
           <p role="status">{!oracle && (oracleState.failed
             ? t("Could not load Oracle versions.", "Không tải được danh sách phiên bản Oracle.")

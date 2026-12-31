@@ -1,0 +1,16 @@
+.team-conditions.cm-oracle {
+  margin: 0;
+  padding: clamp(14px, 2cqi, 24px);
+  background: white;
+  border: 1px solid var(--condition-line);
+  border-radius: var(--radius);
+}
+
+.cm-oracle h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  color: var(--condition-accent);
+  font-size: 17px;
+}
