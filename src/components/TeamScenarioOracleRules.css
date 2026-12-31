@@ -1,4 +1,6 @@
 .scenario-oracle-rules {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: minmax(0, 1fr);
@@ -9,6 +11,7 @@
 }
 
 .scenario-oracle-rules > li {
+  background: #fff;
   display: flex;
   align-items: center;
   justify-content: space-between;

@@ -653,13 +653,29 @@ test('Town 3 catches an early red after a green override and clears the warning 
   const rules = page.getByRole('list', { name: 'Oracle rules' });
   const first = rules.getByRole('listitem').first();
   await expect(first).toContainText('Collision');
+  await expect(rules.getByRole('listitem').nth(2)).toContainText('Traffic-light violation');
   await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
+  // Capture the initial displacements during the reorder, before a fast animation can finish.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const slides = await rules.evaluateHandle(list => {
+    const samples: number[][] = [];
+    new MutationObserver(() => {
+      samples.push(Array.from(list.children, row => {
+        const effect = row.getAnimations().find(animation => animation.id === 'rule-slide')?.effect;
+        if (!(effect instanceof KeyframeEffect)) return 0;
+        return Math.sign(new DOMMatrix(String(effect.getKeyframes()[0].transform)).m42);
+      }));
+    }).observe(list, { childList: true });
+    return samples;
+  });
   await scrub(map, 2.4);
   await expect(map.getByRole('alert')).toContainText('Traffic-light violation #2020');
   await expect(map.getByRole('slider', { name: 'Preview time' })).toHaveValue('2.1');
   await expect(first).toContainText('Traffic-light violation');
   await expect(first).toContainText('Violation · 2.10 s');
   await expect(first).toHaveCSS('background-color', 'rgb(255, 241, 240)');
+  expect(await slides.jsonValue()).toEqual([[1, -1, -1, 0, 0]]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await scrub(map, 0.5);
   await expect(map.getByRole('alert')).toHaveCount(0);
   await expect(first).toContainText('Collision');
@@ -667,6 +683,7 @@ test('Town 3 catches an early red after a green override and clears the warning 
   await scrub(map, 8);
   await expect(map).toHaveAttribute('data-risk', 'red_light');
   await expect(first).toContainText('Violation · 2.10 s');
+  expect((await slides.jsonValue()).slice(1)).toEqual([[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
 });
 
 test('Town 3 keeps the second light at its own junction when Ego slows down', async ({ workspace: page, backend }) => {

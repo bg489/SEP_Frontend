@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { useLocale } from "../localeContext";
 import type { OracleConfig } from "../services/teamOperations";
 import type { PlaybackRisk } from "../services/scenarioPreviewRisk";
@@ -24,6 +25,45 @@ const checks = [
 
 type Props = { oracle: OracleConfig; violations?: readonly PlaybackRisk[] };
 
+function useRuleMotion(order: string) {
+  const list = useRef<HTMLUListElement>(null);
+  const positions = useRef(new Map<HTMLLIElement, number>());
+
+  useLayoutEffect(() => {
+    if (!list.current?.animate) return;
+    const items = Array.from(list.current.querySelectorAll("li"));
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const moves = items.map(item => {
+      const before = positions.current.get(item);
+      if (before === undefined || reduceMotion) return 0;
+      // A second seek can interrupt a slide. Start from the visible position.
+      const transform = getComputedStyle(item).transform;
+      const offset = transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
+      return before + offset - item.offsetTop;
+    });
+    const measure = () => {
+      positions.current = new Map(items.map(item => [item, item.offsetTop]));
+    };
+    measure();
+    items.forEach((item, index) => {
+      item.getAnimations().find(animation => animation.id === "rule-slide")?.cancel();
+      const distance = moves[index];
+      if (Math.abs(distance) < 0.5) return;
+      const zIndex = distance > 0 ? 2 : 1;
+      item.animate([
+        { transform: `translateY(${distance}px)`, zIndex },
+        { transform: "translateY(0px)", zIndex },
+      ], { id: "rule-slide", duration: 340, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    });
+    // Wrapped labels can change the resting positions on narrow screens.
+    const observer = new ResizeObserver(measure);
+    items.forEach(item => observer.observe(item));
+    return () => observer.disconnect();
+  }, [order]);
+
+  return list;
+}
+
 export function TeamScenarioOracleRules({ oracle, violations = [] }: Props) {
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
@@ -34,9 +74,10 @@ export function TeamScenarioOracleRules({ oracle, violations = [] }: Props) {
     const at = enabled ? violations.find(event => event.kind === check.id)?.at : undefined;
     return { check, enabled, at };
   }).sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
+  const list = useRuleMotion(rows.map(row => row.check.id).join(","));
 
   return (
-    <ul className="scenario-oracle-rules" aria-label={t("Oracle rules", "Quy tắc Oracle")} aria-live="polite">
+    <ul ref={list} className="scenario-oracle-rules" aria-label={t("Oracle rules", "Quy tắc Oracle")} aria-live="polite">
       {rows.map(({ check, enabled, at }) => {
         const name = t(check.name, check.vi);
         const state = enabled ? t("Enabled", "Bật") : t("Disabled", "Tắt");
