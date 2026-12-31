@@ -204,7 +204,7 @@ describe("vehicle freezing preview", () => {
     expect(freezingTimerAt(periods, 2.99)).toEqual({ since: 2, seconds: 0.95 });
   });
 
-  it("tracks a short stop without a predicted failure and skips blocked or disabled timers", () => {
+  it("tracks short stops even behind a stopped NPC and skips disabled timers", () => {
     const blocker: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x: 10, y: 0 }] };
     const timer = (actors: CanvasActor[], enabled = true) => {
       const periods: FreezingPeriod[] = [];
@@ -213,7 +213,8 @@ describe("vehicle freezing preview", () => {
       return periods;
     };
     expect(freezingTimerAt(timer([stationary]), 5)).toEqual({ since: 2, seconds: 3 });
-    expect(timer([stationary, blocker])).toEqual([]);
+    expect(freezingTimerAt(timer([stationary, blocker]), 5)).toEqual({ since: 2, seconds: 3 });
+    expect(timer([stationary, blocker], false)).toEqual([]);
     expect(timer([stationary], false)).toEqual([]);
     expect(timer([ego])).toEqual([]);
   });
@@ -246,15 +247,23 @@ describe("vehicle freezing preview", () => {
       .toMatchObject({ kind: "freezing", at: 4.4, stillFor: 0.35 });
   });
 
-  it("resets the timer while blocked and starts a fresh interval when the blocker drives away", () => {
-    const stopped = { ...ego, speed: 0 };
+  it("keeps counting when the lead vehicle pulls away while Ego stays stopped", () => {
     const blocker: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x: 9, y: 0 }, ego.path[1]] };
     const checks = { ...noContact, freezingMaxStillS: 3 };
-    expect(risk({}, 15, [], [stopped, blocker], checks)).toBeNull();
     const departing = { ...blocker, delay: 4, speed: 36 };
-    expect(risk({}, 7, [], [stopped, departing], checks)).toBeNull();
-    expect(risk({}, 7.05, [], [stopped, departing], checks))
-      .toMatchObject({ kind: "freezing", at: 7.05, stillFor: 3.05 });
+    expect(risk({}, 5, [], [stationary, departing], checks)).toBeNull();
+    expect(risk({}, 5.05, [], [stationary, departing], checks))
+      .toMatchObject({ kind: "freezing", at: 5.05, stillFor: 3.05 });
+  });
+
+  it.each(["vehicle", "bicycle"] as const)("detects freezing even with a stationary %s ahead", kind => {
+    const blocker: CanvasActor = { ...stationary, id: "npc", kind, path: [{ x: 7.82, y: 0 }] };
+    const actors = [stationary, blocker];
+    const input = { execution: { warmup_s: 0 } };
+    const checks = { ...rules, freezingMaxStillS: 20 };
+    expect(risk(input, 20, [], actors, checks)).toBeNull();
+    expect(risk(input, 20.05, [], actors, checks)).toMatchObject({ kind: "freezing", at: 20.05, stillFor: 20.05 });
+    expect(risk(input, 30, [], actors, { ...checks, freezing: false })).toBeNull();
   });
 
   it.each([
@@ -264,25 +273,27 @@ describe("vehicle freezing preview", () => {
     { x: 9, y: -1.75, blocked: true },
     { x: 9, y: 1.76, blocked: false },
     { x: -9, y: 0, blocked: false },
-  ])("estimates the lane using the position of a stopped actor at $x, $y", ({ x, y, blocked }) => {
-    const actor: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x, y }] };
-    const result = risk({}, 15, [], [{ ...ego, speed: 0 }, actor], noContact);
+  ])("estimates the lane using the position of a stopped pedestrian at $x, $y", ({ x, y, blocked }) => {
+    const actor: CanvasActor = { ...stationary, id: "npc", kind: "pedestrian", path: [{ x, y }] };
+    const result = risk({}, 15, [], [stationary, actor], noContact);
     if (blocked) expect(result).toBeNull();
     else expect(result).toMatchObject({ kind: "freezing" });
   });
 
   it("uses ego heading and pedestrian speed in m/s when checking for a blocker", () => {
-    const stopped = { ...ego, speed: 0, path: [ego.path[0], { x: 0, y: 100 }] };
-    const walker: CanvasActor = { ...ego, id: "walker", kind: "pedestrian", speed: 0, path: [{ x: 1, y: 8 }, stopped.path[1]] };
-    expect(risk({}, 15, [], [stopped, walker], noContact)).toBeNull();
-    expect(risk({}, 15, [], [stopped, { ...walker, speed: 0.1 }], noContact)).toMatchObject({ kind: "freezing" });
+    const stopped = { ...stationary, path: [ego.path[0], { x: 0, y: 100 }] };
+    const walker: CanvasActor = { ...stationary, id: "walker", kind: "pedestrian", path: [{ x: 1, y: 8 }, stopped.path[1]] };
+    const car: CanvasActor = { ...stationary, id: "npc", kind: "vehicle", path: [{ x: 0, y: 10 }] };
+    expect(risk({}, 15, [], [stopped, car, walker], noContact)).toBeNull();
+    expect(risk({}, 15, [], [stopped, car, { ...walker, speed: 0.1 }], noContact)).toMatchObject({ kind: "freezing" });
   });
 
   it("discards time before and during red and starts a new interval at green", () => {
     const light = { ...pole, lanes: [{ ...lane, x: 2.4 }] };
     const red = changeLight({}, [light], light, 3, "red", 90);
     const input = changeLight(red, [light], light, 4, "green", 15);
-    const stopped = [{ ...ego, speed: 0 }];
+    const blocker: CanvasActor = { ...stationary, id: "npc", kind: "vehicle", path: [{ x: 8, y: 0 }] };
+    const stopped = [stationary, blocker];
     const checks = { ...rules, freezingMaxStillS: 3 };
     expect(risk(input, 7, [light], stopped, checks)).toBeNull();
     expect(risk(input, 7.05, [light], stopped, checks))

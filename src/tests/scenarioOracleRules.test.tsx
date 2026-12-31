@@ -24,7 +24,7 @@ it("shows five Oracle rules with badges and thresholds, without TTC or checkboxe
   expect(screen.queryByText("TTC")).toBeNull();
   expect(screen.getByText("15 m")).toBeInTheDocument();
   expect(screen.getByText("20 s")).toBeInTheDocument();
-  expect(screen.getByTitle(/red light .*stopped vehicle or pedestrian .*15 m ahead/)).toHaveTextContent("Vehicle freezing");
+  expect(screen.getByTitle(/even behind another vehicle.*red light.*resets the timer/)).toHaveTextContent("Vehicle freezing");
 });
 
 it("promotes the most recent violation while retaining earlier hits and ignoring disabled rules", () => {
@@ -67,6 +67,6 @@ it("renders time thresholds in Vietnamese while preserving the metre unit", () =
 
   expect(screen.queryByText("5 giây")).toBeNull();
   expect(screen.getByText("20 giây")).toBeInTheDocument();
-  expect(screen.getByTitle(/chờ đèn đỏ .*đứng yên .*15 m phía trước/)).toHaveTextContent("Xe đứng yên quá lâu");
+  expect(screen.getByTitle(/kể cả khi bị xe khác chắn đường.*chờ đèn đỏ/)).toHaveTextContent("Xe đứng yên quá lâu");
   expect(screen.getByText("15 m")).toBeInTheDocument();
 });

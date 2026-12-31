@@ -16,7 +16,7 @@ const details: Record<RuleId, [string, string]> = {
   lane_invasion: ["Detect crossings of single or double solid lines.", "Phát hiện khi xe cắt vạch liền đơn hoặc đôi."],
   red_light: ["Detect when Ego crosses a stop line on red.", "Phát hiện khi Ego vượt vạch dừng lúc đèn đỏ."],
   route_incomplete: ["Set how close Ego must get to the destination.", "Đặt khoảng cách tối đa để tính là đã đến đích."],
-  freezing: ["Limit how long Ego can stop without a valid reason.", "Giới hạn thời gian Ego dừng mà không có lý do hợp lệ."],
+  freezing: ["Limit how long Ego can remain stopped, including behind another vehicle.", "Giới hạn thời gian Ego đứng yên, kể cả khi bị xe phía trước chắn đường."],
 };
 const fields = { route_incomplete: "routeGoalToleranceM", freezing: "freezingMaxStillS" } as const;
 
