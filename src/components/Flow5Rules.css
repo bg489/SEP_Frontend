@@ -1,0 +1,57 @@
+.f5-rules { container: rules / inline-size; }
+.f5-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 102px 111px minmax(220px, 32%);
+  gap: clamp(12px, 2.8cqi, 42px);
+  align-items: center;
+  padding-block: 15px;
+  border-top: 1px solid var(--scenario-line);
+}
+.f5-rule:last-child { padding-bottom: 0; }
+.f5-description strong { font-size: 16px; }
+.f5-description p { font-size: 13px; margin: 5px 0 0; color: var(--scenario-muted); line-height: 1.5; max-width: 40ch; }
+.f5-measure { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; color: var(--scenario-muted); }
+.f5-measure strong { color: var(--scenario-ink); }
+.f5-measure small { flex-basis: 100%; color: #a43327; }
+.f5-measure input, .f5-name input {
+  width: 100%;
+  height: 40px;
+  padding-inline: 12px;
+  color: var(--scenario-ink);
+  background: white;
+  font: inherit;
+  border: 1px solid var(--scenario-line);
+  border-radius: 9px;
+}
+.f5-measure input { width: 80px; padding-right: 4px; font-variant-numeric: tabular-nums; }
+.f5-measure input:disabled { color: var(--scenario-muted); background: var(--scenario-surface); }
+.flow5 input[aria-invalid=true] { border-color: #be4932; }
+.flow5 :is(input, button, select):focus-visible { outline: 3px solid var(--scenario-focus); outline-offset: 2px; }
+.f5-toggle, .f5-rule > .f5-status { grid-column: 3; justify-self: start; }
+.f5-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--scenario-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.f5-toggle i { width: 37px; background: #83918d; border-radius: 12px; padding: 3px; }
+.f5-toggle i::after { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: white; }
+.f5-toggle[aria-checked=true] { color: var(--scenario-accent-hover); }
+.f5-toggle[aria-checked=true] i { background: var(--scenario-accent); }
+.f5-toggle[aria-checked=true] i::after { transform: translateX(16px); }
+.f5-scene { border-radius: 10px; overflow: hidden; width: min(100%, 360px); justify-self: end; }
+.f5-rule[data-enabled=false] .f5-scene { filter: grayscale(.85); opacity: .65; }
+@container rules (max-width: 735px) {
+  .f5-rule { grid-template-columns: 1fr auto; gap: 10px 14px; }
+  .f5-description { grid-column: 1 / -1; }
+  .f5-description p { max-width: none; }
+  .f5-measure { grid-row: 2; grid-column: 1; }
+  .f5-rule > :is(.f5-toggle, .f5-status) { grid-row: 2; grid-column: 2; }
+  .f5-scene { grid-column: 1 / -1; justify-self: center; }
+}

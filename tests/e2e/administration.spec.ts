@@ -5,6 +5,8 @@ for (const role of ['SCENARIO_ENGINEER', 'TEST_ENGINEER', 'TEST_REVIEWER', 'ADMI
     test.use({ devRole: role });
     test('role navigation exposes administration only to Admin and signs out', async ({ workspace: page }) => {
       const accounts = page.locator('aside').getByRole('button', { name: 'User management', exact: true });
+      const oracle = page.locator('aside').getByRole('button', { name: 'Oracle Management', exact: true });
+      if (role === 'ADMIN') await expect(oracle).toBeVisible(); else await expect(oracle).toHaveCount(0);
       if (role === 'ADMIN') await expect(accounts).toBeVisible(); else await expect(accounts).toHaveCount(0);
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Open development workspace', exact: true })).toBeVisible();
