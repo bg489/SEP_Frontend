@@ -42,9 +42,10 @@ describe("Scenario time and Oracle", () => {
     expect(screen.queryByRole("img", { name: /Weather/ })).toBeNull();
     expect(screen.getByRole("textbox", { name: "Time" })).toHaveValue("15");
     expect(validity).toHaveBeenLastCalledWith(true);
-    expect(await screen.findByText("Oracle · v7")).toBeInTheDocument();
+    expect(await screen.findByText("Name")).toHaveProperty("nextElementSibling.textContent", "Oracle");
+    expect(screen.getByText("Version")).toHaveProperty("nextElementSibling.textContent", "7");
     expect(screen.queryByRole("combobox", { name: /Oracle/ })).toBeNull();
-    expect(screen.getByText("5 s")).toBeInTheDocument();
+    expect(screen.queryByText("5 s")).toBeNull();
     expect(screen.getByText("15 m")).toBeInTheDocument();
     expect(screen.getByText("Vehicle freezing").closest("li")).toHaveTextContent("8 s");
     expect(change).not.toHaveBeenCalled();
@@ -108,19 +109,20 @@ describe("Scenario time and Oracle", () => {
     expect(screen.queryByLabelText("Weather preset")).toBeNull();
     expect(screen.getByLabelText("Time unit")).toBeDisabled();
     expect(screen.getByLabelText("Time")).toBeDisabled();
-    expect(await screen.findByText("Oracle · v7")).toBeVisible();
+    expect(await screen.findByText("7")).toBeVisible();
     expect(screen.queryByRole("combobox", { name: /Oracle/ })).toBeNull();
   });
 
   it("uses the latest version even when the administrator workspace flags an older active version", async () => {
     vi.mocked(client.request).mockClear().mockResolvedValueOnce([
-      { ...oracleV7, isActive: true }, { ...oracleV10, isActive: false },
+      { ...oracleV7, isActive: true }, { ...oracleV10, name: "Road safety v10", isActive: false },
     ]);
     renderConditions({}, false, true);
-    expect(await screen.findByText("Oracle · v10")).toBeVisible();
-    expect(screen.getByText("3 s")).toBeVisible();
-    expect(screen.getByRole("checkbox", { name: "Collision" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Collision" })).toBeDisabled();
+    expect(await screen.findByText("Road safety")).toBeVisible();
+    expect(screen.getByText("10")).toBeVisible();
+    expect(screen.queryByText("3 s")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText("Collision").closest("li")).toHaveTextContent("Enabled");
     expect(client.request).toHaveBeenCalledWith("/api/v1/admin/oracle-configs");
     expect(client.request).toHaveBeenCalledTimes(1);
   });
@@ -128,10 +130,11 @@ describe("Scenario time and Oracle", () => {
   it("marks the threshold as estimated on API failure and reloads the Oracle on retry", async () => {
     vi.mocked(client.request).mockRejectedValueOnce(new Error("offline"));
     renderConditions();
-    expect(await screen.findByText(/estimated TTC threshold of 2 s/)).toBeVisible();
+    expect(await screen.findByText(/estimated threshold/)).toBeVisible();
+    expect(screen.queryByText(/TTC/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Oracle · v7")).toBeVisible();
-    expect(screen.queryByText(/estimated TTC threshold/)).toBeNull();
+    expect(await screen.findByText("7")).toBeVisible();
+    expect(screen.queryByText(/estimated threshold/)).toBeNull();
   });
 
   it("converts Time units without rewriting the scenario and reports invalid values", () => {

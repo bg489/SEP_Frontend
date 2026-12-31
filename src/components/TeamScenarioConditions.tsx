@@ -26,10 +26,8 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
   const execution = teamObject(content.execution);
   const timeout = execution.timeout_s;
   const oracle = oracleState.latest;
-  const version = oracle ? "v" + oracle.version : "";
-  const name = oracle?.name.trim() ?? "";
-  const oracleLabel = name.split(/\s+/).at(-1)?.toLowerCase() === version
-    ? name : [name, version].filter(Boolean).join(" · ");
+  const name = oracle?.name.trim().replace(/\s+(?:·\s*)?v(\d+)$/i,
+    (suffix, version) => version === String(oracle.version) ? "" : suffix);
   const timeText = timeEdit ?? (typeof timeout === "number" ? displayScenarioTime(timeout, timeUnit) : (timeout == null ? "" : String(timeout)));
   const timeInvalid = timeEdit !== null ? !isScenarioTimeout(toScenarioSeconds(timeEdit, timeUnit)) : scenarioTimeHasError(content);
 
@@ -77,13 +75,13 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
     <div className="team-condition-content">
       {oracleState.loading ? <p role="status">{t("Loading Oracle…", "Đang tải Oracle…")}</p> : <>
         {oracle && <div className="team-oracle-summary">
-          <div className="team-oracle-version">
-            <span>{t("Latest Oracle version", "Phiên bản Oracle mới nhất")}</span>
-            <strong>{oracleLabel}</strong>
-          </div>
+          <dl className="team-oracle-version">
+            <div><dt>{t("Name", "Tên")}</dt><dd translate="no">{name || "Oracle"}</dd></div>
+            <div><dt>{t("Version", "Phiên bản")}</dt><dd>{oracle.version}</dd></div>
+          </dl>
           <p className="team-condition-note">{t(
-            "The 2D preview automatically uses the latest Oracle version. You can only view its rules here.",
-            "Bản xem trước 2D tự động dùng phiên bản Oracle mới nhất. Bạn chỉ có thể xem các quy tắc tại đây.",
+            "The 2D preview uses the latest Oracle version.",
+            "Mô phỏng 2D sử dụng phiên bản Oracle mới nhất.",
           )}</p>
           <TeamScenarioOracleRules oracle={oracle} />
         </div>}
@@ -91,10 +89,7 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
           <p role="status">{!oracle && (oracleState.failed
             ? t("Could not load Oracle versions.", "Không tải được danh sách phiên bản Oracle.")
             : t("No Oracle versions are available.", "Chưa có phiên bản Oracle."))}{" "}
-            {t(
-              `The 2D preview uses an estimated TTC threshold of ${oracleState.rules.ttcThresholdS} s.`,
-              `Bản xem trước 2D dùng ngưỡng TTC ước tính ${oracleState.rules.ttcThresholdS} giây.`,
-            )}</p>
+            {t("The 2D preview uses an estimated threshold.", "Mô phỏng 2D đang dùng ngưỡng ước tính.")}</p>
           <button type="button" className="btn btn-light" onClick={oracleState.retry}>{t("Retry", "Thử lại")}</button>
         </div>}
       </>}

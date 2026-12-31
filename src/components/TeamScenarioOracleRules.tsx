@@ -8,9 +8,6 @@ const checks = [
     detail: "Detects vehicle collisions.", detailVi: "Phát hiện va chạm của xe." },
   { id: "lane_invasion", name: "Lane invasion", vi: "Lấn làn",
     detail: "Detects crossing a single or double solid line.", detailVi: "Phát hiện cắt vạch liền đơn hoặc đôi." },
-  { id: "ttc", name: "TTC", vi: "TTC",
-    detail: "Flags a predicted time to collision below the threshold.", detailVi: "Cảnh báo khi thời gian dự kiến đến va chạm thấp hơn ngưỡng.",
-    threshold: "ttcThresholdS", unit: "s", unitVi: "giây" },
   { id: "red_light", name: "Traffic-light violation", vi: "Vượt đèn đỏ",
     detail: "Detects running a red light.", detailVi: "Phát hiện xe vượt đèn đỏ." },
   { id: "route_incomplete", name: "Route incompletion", vi: "Chưa hoàn thành tuyến",
@@ -39,9 +36,9 @@ export function TeamScenarioOracleRules({ oracle }: { oracle: OracleConfig }) {
           <li key={check.id} title={t(check.detail, check.detailVi)}>
             <strong>{name}</strong>
             <div className="scenario-oracle-rule-setting">
-              {"threshold" in check
-                ? <strong className="scenario-oracle-rule-threshold">{format.format(oracle[check.threshold])} {t(check.unit, check.unitVi)}</strong>
-                : <input type="checkbox" aria-label={name} checked={enabled} disabled />}
+              {"threshold" in check && <strong className="scenario-oracle-rule-threshold">
+                {format.format(oracle[check.threshold])} {t(check.unit, check.unitVi)}
+              </strong>}
               <span className="scenario-oracle-rule-state" data-enabled={enabled}>{state}</span>
             </div>
           </li>
