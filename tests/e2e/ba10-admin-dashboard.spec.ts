@@ -1,6 +1,6 @@
 import { test, expect } from "./fixtures";
 
-test.use({ devRole: "ADMIN" });
+test.use({ devRole: "ADMIN", legacyAdmin: true });
 
 test("BA10 shows persisted dashboard metrics and recovers from a failed refresh", async ({ workspace: page }) => {
   const summary = {

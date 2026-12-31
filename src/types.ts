@@ -20,6 +20,7 @@ export type AppPage =
   | "execution"
   | "run-detail"
   | "effectiveness"
+  | "oracle-management"
   | "review"
   | "report"
   | "users"

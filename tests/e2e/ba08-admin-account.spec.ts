@@ -27,7 +27,7 @@ test("BA08 creates and edits an account, then reloads the saved server data", as
     return route.fulfill({ json: { items: account ? [account] : [], totalCount: account ? 1 : 0, page: 1, pageSize: 25, totalPages: 1 } });
   });
 
-  await page.locator("aside").getByRole("button", { name: "User management", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await page.getByRole("button", { name: "Create account", exact: true }).click();
   const create = page.getByRole("dialog", { name: "Create account" });
   await create.getByLabel("Display name").fill(created.displayName);

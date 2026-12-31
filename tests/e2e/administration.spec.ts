@@ -5,6 +5,8 @@ for (const role of ['SCENARIO_ENGINEER', 'TEST_ENGINEER', 'TEST_REVIEWER', 'ADMI
     test.use({ devRole: role });
     test('role navigation exposes administration only to Admin and signs out', async ({ workspace: page }) => {
       const accounts = page.locator('aside').getByRole('button', { name: 'User management', exact: true });
+      const oracle = page.locator('aside').getByRole('button', { name: 'Oracle Management', exact: true });
+      if (role === 'ADMIN') await expect(oracle).toBeVisible(); else await expect(oracle).toHaveCount(0);
       if (role === 'ADMIN') await expect(accounts).toBeVisible(); else await expect(accounts).toHaveCount(0);
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Open development workspace', exact: true })).toBeVisible();
@@ -22,7 +24,7 @@ test.describe('FE-UI-029 persistent account administration', () => {
       if (route.request().method() === 'PATCH') { const patch = route.request().postDataJSON(); mutations.push(patch); Object.assign(account, patch); return route.fulfill({ json: account }); }
       return route.fulfill({ json: { items: [account], page: 1, pageSize: 25, totalCount: 1, totalPages: 1 } });
     });
-    await page.locator('aside').getByRole('button', { name: 'User management', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     const selector = page.getByRole('combobox', { name: 'Role for browser@example.invalid' }); await selector.selectOption('TEST_REVIEWER');
     await expect(page.getByRole('status').filter({ hasText: 'Role saved.' })).toBeVisible();
     await page.getByRole('button', { name: 'Block account', exact: true }).click();
@@ -33,14 +35,14 @@ test.describe('FE-UI-029 persistent account administration', () => {
   });
   test('a failed Admin API shows its error without fake accounts', async ({ workspace: page }) => {
     await page.route('**/api/v1/admin/users**', route => route.fulfill({ status: 503, json: { title: 'Account service unavailable' } }));
-    await page.locator('aside').getByRole('button', { name: 'User management', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect(page.getByRole('alert')).toContainText('Account service unavailable');
     await expect(page.getByRole('button', { name: 'Block account', exact: true })).toHaveCount(0);
   });
 });
 
 test.describe('BA06 worker connection tests', () => {
-  test.use({ devRole: 'ADMIN' });
+  test.use({ devRole: 'ADMIN', legacyAdmin: true });
   test('an Admin sees the test timeout and run ID without changing the worker heartbeat', async ({ workspace: page }) => {
     const workerId = '00000000-0000-4000-8000-000000000994';
     const runId = '00000000-0000-4000-8000-000000000995';

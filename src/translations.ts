@@ -242,6 +242,7 @@ const entries: [string, string][] = [
   ["Campaign report", "Báo cáo chiến dịch"],
   ["Review queue", "Danh sách chờ duyệt"],
   ["User management", "Quản lý người dùng"],
+  ["Oracle Management", "Quản lý Oracle"],
   ["Simulation nodes", "Máy mô phỏng"],
   ["Test oracles", "Bộ quy tắc kiểm thử"],
   ["Analytics settings", "Cài đặt phân tích"],

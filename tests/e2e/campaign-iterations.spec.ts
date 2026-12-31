@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, ids, openSection, campaignRow, rankPath, resultPanel } from './operations.fixtures';
+import { test, expect, ids, openSection, campaignRow, rankPath, resultPanel, reloadLegacyAdmin } from './operations.fixtures';
 
 test.use({ devRole: 'ADMIN' });
 
@@ -61,8 +61,7 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
   await expect(page.getByRole('status').filter({ hasText: 'Ranked execution order saved to the campaign.' })).toBeVisible();
   expect(backend.campaigns.get(ids.created)).toMatchObject({ name, iterations: 3, baseSeed: 100, scenarioVersionIds: [highway, rain] });
 
-  await page.reload();
-  await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
+  await reloadLegacyAdmin(page);
   await openSection(page, 'Campaigns');
   const openCampaign = campaignRow(page, name).getByRole('button', { name, exact: true });
   await openCampaign.click();
@@ -81,8 +80,7 @@ test('create and rank two READY scenarios, then keep all six queued iterations a
   await expectRankedRunRows(page);
   expect(backend.campaigns.get(ids.created)).toMatchObject({ runCount: 6, iterations: 3, baseSeed: 100, scenarioVersionIds: [highway, rain] });
 
-  await page.reload();
-  await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
+  await reloadLegacyAdmin(page);
   await openSection(page, 'Campaigns');
   await campaignRow(page, name).getByRole('button', { name: 'Runs', exact: true }).click();
   const runRows = await expectRankedRunRows(page);
@@ -121,8 +119,7 @@ test('saving a seed, omitting it, and explicitly clearing it persist across camp
   expect(await save()).toMatchObject({ baseSeed: null });
   expect(backend.campaigns.get(ids.campaign)?.baseSeed).toBeNull();
 
-  await page.reload();
-  await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
+  await reloadLegacyAdmin(page);
   await openSection(page, 'Campaigns');
   await edit.click();
   await expect(seed).toHaveValue('');

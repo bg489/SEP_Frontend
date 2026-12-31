@@ -1,6 +1,6 @@
 import { test, expect, ids } from './fixtures';
 
-test.use({ devRole: 'ADMIN' });
+test.use({ devRole: 'ADMIN', legacyAdmin: true });
 
 test('BA07 compares finished campaigns and queues only the requested run with its reason', async ({ workspace: page, backend }) => {
   const baseline = backend.campaigns.get(ids.completed)!;

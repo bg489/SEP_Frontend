@@ -1,0 +1,23 @@
+.f5-creator fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.f5-creator h2, .flow5 h1 { scroll-margin-top: 105px; outline: none; }
+.f5-creator .f5-name {
+  display: grid;
+  gap: 9px;
+  margin-top: 20px;
+  border-top: 1px solid var(--scenario-line);
+  padding-top: 19px;
+  font-weight: 600;
+}
+.f5-name input { font-weight: 400; }
+.f5-submit p { color: var(--scenario-muted); font-size: 13px; line-height: 1.55; }
+.f5-submit .cm-actions { margin-left: auto; }
+.f5-submit .btn-primary { min-width: 136px; }
+.f5-error { padding: 12px 15px; color: #9a3527; background: #fff2ef; border-radius: 9px; line-height: 1.5; }
+@media (max-width: 720px) {
+  .f5-creator h2, .flow5 h1 { scroll-margin-top: 152px; }
+}

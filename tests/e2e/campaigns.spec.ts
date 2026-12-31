@@ -1,4 +1,4 @@
-import { test, expect, ids, campaignActionPath } from './operations.fixtures';
+import { test, expect, ids, campaignActionPath, reloadLegacyAdmin } from './operations.fixtures';
 
 test.use({ devRole: 'ADMIN' });
 test.beforeEach(async ({ workspace: page }) => {
@@ -121,8 +121,7 @@ test('edit a legacy draft, reload its saved execution settings and clear the see
   });
   await expect(form).toHaveCount(0);
 
-  await page.reload();
-  await page.getByRole('button', { name: 'Open development workspace', exact: true }).click();
+  await reloadLegacyAdmin(page);
   await page.locator('aside').getByRole('button', { name: 'Campaigns', exact: true }).click();
   const updatedRow = page.getByRole('row').filter({ hasText: 'Updated regression' });
   await expect(updatedRow).toContainText('autopilot');
