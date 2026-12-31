@@ -2,7 +2,7 @@ import { teamObject, teamString, type TeamObject, type TeamJson } from "./teamCo
 import { mapDistance, mapLocation, mapNumber, type MapPoint } from "./teamMapGeometry";
 import type { TeamSpawnPoint } from "./teamReferenceData";
 import { maxTrajectoryPoints, readTrajectorySpeed, defaultEgoBlueprint } from "./teamTrajectoryDraft";
-import { clearPreviewEgoStop, egoSpeedSettings } from "./scenarioPlayback";
+import { clearPreviewEgoStop, egoSpeedSettings, previewEgoBrakeAt } from "./scenarioPlayback";
 import { eventSeconds } from "./scenarioVehicleEvents";
 
 const list = (value: TeamJson | undefined) => Array.isArray(value) ? value : [];
@@ -53,7 +53,7 @@ export interface CanvasActor {
 }
 
 /** Ego routes use waypoints. The simulator takes NPC destinations from crossing events. */
-export function canvasActors(content: TeamObject, points: TeamSpawnPoint[], egoBrakeAt?: number): CanvasActor[] {
+export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): CanvasActor[] {
   const parameters = teamObject(content.parameters);
   const resolve = (locations: (TeamJson | undefined)[]) => {
     const path: MapPoint[] = [];
@@ -70,7 +70,7 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[], egoB
   const result: CanvasActor[] = [{
     ...egoSpeedSettings, blueprint: teamString(teamObject(content.ego_vehicle).blueprint) || defaultEgoBlueprint,
     ...resolve([route.start, ...list(route.waypoints), route.goal]),
-    speed: readTrajectorySpeed(content, "ego"), crossing: -1, delay: 0, previewBrakeAt: egoBrakeAt,
+    speed: readTrajectorySpeed(content, "ego"), crossing: -1, delay: 0, previewBrakeAt: previewEgoBrakeAt(content),
   }];
   const allEvents = events(content);
   for (const actor of actors(content)) {

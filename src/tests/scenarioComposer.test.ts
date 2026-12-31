@@ -40,7 +40,7 @@ describe("Scenario editor payload", () => {
     expect(saved.extensions).toEqual(draft.extensions);
     expect(previewEgoBrakeAt(saved)).toBe(1);
     const [ego] = canvasActors(saved, []);
-    expect(ego.previewBrakeAt).toBeUndefined();
+    expect(ego.previewBrakeAt).toBe(1);
     const edited = changeCanvasSpeed(saved, ego, 35);
     expect(edited.extensions).toEqual({ oracle_config_id: "oracle" });
     expect(previewEgoBrakeAt(applyCanvasRoute(saved, ego, [{ x: 0, y: 0 }, { x: 10, y: 0 }]))).toBeUndefined();

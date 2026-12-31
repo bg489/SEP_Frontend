@@ -52,7 +52,6 @@ interface Props {
   onSpeedValidityChange?: (valid: boolean) => void;
   onRouteValidityChange?: (valid: boolean) => void;
   durationSeconds?: number;
-  egoBrakeAt?: number;
   previewRules?: PreviewRules;
   rulesLoading?: boolean;
   renderPlayback?: (frame: RoutePlayback) => ReactNode;
@@ -164,12 +163,13 @@ const warningColor = "#d51f32";
 interface Camera { center: MapPoint; zoom: number }
 type StageProps = Props & { name: string; points: TeamSpawnPoint[]; planner: ScenarioRoadPlanner };
 
-function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, egoBrakeAt, previewRules = fallbackRules, rulesLoading, renderPlayback, onOracleChange, comparison }: StageProps) {
+function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, previewRules = fallbackRules, rulesLoading, renderPlayback, onOracleChange, comparison }: StageProps) {
   const vi = useLocale().locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
   const projection = useMemo(() => routeProjection(name, points), [name, points]);
   const signals = scenarioSignals(name);
-  const routes = useMemo(() => canvasActors(content, points, egoBrakeAt), [content, points, egoBrakeAt]);
+  const routes = useMemo(() => canvasActors(content, points), [content, points]);
+  const egoBrakeAt = routes[0]?.previewBrakeAt;
   const hasWalker = routes.some(a => a.kind === "pedestrian") || scenarioNpcCounts(content).pedestrians > 0;
   const [nav, setNav] = useState<WalkwayData | null | undefined>();
   useEffect(() => {
