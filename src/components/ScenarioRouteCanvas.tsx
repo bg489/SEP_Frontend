@@ -4,7 +4,8 @@ import { mapLabel } from "../data/mapNames";
 import { createWalkways, loadWalkways, type WalkwayData } from "../services/scenarioWalkways";
 import { useLocale } from "../localeContext";
 import { editorPlaybackRisks, firstSimulationRisk, type PlaybackRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
-import { scenarioOracle } from "../services/teamScenarioOracle";
+import { scenarioOracle, type OracleFrame } from "../services/teamScenarioOracle";
+import { freezingTimerAt, type FreezingPeriod } from "../services/scenarioDrivingChecks";
 import { routeProjection } from "../services/scenarioRouteMap";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
 import type { ScenarioRoadPlanner } from "../services/scenarioRoadPlanner";
@@ -55,7 +56,7 @@ interface Props {
   previewRules?: PreviewRules;
   rulesLoading?: boolean;
   renderPlayback?: (frame: RoutePlayback) => ReactNode;
-  onViolationsChange?: (violations: PlaybackRisk[]) => void;
+  onOracleChange?: (frame: OracleFrame) => void;
   comparison?: ComparisonClock;
 }
 
@@ -163,7 +164,7 @@ const warningColor = "#d51f32";
 interface Camera { center: MapPoint; zoom: number }
 type StageProps = Props & { name: string; points: TeamSpawnPoint[]; planner: ScenarioRoadPlanner };
 
-function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, egoBrakeAt, previewRules = fallbackRules, rulesLoading, renderPlayback, onViolationsChange, comparison }: StageProps) {
+function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, egoBrakeAt, previewRules = fallbackRules, rulesLoading, renderPlayback, onOracleChange, comparison }: StageProps) {
   const vi = useLocale().locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
   const projection = useMemo(() => routeProjection(name, points), [name, points]);
@@ -389,27 +390,32 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   useEffect(() => {
     reportDuration?.(canPlay ? duration : 0);
   }, [reportDuration, canPlay, duration]);
-  const trackViolations = !!onViolationsChange;
-  const risks = useMemo(() => {
-    if (reportDuration || pending || rulesLoading || !valid || (trackViolations && !routeTime)) return [];
-    if (trackViolations) return editorPlaybackRisks(drivers, duration, previewRules, simulation, planner.markings);
+  const trackViolations = !!onOracleChange;
+  const { risks, periods } = useMemo(() => {
+    const periods: FreezingPeriod[] = [];
+    if (reportDuration || pending || rulesLoading || !valid || (trackViolations && !routeTime)) return { risks: [], periods };
+    if (trackViolations) {
+      const risks = editorPlaybackRisks(drivers, duration, previewRules, simulation, planner.markings, periods);
+      return { risks, periods };
+    }
     const first = firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings);
-    if (!first) return [];
+    if (!first) return { risks: [], periods };
     // A TTC warning can be a near miss. Look for a subsequent failure.
     const afterTtc = first.kind === "ttc"
       ? firstSimulationRisk(drivers, duration, { ...previewRules, ttc: false }, simulation, planner.markings) : null;
-    return afterTtc ? [first, afterTtc] : [first];
+    return { risks: afterTtc ? [first, afterTtc] : [first], periods };
   }, [reportDuration, pending, rulesLoading, valid, trackViolations, routeTime, drivers, duration, previewRules, simulation, planner]);
   const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
   const { playing, setPlaying, seek, time: previewTime, warning, nextRisk } = usePlayback(duration, risks, routeKey, trackViolations);
   const time = comparison ? clamp(comparison.time, 0, duration) : previewTime;
-  // Update the editor only when crossing a rule boundary, never on every animation frame.
   const reached = trackViolations && (time > 0 || warning)
     ? risks.findLastIndex(event => event.at <= time + 1e-8) + 1 : 0;
+  const violations = useMemo(() => risks.slice(0, reached).filter(event => event.kind !== "ttc"), [risks, reached]);
+  const { since, seconds } = freezingTimerAt(periods, time) ?? {};
   useLayoutEffect(() => {
-    onViolationsChange?.(risks.slice(0, reached).filter(event => event.kind !== "ttc"));
-  }, [onViolationsChange, risks, reached]);
-  useLayoutEffect(() => () => onViolationsChange?.([]), [onViolationsChange]);
+    onOracleChange?.({ violations, freezing: since !== undefined && seconds !== undefined ? { since, seconds } : undefined });
+  }, [onOracleChange, violations, since, seconds]);
+  useLayoutEffect(() => () => onOracleChange?.({ violations: [] }), [onOracleChange]);
   function startAction(event?: TeamObject) {
     const target = event ? actors.find(a => a.id === event.actor_ref) : actor;
     if (readOnly || !target || target.kind !== "vehicle") return;

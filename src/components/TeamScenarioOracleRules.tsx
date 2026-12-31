@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { useLocale } from "../localeContext";
 import type { OracleConfig } from "../services/teamOperations";
-import type { PlaybackRisk } from "../services/scenarioPreviewRisk";
-import { isOracleCheckEnabled } from "../services/teamScenarioOracle";
+import { isOracleCheckEnabled, type OracleFrame } from "../services/teamScenarioOracle";
 import { Icon } from "./Icon";
 import "./TeamScenarioOracleRules.css";
 
@@ -23,7 +22,7 @@ const checks = [
     threshold: "freezingMaxStillS", unit: "s", unitVi: "giây" },
 ] as const;
 
-type Props = { oracle: OracleConfig; violations?: readonly PlaybackRisk[] };
+type Props = { oracle: OracleConfig } & Partial<OracleFrame>;
 
 function useRuleMotion(order: string) {
   const list = useRef<HTMLUListElement>(null);
@@ -64,7 +63,7 @@ function useRuleMotion(order: string) {
   return list;
 }
 
-export function TeamScenarioOracleRules({ oracle, violations = [] }: Props) {
+export function TeamScenarioOracleRules({ oracle, violations = [], freezing }: Props) {
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const format = new Intl.NumberFormat(locale === "vi" ? "vi-VN" : "en-US", { maximumFractionDigits: 12 });
@@ -72,20 +71,25 @@ export function TeamScenarioOracleRules({ oracle, violations = [] }: Props) {
   const rows = checks.map(check => {
     const enabled = isOracleCheckEnabled(oracle, check.id);
     const at = enabled ? violations.find(event => event.kind === check.id)?.at : undefined;
-    return { check, enabled, at };
-  }).sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
+    const timer = enabled && check.id === "freezing" && at === undefined ? freezing : undefined;
+    return { check, enabled, at, timer, triggeredAt: at ?? timer?.since ?? -1 };
+  }).sort((a, b) => b.triggeredAt - a.triggeredAt);
   const list = useRuleMotion(rows.map(row => row.check.id).join(","));
 
   return (
     <ul ref={list} className="scenario-oracle-rules" aria-label={t("Oracle rules", "Quy tắc Oracle")} aria-live="polite">
-      {rows.map(({ check, enabled, at }) => {
+      {rows.map(({ check, enabled, at, timer }) => {
         const name = t(check.name, check.vi);
         const state = enabled ? t("Enabled", "Bật") : t("Disabled", "Tắt");
 
         return (
-          <li key={check.id} title={t(check.detail, check.detailVi)} data-violation={at !== undefined}>
+          <li key={check.id} title={t(check.detail, check.detailVi)} data-violation={at !== undefined} data-counting={!!timer}>
             <div className="scenario-oracle-rule-name">
               <strong>{name}</strong>
+              {timer && <span className="scenario-oracle-hit" role="timer" aria-live="off">
+                <Icon name="clock" size={14} />
+                {t("Counting", "Đang đếm")} · {seconds.format(timer.seconds)} {t("s", "giây")}
+              </span>}
               {at !== undefined && <span className="scenario-oracle-hit">
                 <Icon name="warning" size={14} />
                 {t("Violation", "Vi phạm")} · {seconds.format(at)} {t("s", "giây")}

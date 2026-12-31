@@ -1,6 +1,29 @@
 import { teamObject, type TeamObject } from "./teamContracts";
 import type { OracleConfig } from "./teamOperations";
-import type { PreviewRules } from "./scenarioPreviewRisk";
+import type { PlaybackRisk, PreviewRules } from "./scenarioPreviewRisk";
+import type { freezingTimerAt } from "./scenarioDrivingChecks";
+
+export interface OracleFrame {
+  violations: readonly PlaybackRisk[];
+  freezing?: ReturnType<typeof freezingTimerAt>;
+}
+
+/** Only the Oracle panel needs to refresh while the 2D stop timer is running. */
+export function createOraclePlayback() {
+  let frame: OracleFrame = { violations: [] };
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => frame,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    update(next: OracleFrame) {
+      frame = next;
+      listeners.forEach(listener => listener());
+    },
+  };
+}
 
 /** Record the preview version as editor metadata. The execution schema rejects
  * Oracle IDs, and campaigns resolve their own Oracle independently. */

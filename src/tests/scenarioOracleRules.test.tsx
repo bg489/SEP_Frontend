@@ -42,6 +42,24 @@ it("promotes the most recent violation while retaining earlier hits and ignoring
   expect(rows[2]).toHaveAttribute("data-violation", "false");
 });
 
+it("promotes the active freezing timer above older hits and hides it when disabled", () => {
+  function panel(disabledChecks: string[]) {
+    return <LocaleContext.Provider value={{ locale: "vi", setLocale: vi.fn() }}>
+      <TeamScenarioOracleRules oracle={{ ...oracle, disabledChecks }}
+        violations={[{ kind: "collision", at: 2, actorId: "npc" }]} freezing={{ since: 3.4, seconds: 1.05 }} />
+    </LocaleContext.Provider>;
+  }
+  const { rerender } = render(panel([]));
+  const first = screen.getAllByRole("listitem")[0];
+  expect(first).toHaveTextContent("Xe đứng yên quá lâuĐang đếm · 1,05 giây");
+  expect(first).toHaveAttribute("data-violation", "false");
+  expect(screen.getByRole("timer")).toHaveAttribute("aria-live", "off");
+  rerender(panel(["freezing"]));
+  expect(screen.queryByRole("timer")).toBeNull();
+  expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Va chạmVi phạm · 2,00 giây");
+  expect(screen.getByText("Xe đứng yên quá lâu").closest("li")).toHaveTextContent("Tắt");
+});
+
 it("renders time thresholds in Vietnamese while preserving the metre unit", () => {
   render(<LocaleContext.Provider value={{ locale: "vi", setLocale: vi.fn() }}>
     <TeamScenarioOracleRules oracle={oracle} />

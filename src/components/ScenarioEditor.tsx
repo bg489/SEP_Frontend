@@ -8,11 +8,10 @@ import { teamNumber, teamObject, teamString, type TeamDraft, type TeamMap, type 
   type TeamScenarioDetail, type TeamScenarioTemplate, type TeamValidation } from "../services/teamContracts";
 import { TeamApiError } from "../services/teamClient";
 import { completeScenario, initialTown, matchesValidation, newScenarioContent, sameScenario } from "../services/scenarioComposer";
-import { normalizeScenarioOracle } from "../services/teamScenarioOracle";
+import { createOraclePlayback, normalizeScenarioOracle } from "../services/teamScenarioOracle";
 import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { scenarioRouteIssue } from "../services/scenarioRoutes";
 import { previewEgoBrakeAt } from "../services/scenarioPlayback";
-import type { PlaybackRisk } from "../services/scenarioPreviewRisk";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
 import { scenarioTemplatePreview } from "../services/scenarioTemplatePreview";
 import { scenarioTimeHasError } from "../services/teamScenarioTime";
@@ -55,7 +54,7 @@ function NpcSummary({ content, preview = false }: { content: TeamObject; preview
 
 export function ScenarioEditor({ service, admin, maps, id, templates, onBack, onChanged, onNotify }: Props) {
   const oracle = useScenarioOracle(service.client, admin);
-  const [violations, setViolations] = useState<PlaybackRisk[]>([]);
+  const [oraclePlayback] = useState(createOraclePlayback);
   const { locale } = useLocale();
   const vi = locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
@@ -314,12 +313,12 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
       <NpcSummary content={content} />
       <ScenarioRouteCanvas key={teamString(teamObject(content.map).name)} client={service.client}
         egoBrakeAt={previewEgoBrakeAt(content)}
-        previewRules={oracle.rules} rulesLoading={oracle.loading} onViolationsChange={oracle.latest ? setViolations : undefined}
+        previewRules={oracle.rules} rulesLoading={oracle.loading} onOracleChange={oracle.latest ? oraclePlayback.update : undefined}
         content={content} activeActor={actor} onSelectActor={setActor} readOnly={!editable || busy}
         durationSeconds={teamNumber(teamObject(content.execution).timeout_s, content) || 15}
         onChange={edit} onDrawingChange={setDrawing} onSpeedValidityChange={setSpeedValid} onRouteValidityChange={setRouteValid} />
       <TeamScenarioConditions content={content} readOnly={!editable || busy}
-        onChange={edit} oracleState={oracle} violations={violations} onValidityChange={conditionsChanged} />
+        onChange={edit} oracleState={oracle} playback={oraclePlayback} onValidityChange={conditionsChanged} />
       {error && <div role="alert" className="team-message team-error">{error}
         {conflict && <button className="btn btn-light" onClick={back}>{t("Return to list", "Về danh sách")}</button>}
       </div>}
