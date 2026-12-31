@@ -1,7 +1,7 @@
 import { collisionTime } from "./runTelemetry";
 import type { CanvasActor } from "./scenarioRoutes";
 import { buildMotion, type ActorMotion, type MotionSegment } from "./scenarioMotion";
-import { firstDrivingRisk, type DrivingRisk, type DrivingRules } from "./scenarioDrivingChecks";
+import { firstDrivingRisk, type DrivingRisk, type DrivingRules, type FreezingPeriod } from "./scenarioDrivingChecks";
 import type { SolidMarkings } from "./scenarioLaneMarkings";
 import type { scenarioSimulation } from "./scenarioSimulation";
 import { mapDistance } from "./teamMapGeometry";
@@ -142,7 +142,7 @@ export function firstSimulationRisk(actors: readonly CanvasActor[], duration: nu
 
 /** Evaluate each rule independently so an earlier warning cannot mask another rule. */
 export function simulationRisksByRule(drivers: readonly CanvasActor[], duration: number, rules: PreviewRules,
-  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings) {
+  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings, freezingPeriods?: FreezingPeriod[]) {
   const events: PreviewRisk[] = [];
   if (rules.ttc) {
     const ttc = firstPreviewRisk(drivers, duration, { ...rules, collision: false }, simulation.motions);
@@ -155,7 +155,7 @@ export function simulationRisksByRule(drivers: readonly CanvasActor[], duration:
   for (const key of ["redLight", "freezing", "laneInvasion"] as const) {
     if (!rules[key]) continue;
     const risk = firstDrivingRisk(drivers, duration,
-      { ...rules, redLight: false, freezing: false, laneInvasion: false, [key]: true }, simulation, markings);
+      { ...rules, redLight: false, freezing: false, laneInvasion: false, [key]: true }, simulation, markings, freezingPeriods);
     if (risk) events.push(risk);
   }
   return events.sort((a, b) => a.at - b.at);
@@ -163,8 +163,8 @@ export function simulationRisksByRule(drivers: readonly CanvasActor[], duration:
 
 /** The editor only judges distance to the goal when its 2D clock reaches timeout. */
 export function editorPlaybackRisks(drivers: readonly CanvasActor[], duration: number, rules: PreviewRules,
-  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings): PlaybackRisk[] {
-  const events: PlaybackRisk[] = simulationRisksByRule(drivers, duration, rules, simulation, markings);
+  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings, freezingPeriods?: FreezingPeriod[]): PlaybackRisk[] {
+  const events: PlaybackRisk[] = simulationRisksByRule(drivers, duration, rules, simulation, markings, freezingPeriods);
   const ego = drivers.find(actor => actor.kind === "ego");
   if (rules.routeIncomplete && duration > 0 && ego && ego.path.length >= 2) {
     const end = simulation.motions.get(ego.id)?.positionAt(duration);

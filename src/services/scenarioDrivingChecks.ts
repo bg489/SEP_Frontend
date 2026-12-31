@@ -24,6 +24,16 @@ type Simulation = Pick<ReturnType<typeof scenarioSimulation>, "motions" | "state
 const facingLightM = 30; // carla_recorder.py checks the next light along the route
 const epsilon = 1e-7;
 
+/** Inclusive runs of eligible ticks before the first freezing violation. */
+export interface FreezingPeriod { startTick: number; endTick: number }
+
+export function freezingTimerAt(periods: readonly FreezingPeriod[], time: number) {
+  const tick = Math.floor(time * previewHz + epsilon);
+  const period = periods.findLast(item => item.startTick <= tick);
+  if (!period || tick > period.endTick) return;
+  return { since: period.startTick / previewHz, seconds: (tick - period.startTick) / previewHz };
+}
+
 function blockedAt(ego: Pose, at: number, actors: readonly CanvasActor[], simulation: Simulation) {
   return actors.some(actor => {
     if (actor.kind === "ego") return false;
@@ -52,7 +62,7 @@ function boundedYaw(from: number, to: number, limit: number) {
 
 /** Run once per timeline edit, independent of frame rate, scrubbing or pauses. */
 export function firstDrivingRisk(actors: readonly CanvasActor[], duration: number, rules: DrivingRules,
-  simulation: Simulation, markings?: SolidMarkings): DrivingRisk | null {
+  simulation: Simulation, markings?: SolidMarkings, freezingPeriods?: FreezingPeriod[]): DrivingRisk | null {
   const ego = actors.find(actor => actor.kind === "ego");
   if (!ego || ego.path.length < 2 || duration <= 0) return null;
   const motion = simulation.motions.get(ego.id);
@@ -74,7 +84,7 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
   let footprint = previous;
   let next = 0;
   let pending: { stop: SignalStop; entry: Pose; crossed: boolean } | undefined;
-  let stillSinceTick: number | undefined;
+  let still: FreezingPeriod | undefined;
 
   for (let tick = startTick; previous && tick <= endTick; tick++) {
     const at = tick / previewHz;
@@ -126,13 +136,17 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
     if (tick >= warmupTicks && rules.freezing && speed < stillSpeedMs && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
         !(stop && stop.distance - pose.distance <= facingLightM && simulation.stateAt(stop.signal, at).color === "red") &&
         !blockedAt(pose, at, actors, simulation)) {
-      // Subtract integer ticks so equality with a fractional threshold stays exact.
-      stillSinceTick ??= tick;
-      const stillFor = (tick - stillSinceTick) / previewHz;
+      // Record short stops too, even when they never reach the failure threshold.
+      if (!still) {
+        still = { startTick: tick, endTick: tick };
+        freezingPeriods?.push(still);
+      }
+      const stillFor = (tick - still.startTick) / previewHz;
       if (stillFor > rules.freezingMaxStillS) {
         return { kind: "freezing", at, actorId: ego.id, stillFor };
       }
-    } else stillSinceTick = undefined;
+      still.endTick = tick;
+    } else still = undefined;
     previous = pose;
   }
   return null;

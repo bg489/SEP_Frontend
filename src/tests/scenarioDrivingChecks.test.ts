@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { changeLight } from "../services/scenarioPlayback";
 import { scriptedMotion } from "../services/scenarioMotion";
 import { editorPlaybackRisks, firstSimulationRisk } from "../services/scenarioPreviewRisk";
+import { freezingTimerAt, type FreezingPeriod } from "../services/scenarioDrivingChecks";
 import type { CanvasActor } from "../services/scenarioRoutes";
 import { scenarioSignals, type TrafficSignal } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
@@ -186,6 +187,37 @@ describe("CARLA traffic-light preview", () => {
 });
 
 describe("vehicle freezing preview", () => {
+  it("counts from the first eligible tick, resets on red and rewinds across short stops", () => {
+    const light = { ...pole, lanes: [{ ...lane, x: 2.4 }] };
+    const red = changeLight({}, [light], light, 3, "red", 90);
+    const input = changeLight(red, [light], light, 4, "green", 15);
+    const simulation = scenarioSimulation(input, [stationary], [], [], [light], 8);
+    const periods: FreezingPeriod[] = [];
+    const events = editorPlaybackRisks([stationary], 8, { ...rules, freezingMaxStillS: 3 }, simulation, undefined, periods);
+    expect(freezingTimerAt(periods, 1.99)).toBeUndefined();
+    expect(freezingTimerAt(periods, 2)).toEqual({ since: 2, seconds: 0 });
+    expect(freezingTimerAt(periods, 3)).toBeUndefined();
+    expect(freezingTimerAt(periods, 4.07)).toEqual({ since: 4, seconds: 0.05 });
+    expect(freezingTimerAt(periods, 7)).toEqual({ since: 4, seconds: 3 });
+    expect(freezingTimerAt(periods, 7.05)).toBeUndefined();
+    expect(events[0]).toMatchObject({ kind: "freezing", at: 7.05 });
+    expect(freezingTimerAt(periods, 2.99)).toEqual({ since: 2, seconds: 0.95 });
+  });
+
+  it("tracks a short stop without a predicted failure and skips blocked or disabled timers", () => {
+    const blocker: CanvasActor = { ...ego, id: "npc", kind: "vehicle", speed: 0, path: [{ x: 10, y: 0 }] };
+    const timer = (actors: CanvasActor[], enabled = true) => {
+      const periods: FreezingPeriod[] = [];
+      const simulation = scenarioSimulation({}, actors, [], [], [], 5);
+      editorPlaybackRisks(actors, 5, { ...rules, freezing: enabled }, simulation, undefined, periods);
+      return periods;
+    };
+    expect(freezingTimerAt(timer([stationary]), 5)).toEqual({ since: 2, seconds: 3 });
+    expect(timer([stationary, blocker])).toEqual([]);
+    expect(timer([stationary], false)).toEqual([]);
+    expect(timer([ego])).toEqual([]);
+  });
+
   it("counts continuous time strictly above the configured limit after warmup", () => {
     const input = { execution: { warmup_s: 5 } };
     const checks = { ...rules, freezingMaxStillS: 3 };
