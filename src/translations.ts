@@ -225,6 +225,7 @@ const entries: [string, string][] = [
   ["Campaign Management", "Quản lý chiến dịch"],
   ["Run Campaign", "Chạy chiến dịch"],
   ["Test Result", "Kết quả kiểm thử"],
+  ["Prioritization Effectiveness Report", "Báo cáo hiệu quả ưu tiên"],
   ["Scenario library", "Thư viện kịch bản"],
   ["Scenario editor", "Trình chỉnh sửa kịch bản"],
   ["Import scenarios", "Nhập kịch bản"],

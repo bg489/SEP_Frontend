@@ -5,7 +5,7 @@ export const teamScenarioPages: AppPage[] = ["scenarios", "scenario-editor", "im
 export const teamOperationPages: AppPage[] = ["campaigns", "priority", "execution", "run-detail", "nodes", "oracles"];
 export const teamAnalysisPages: AppPage[] = ["failures", "review", "report"];
 export const teamUtilityPages: AppPage[] = ["backend-data", "worker-protocol", "coverage"];
-export const mockFeaturePages: AppPage[] = [];
+export const mockFeaturePages: AppPage[] = ["effectiveness"];
 
 export function moduleSource(page: AppPage, _role?: UserRole): "live" | "mock" | "mixed" {
   if (!usesTeamBackend) return "mock";

@@ -19,6 +19,7 @@ export type AppPage =
   | "clusters"
   | "execution"
   | "run-detail"
+  | "effectiveness"
   | "review"
   | "report"
   | "users"

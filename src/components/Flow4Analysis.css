@@ -1,0 +1,92 @@
+.flow4 {
+  --f4-green: #16764f;
+  --f4-blue: #1569aa;
+  font-variant-numeric: tabular-nums;
+}
+.flow4 [data-kind="proposed"] { --series: var(--f4-green); }
+.flow4 [data-kind="random"] { --series: var(--f4-blue); }
+.f4-series {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--series);
+  font-weight: 650;
+}
+.f4-series::before {
+  content: "";
+  width: 18px;
+  border-top: 3px solid;
+}
+[data-kind="random"] .f4-series::before, .f4-series[data-kind="random"]::before { border-top-style: dashed; }
+.f4-order { align-content: start; gap: 14px; }
+.f4-order .f3-table td { padding-block: 9px; }
+.f4-score { font-size: 25px; letter-spacing: -.03em; color: var(--series); }
+.f4-stats, .f4-first {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 9px 24px;
+}
+.f4-stats > div, .f4-first > div { display: flex; gap: 8px; align-items: center; }
+.f4-stats dt, .f4-note, .f4-curve figure p { color: var(--scenario-muted); font-size: 13px; line-height: 1.5; }
+.f4-stats dd, .f4-first dd { margin: 0; font-weight: 700; color: var(--series); }
+.f4-stats dd { font-size: 18px; }
+.f4-order h4 { margin: 0 0 9px; font-size: 13px; font-weight: 650; }
+.f4-first { gap: 7px 12px; font-size: 13px; }
+.f4-first > div { padding: 6px 10px; border: 1px solid var(--scenario-line); border-radius: 8px; }
+.f4-equation {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--series) 6%, white);
+  padding: 14px 16px;
+  font-size: 15px;
+}
+.f4-equation strong { color: var(--series); font-size: 18px; }
+.f4-fraction { display: inline-grid; text-align: center; line-height: 1.6; }
+.f4-fraction span:first-child { border-bottom: 1px solid; padding-inline: 5px; }
+.f4-curve-layout, .f4-columns {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.f4-points { display: grid; gap: 12px; min-width: 0; align-content: start; }
+.f4-points .f3-table :is(td, th) { white-space: nowrap; padding: 11px 12px; }
+.f4-points .f3-table th[data-kind] { color: var(--series); }
+.f4-points td:nth-child(3) b { color: var(--f4-green); }
+.f4-points td:nth-child(4) b { color: var(--f4-blue); }
+.f4-points tr[data-active="true"] { background: var(--scenario-selected); }
+.f4-curve figure { margin: 0; align-self: center; text-align: center; }
+.f4-curve figcaption { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 24px; font-size: 13px; }
+.f4-chart { display: block; width: 100%; max-height: 340px; margin: 10px auto; }
+.f4-chart g[data-kind] { color: var(--series); }
+.f4-chart line { stroke: var(--scenario-line); }
+.f4-chart .f4-guide { stroke: var(--scenario-muted); stroke-dasharray: 3 4; }
+.f4-chart text { font-size: 13px; fill: var(--scenario-muted); }
+@container campaigns (max-width: 1120px) {
+  .f4-columns .f4-order { padding: 14px; }
+  .f4-columns .f3-table :is(th, td) { padding-inline: 7px; }
+  .f4-columns .f3-table th { white-space: normal; overflow-wrap: normal; }
+}
+@container campaigns (max-width: 905px) {
+  .f4-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@container campaigns (max-width: 960px) {
+  .f4-curve-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@container campaigns (max-width: 550px) {
+  .f4-order .f3-table :is(td, th), .f4-points .f3-table :is(td, th) {
+    padding: 8px 5px;
+    white-space: normal;
+    overflow-wrap: normal;
+    font-size: 12px;
+  }
+  .f4-order .f3-table td:nth-child(2) { min-width: 68px; }
+  .f4-order .f3-status { padding: 4px 6px; font-size: 11px; }
+  .f4-points .f3-table td:nth-child(2) { white-space: nowrap; }
+  .f4-points b { display: block; white-space: nowrap; }
+  .f4-equation { gap: 6px; padding: 10px; font-size: 13px; }
+}

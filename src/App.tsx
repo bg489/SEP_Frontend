@@ -19,6 +19,8 @@ import { ScenarioDashboard } from "./components/ScenarioDashboard";
 import { CampaignManagement } from "./components/CampaignManagement";
 import { Flow2Campaigns } from "./components/Flow2Campaigns";
 import { Flow3Campaigns } from "./components/Flow3Campaigns";
+import { Flow4Workspace } from "./components/Flow4Workspace";
+import type { TestResult } from "./services/flow4Reports";
 import { rememberCampaign } from "./services/flow3Campaigns";
 import { TeamScenarioWorkspace } from "./components/TeamScenarioWorkspace";
 import { TeamOperationsWorkspace } from "./components/TeamOperationsWorkspace";
@@ -87,6 +89,13 @@ import type {
 type Page = AppPage;
 const scenarioManagementTitle = "Scenario Management";
 const campaignManagementTitle = "Campaign Management";
+const effectivenessTitle = "Prioritization Effectiveness Report";
+const testNavShort: Partial<Record<Page, [string, string]>> = {
+  campaigns: ["Campaigns", "Chiến dịch"],
+  execution: ["Run", "Chạy"],
+  "run-detail": ["Results", "Kết quả"],
+  effectiveness: ["Reports", "Báo cáo"],
+};
 const sagaTeamClient = { request: api.backendRequest, download: api.backendDownload, media: api.backendMedia };
 const teamScenarios = new TeamScenarioService(sagaTeamClient);
 const rolePages: Record<UserRole, Page[]> = {
@@ -107,6 +116,7 @@ const rolePages: Record<UserRole, Page[]> = {
     "priority",
     "execution",
     "run-detail",
+    "effectiveness",
     "nodes",
     "backend-data", "coverage", "worker-protocol", "oracles", "review",
     "failures",
@@ -147,6 +157,7 @@ const navByRole: Record<
     { id: "campaigns", label: campaignManagementTitle, icon: "campaigns", group: "" },
     { id: "execution", label: "Run Campaign", icon: "play", group: "" },
     { id: "run-detail", label: "Test Result", icon: "circle-check", group: "" },
+    { id: "effectiveness", label: effectivenessTitle, icon: "priority", group: "" },
   ],
   "Test Reviewer": [
     { id: "overview", label: "Overview", icon: "overview", group: "WORKSPACE" },
@@ -208,6 +219,7 @@ const titles: Record<Page, string> = {
   clusters: "Scenario clusters",
   execution: "Execution queue",
   "run-detail": "Run details",
+  effectiveness: effectivenessTitle,
   review: "Review queue",
   report: "Campaign report",
   users: "User management",
@@ -274,10 +286,12 @@ function AppContent() {
   const user = auth.user;
   const [profilePreview, setProfilePreview] = useState<DemoUser | null>(null);
   const [requestedPage, setPage] = useState<Page>("overview");
+  const [reportPreview, setReportPreview] = useState<TestResult>();
   const isTestEngineer = user?.role === "Test Engineer";
   const page = isTestEngineer && requestedPage === "overview" ? "campaigns" : requestedPage;
   const isCampaignManagement = isTestEngineer && page === "campaigns";
   const isFlow3 = isTestEngineer && (page === "execution" || page === "run-detail");
+  const isFlow4 = isTestEngineer && (page === "effectiveness" || (page === "run-detail" && !!reportPreview));
   const isScenarioManagement = teamScenarioPages.includes(page);
   const activeNavPage = isScenarioManagement ? "scenarios" : page;
   const isEngineer = user?.role === "Scenario Engineer";
@@ -362,6 +376,7 @@ function AppContent() {
       return;
     }
     setPage(target);
+    setReportPreview(undefined);
     setSelectedScenario(null);
   };
   const updateUser = (next: DemoUser) => {
@@ -1086,6 +1101,7 @@ function AppContent() {
                     className={"nav-item " + (activeNavPage === n.id ? "active" : "")}
                     key={n.id}
                     aria-current={activeNavPage === n.id ? "page" : undefined}
+                    data-short-label={isTestEngineer ? testNavShort[n.id]?.[vi ? 1 : 0] : undefined}
                     aria-label={compactNav ? (n.id === "overview" ? dashboardTitle : n.label) : undefined}
                     onClick={() => {
                       navigate(n.id);
@@ -1208,7 +1224,7 @@ function AppContent() {
           </div>
         </header>
         <main className="page-wrap">
-          {!engineerDashboard && !isCampaignManagement && !isFlow3 && !(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
+          {!engineerDashboard && !isCampaignManagement && !isFlow3 && !isFlow4 && !(usesTeamBackend && isScenarioManagement) && <div className="page-heading">
             <div>
               {!isScenarioManagement && <div className="eyebrow">
                 <i /> AUTOSCENARIOX <span>·</span>{" "}
@@ -1256,7 +1272,12 @@ function AppContent() {
             ? <Flow2Campaigns key={overviewAccount} client={sagaTeamClient} onNotify={notify}
                 onRun={id => { rememberCampaign(overviewAccount, id); navigate("execution"); }} />
             : <CampaignManagement key={overviewAccount} account={overviewAccount} onNotify={notify} />)}
-          {isFlow3 && (usesTeamBackend
+          {isFlow4 && <Flow4Workspace key={overviewAccount} account={overviewAccount} onNotify={notify}
+            preview={reportPreview} onPreview={result => {
+              navigate(result ? "run-detail" : "effectiveness");
+              setReportPreview(result);
+            }} />}
+          {isFlow3 && !isFlow4 && (usesTeamBackend
             ? <Flow3Campaigns key={overviewAccount + page} client={sagaTeamClient} results={page === "run-detail"} account={overviewAccount} />
             : <div className="cm-empty">{vi ? "Chức năng này cần chế độ API của backend nhóm." : "This feature requires team backend API mode."}</div>)}
           {usesTeamBackend && !isCampaignManagement && !isFlow3 && teamOperationPages.includes(page) && page !== "nodes" && !(page === "oracles" && role === "Administrator") && <TeamOperationsWorkspace
@@ -1267,7 +1288,7 @@ function AppContent() {
           {usesTeamBackend && teamAnalysisPages.includes(page) && <TeamFailureAnalysisWorkspace key={`${role}:${page}`} client={sagaTeamClient} role={role} initialView={page === "report" ? "effectiveness" : page === "review" ? "review" : "analysis"} onNotify={notify} />}
           {usesTeamBackend && (["users", "nodes", "analytics", "audit"].includes(page) || page === "oracles" && role === "Administrator") && <TeamAdministrationWorkspace key={`${role}:${page}`} client={sagaTeamClient} page={page} role={role} />}
           {usesTeamBackend && page === "clusters" && <TeamSimilarityWorkspace client={sagaTeamClient} />}
-          {!engineerDashboard && !isFlow3 && !(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages, "users", "analytics", "audit", "clusters"].includes(page)) && <>
+          {!engineerDashboard && !isFlow3 && !isFlow4 && !(usesTeamBackend && [...teamScenarioPages, ...teamOperationPages, ...teamAnalysisPages, ...teamUtilityPages, "users", "analytics", "audit", "clusters"].includes(page)) && <>
           {page === "overview" && (
             <RoleWelcome role={role} onNavigate={navigate} />
           )}
@@ -1857,6 +1878,7 @@ function pageDescription(page: Page) {
     clusters: "Explore scenarios grouped by road context and shared tags.",
     execution: "Monitor campaigns waiting for simulation capacity.",
     "run-detail": "Inspect scenario-level outcomes and execution evidence.",
+    effectiveness: "Compare proposed and random scenario orders by first detection.",
     review: "Review failure evidence and confirm explainable root causes.",
     report: "Review campaign quality trends and scenario coverage.",
     users: "Manage workspace members and role assignments.",

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useModalDialog } from "../hooks/useModalDialog";
 import { useLocale } from "../localeContext";
+import { violationLabel } from "../services/violationLabel";
 import type { TeamApiClient } from "../services/teamContracts";
 import type { OracleConfig, TeamCampaign } from "../services/teamOperations";
 import { Icon } from "./Icon";
@@ -25,11 +26,12 @@ export function FlowDialog({ title, onClose, onBack, backLabel, children }: {
   </dialog>;
 }
 
-export function Filters({ value, onChange, order, onOrder, scenario = false }: {
+export function Filters({ value, onChange, order, onOrder, scenario = false, searchLabel }: {
+  searchLabel?: string;
   value: string; onChange: (query: string) => void; order?: string; onOrder?: (sort: string) => void; scenario?: boolean;
 }) {
   const vi = useLocale().locale === "vi";
-  const search = scenario ? vi ? "Tìm kịch bản" : "Search scenarios" : vi ? "Tìm chiến dịch" : "Search campaigns";
+  const search = searchLabel ?? (scenario ? vi ? "Tìm kịch bản" : "Search scenarios" : vi ? "Tìm chiến dịch" : "Search campaigns");
   return <div className="f3-filters">
     {onOrder && <select aria-label={vi ? "Sắp xếp" : "Sort"} value={order} onChange={e => onOrder(e.target.value)}>
       {scenario ? <>
@@ -57,18 +59,11 @@ export function Status({ value }: { value: string }) {
   return <span className="f3-status" data-state={value}>{vi ? statuses[value] ?? value : value === "Queued" ? "Not yet" : value}</span>;
 }
 
-const checks: Record<string, [string, string]> = {
-  collision: ["Collision", "Va chạm"], freezing: ["Vehicle freezing", "Xe đứng yên"],
-  lane_invasion: ["Lane invasion", "Lấn làn"], red_light: ["Red light", "Vượt đèn đỏ"],
-  speeding: ["Speeding", "Quá tốc độ"], route_incomplete: ["Route incomplete", "Chưa hết lộ trình"],
-  ttc: ["TTC", "TTC"],
-};
-
 export function Violations({ values, warningOnly, clear }: { values?: string[]; warningOnly?: boolean; clear?: boolean }) {
   const vi = useLocale().locale === "vi";
   if (!values?.length) return clear ? <span className="f3-pass">{vi ? "Không có" : "None"}</span> : <>—</>;
   return <span className={warningOnly ? "f3-warn" : "f3-fail"}>
-    {[...new Set(values)].map(key => checks[key.toLowerCase()]?.[vi ? 1 : 0] ?? key).join(", ")}
+    {[...new Set(values)].map(key => violationLabel(key, vi)).join(", ")}
   </span>;
 }
 
