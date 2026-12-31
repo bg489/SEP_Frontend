@@ -2,7 +2,7 @@ import { test, expect, ids, campaigns } from './flow2.fixtures';
 
 test.use({ devRole: 'TEST_ENGINEER' });
 
-test('excludes blocked stops from freezing in Last Run, totals and review without rewriting a verdict', async ({ workspace: page, backend }) => {
+test('counts blocked stops as freezing in Last Run, totals and review without rewriting a verdict', async ({ workspace: page, backend }) => {
   const queued = backend.campaigns.get(ids.campaign)!;
   const previous = backend.campaigns.get(ids.completed)!;
   Object.assign(queued, { status: 'Queued', oracleConfigId: 'original' });
@@ -32,25 +32,28 @@ test('excludes blocked stops from freezing in Last Run, totals and review withou
   await page.route('**/api/v1/runs/' + run.id + '/telemetry', route => route.fulfill({ contentType: 'application/x-ndjson', body: raw }));
   await sidebar.getByText('Test Result').click();
   const row = main.locator('tbody tr').filter({ hasText: previous.name });
-  await expect(row.locator('.f3-fail')).toHaveText('0');
-  await expect(row.locator('.f3-pass')).toHaveText('1');
+  await expect(row.locator('.f3-fail')).toHaveText('1');
+  await expect(row.locator('.f3-pass')).toHaveText('0');
   await row.getByText('Review').click();
-  await expect(dialog.locator('tbody td:has(.f3-status)')).toHaveText('PASS');
-  await expect(dialog.locator('tbody tr').first().locator('td').nth(5)).toHaveText('None');
+  await expect(dialog.locator('tbody td:has(.f3-status)')).toHaveText('FAIL');
+  await expect(dialog.locator('tbody tr').first().locator('td').nth(5)).toHaveText(/freezing/i);
   const slider = dialog.getByRole('slider');
   await expect(dialog.locator('.f3t-map image')).toBeVisible();
   await slider.fill('20.05');
   await expect(dialog.locator('.f3t-oracle')).toContainText('Official result · PASS');
-  await expect(dialog.locator('[data-check="freezing"]').last()).toContainText('Blocked by #2');
-  await expect(dialog.locator('[data-check="freezing"]').last()).toContainText('Clear');
+  const freezing = dialog.locator('.f3t-oracle [data-check="freezing"]');
+  await expect(freezing).toContainText('Blocked by #2');
+  await expect(freezing).toContainText('FAIL · Telemetry');
   await slider.fill('20');
+  await expect(freezing).toContainText('Stopped 20.00 s');
+  await expect(freezing).toContainText('Counting');
   await expect(dialog.locator('.f3t-oracle')).not.toContainText('FAIL');
   await page.keyboard.press('Escape');
   await sidebar.getByText('Run Campaign').click();
   await main.getByRole('button', { name: 'Choose Campaign', exact: true }).click();
   await dialog.getByRole('searchbox').fill('safety');
   await dialog.getByRole('button', { name: 'Preview' }).click();
-  await expect(dialog.locator('tbody td:has(.f3-last-run)')).toHaveText('Last Run: None');
+  await expect(dialog.locator('tbody td:has(.f3-last-run)')).toHaveText(/Last Run: .*freezing/i);
   const forecast = dialog.locator('tbody tr').last().locator('td').nth(5);
   await expect(forecast.locator(':scope > :is(.f3-pass, .f3-warn, .f3-fail)')).toBeVisible();
   expect(writes).toEqual([]);

@@ -258,6 +258,31 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(container.querySelectorAll('[data-tone="danger"]')).toHaveLength(1);
   });
 
+  const blockedTick = (t: number) => ({ ...tick(t, 0, 0), actors: [{ ...actor, type: "vehicle", id: 14 }] });
+  const blockedHeader = { ...header, scripted_actors: { npc_1: 14 } };
+
+  it("counts a stop behind a vehicle through the exact threshold", async () => {
+    const request = vi.fn().mockResolvedValue({ next: 1010, records: [blockedHeader, blockedTick(1), blockedTick(3)] });
+    const { container } = renderRun({ request, download: vi.fn() }, true);
+    await screen.findByText(/Stopped 2.00 s/);
+    const row = container.querySelector('[data-check="freezing"]');
+    expect(row).toHaveTextContent("Blocked by npc_1");
+    expect(row).toHaveTextContent("Counting");
+    expect(row).toHaveAttribute("data-tone", "warning");
+    expect(row).not.toHaveTextContent("FAIL");
+  });
+
+  it("fails a blocked stop past the threshold", async () => {
+    const request = vi.fn().mockResolvedValue({ next: 1010, records: [blockedHeader, blockedTick(1), blockedTick(4),
+      { ...end, outcome: "STOPPED_ON_VIOLATION", t: 4 }] });
+    const { container } = renderRun({ request, download: vi.fn() }, true);
+    await screen.findByText(/Blocked by npc_1/);
+    const row = container.querySelector('[data-check="freezing"]');
+    expect(row).toHaveTextContent("FAIL");
+    expect(row).toHaveAttribute("data-tone", "danger");
+    expect(row).toHaveTextContent("3.00 s");
+  });
+
   it("shows the blocking actor without a freezing failure at timeout", async () => {
     const request = vi.fn().mockResolvedValue({ next: 1010, records: [header, tick(1, 0, 0), tick(4, 0, 0),
       { ...end, outcome: "TIMED_OUT", t: 4 }] });
@@ -265,6 +290,7 @@ describe("Flow 3 live telemetry and replay", () => {
     await screen.findByText(/Blocked by walker1/);
     const row = container.querySelector('[data-check="freezing"]');
     expect(row).toHaveTextContent("Blocked by walker1");
+    expect(row).toHaveTextContent("Waiting");
     expect(row).not.toHaveTextContent(/FAIL|Stopped/);
     expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("FAIL");
   });

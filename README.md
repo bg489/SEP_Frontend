@@ -112,13 +112,12 @@ Violation** shows only the first failure. TTC stays in the Oracle panel.
 
 The desktop client stops the current scenario on its first enabled failing check,
 then continues the campaign. A continuous stop after warmup outside the goal
-radius fails when it exceeds the configured duration. A red light controlling
-Ego or a stopped actor ahead resets the timer. Both Ego and the actor must
-move at less than 0.1 m/s for a blocked stop. The actor must be within 15 m
-and in the same lane. Across road boundaries, the Oracle uses a maximum
-lateral offset of 1.75 m relative to Ego's heading. The 2D preview uses this
-offset because its paths have no CARLA lane IDs. Timing starts from zero
-when the light and the path are clear. The car continues through
+radius fails when it exceeds the configured duration. The timer runs while
+Ego moves at less than 0.1 m/s, including when another vehicle blocks the
+path. A red light controlling Ego, a stationary pedestrian or a static
+obstacle blocking the lane resets the timer. The Oracle panel shows
+**Counting** and the elapsed stop time until the first tick over the limit.
+The car continues through
 the Oracle radius until its centre reaches the flag or crosses the finish line
 on the final approach within the scenario's goal tolerance. Running out of
 time before reaching the finish fails the enabled route check.

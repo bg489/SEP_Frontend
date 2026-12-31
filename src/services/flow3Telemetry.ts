@@ -34,6 +34,7 @@ export interface Frame {
   distance?: number;
   ttc?: number;
   blocker?: { id: number; distance: number; scripted: boolean };
+  nonVehicleBlocker?: { id: number; distance: number };
 }
 export interface Recording {
   header?: Header;
@@ -53,12 +54,16 @@ function frameFromTick(header: Header, tick: Tick): Frame {
   const egoSpeed = speed(ego);
   let ttc: number | undefined;
   let blocker: Frame["blocker"];
+  let nonVehicleBlocker: Frame["nonVehicleBlocker"];
   for (const actor of actors) {
     if (!validMotion(actor) || !validPoint(actor.extent)) throw new Error("Invalid actor");
     const time = collisionTime(ego, actor, radius(header.ego_extent) + radius(actor.extent));
     if (time !== null && (ttc === undefined || time < ttc)) ttc = time;
     if (egoSpeed < stillSpeedMs && stoppedAhead(ego, actor, speed(actor))) {
       const distance = mapDistance(actor, ego);
+      // A pedestrian or static obstacle still interrupts freezing, even alongside a scripted car.
+      if (actor.type !== "vehicle" && (!nonVehicleBlocker || distance < nonVehicleBlocker.distance))
+        nonVehicleBlocker = { id: actor.id, distance };
       // Prefer a scenario actor over background traffic, then break ties
       // independently of the order in which CARLA reported the actors.
       const scripted = Object.values(header.scripted_actors ?? {}).includes(actor.id);
@@ -68,7 +73,7 @@ function frameFromTick(header: Header, tick: Tick): Frame {
     }
   }
   return {
-    t: tick.t, ego, speed: egoSpeed * 3.6, actors, ttc, blocker,
+    t: tick.t, ego, speed: egoSpeed * 3.6, actors, ttc, blocker, nonVehicleBlocker,
     light: tick.traffic_light, signals: tick.signals, signalId: tick.signal_id,
     acceleration: Number.isFinite(ego.ax) && Number.isFinite(ego.ay) ? Math.hypot(ego.ax!, ego.ay!) : undefined,
     limit: header.route_speed_limit_kmh ?? ego.speed_limit_kmh,
@@ -165,7 +170,7 @@ type Stop = { start: number; duration: number };
 export interface ThresholdFindings {
   stop?: Stop;
   freezeDetectedAt?: number;
-  stoppedFor?: number[];
+  stoppedFor?: (number | undefined)[];
   incompleteAt?: number;
 }
 
@@ -187,10 +192,10 @@ export function thresholdFindings(data: Recording, config: OracleConfig): Thresh
   findings.stoppedFor = data.frames.map(frame => {
     // Older recordings may identify Ego's light only through signal_id.
     const light = frame.light ?? (frame.signalId && frame.signals?.[frame.signalId]);
-    if (frame.blocker || light === "red" || frame.speed >= stillSpeedMs * 3.6 || frame.t < warmup ||
+    if (frame.nonVehicleBlocker || light === "red" || frame.speed >= stillSpeedMs * 3.6 || frame.t < warmup ||
         (frame.distance != null && frame.distance <= config.routeGoalToleranceM)) {
       current = undefined;
-      return 0;
+      return undefined;
     }
     current ??= { start: frame.t, duration: 0 };
     current.duration = frame.t - current.start;

@@ -159,7 +159,10 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
     const stop = check === "freezing" && reached ? findings.stop : undefined;
     const red = check === "red_light" && findings.red &&
       (findings.red.observedAt ?? findings.red.time) <= until ? findings.red : undefined;
-    const blocker = check === "freezing" && !stop && !violation ? frame?.blocker : undefined;
+    const waiting = check === "freezing" && !stop && !violation && !!frame?.nonVehicleBlocker;
+    const blocker = check === "freezing" ? frame?.nonVehicleBlocker ?? frame?.blocker : undefined;
+    const stoppedFor = check === "freezing" && !stop && !violation ? findings.stoppedFor?.[index] : undefined;
+    const counting = stoppedFor != null && !finished;
     const actorId = finished && details?.reason === "blocked_by_scenario_actor" ? details.actor_id : blocker?.id;
     const actorName = actorId == null ? undefined :
       Object.entries(data.header?.scripted_actors ?? {}).find(([, id]) => id === actorId)?.[0] ?? "#" + actorId;
@@ -196,7 +199,7 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
     const unit = check === "route_incomplete" ? "m" : "s";
     const skippedRoute = check === "route_incomplete" && (!finished || !data.end ||
       !["COMPLETED", "TIMED_OUT"].includes(data.end.outcome) || !data.header?.goal);
-    const tone = disabled ? "disabled" : skipped ? "pending" : thresholdFail ? "danger" : measured ? "warning" : detected ? warning ? "warning" : "danger"
+    const tone = disabled ? "disabled" : skipped || waiting ? "pending" : thresholdFail ? "danger" : measured || counting ? "warning" : detected ? warning ? "warning" : "danger"
       : config && !skippedRoute && (official || (!live && frame)) ? "clear" : "pending";
     const status = disabled ? (vi ? "Tắt" : "Off")
       : skipped ? (vi ? "Bỏ qua" : "Skipped")
@@ -204,14 +207,16 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
       : thresholdFail ? "FAIL"
       : measured ? (vi ? "Bản ghi" : "Telemetry")
       : detected ? warning ? (vi ? "Cảnh báo" : "Warning") : (vi ? "Phát hiện" : "Detected")
+      : counting ? (vi ? "Đang tính" : "Counting")
+      : waiting ? (vi ? "Đang chờ" : "Waiting")
       : tone === "clear" ? (vi ? "Không" : "Clear")
       : config && !finished && frame?.actors ? (vi ? "Theo dõi" : "Monitoring") : "—";
     const detail = !disabled && reading != null && Number.isFinite(reading)
       ? `${measure(reading, unit === "m" ? 1 : 2)} ${unit}` : "";
     return <div key={check} data-check={check} data-tone={tone}>
       <dt>{checkNames[check][vi ? 1 : 0]}{threshold && <small>{threshold}
-        {check === "freezing" && !stop && (findings.stoppedFor?.[index] ?? 0) > 0 &&
-          ` · ${vi ? "Đã dừng" : "Stopped"} ${measure(findings.stoppedFor?.[index], 2)} s`}
+        {stoppedFor != null &&
+          ` · ${vi ? "Đã dừng" : "Stopped"} ${measure(stoppedFor, 2)} s`}
       </small>}{!disabled && note && <small className="f3t-reason">{note}</small>}</dt>
       <dd>{detail && (seek && moment != null && data.frames.length > 1 ?
         <button type="button" className="f3t-jump" onClick={() => seek(moment)}
