@@ -14,6 +14,19 @@ const red: MotionSignal = { distance: 32.4, stateAt: time => time < 6 ? "red" : 
 const collisionOnly = { collision: true, ttc: false, ttcThresholdS: 2 };
 
 describe("2D route timing", () => {
+  it("starts a saved stop between ticks and holds it after the signal turns green", () => {
+    const actor = { ...ego, previewBrakeAt: 1.025 };
+    for (const signals of [[], [red]]) {
+      const motion = buildMotion(actor, 25, signals);
+      expect(motion.positionAt(1.025)?.speed).toBeCloseTo(36);
+      expect(motion.positionAt(2.025)?.speed).toBeCloseTo(23.4);
+      expect(motion.positionAt(25)?.speed).toBe(0);
+      expect(motion.positionAt(25)?.distance).toBeCloseTo(10.25 + 100 / 7);
+      expect(motion.arrival).toBeNull();
+      expect(motion.positionAt(0.5)?.speed).toBeCloseTo(36);
+    }
+  });
+
   it("matches the unedited cruise through turns, gradients, trigger and arrival", () => {
     const path = [
       { x: 1, y: 0, z: 2 }, { x: 4, y: 4, z: 3 }, { x: 4, y: 4, z: 3 }, { x: 4, y: 20, z: 7 },

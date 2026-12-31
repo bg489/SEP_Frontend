@@ -11,6 +11,7 @@ import { completeScenario, initialTown, matchesValidation, newScenarioContent, s
 import { normalizeScenarioOracle } from "../services/teamScenarioOracle";
 import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { scenarioRouteIssue } from "../services/scenarioRoutes";
+import { previewEgoBrakeAt } from "../services/scenarioPlayback";
 import type { PlaybackRisk } from "../services/scenarioPreviewRisk";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
 import { scenarioTemplatePreview } from "../services/scenarioTemplatePreview";
@@ -312,6 +313,7 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
         readOnly={!editable} locked={busy || drawing} onChange={edit} />
       <NpcSummary content={content} />
       <ScenarioRouteCanvas key={teamString(teamObject(content.map).name)} client={service.client}
+        egoBrakeAt={previewEgoBrakeAt(content)}
         previewRules={oracle.rules} rulesLoading={oracle.loading} onViolationsChange={oracle.latest ? setViolations : undefined}
         content={content} activeActor={actor} onSelectActor={setActor} readOnly={!editable || busy}
         durationSeconds={teamNumber(teamObject(content.execution).timeout_s, content) || 15}

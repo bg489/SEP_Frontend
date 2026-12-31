@@ -51,6 +51,7 @@ interface Props {
   onSpeedValidityChange?: (valid: boolean) => void;
   onRouteValidityChange?: (valid: boolean) => void;
   durationSeconds?: number;
+  egoBrakeAt?: number;
   previewRules?: PreviewRules;
   rulesLoading?: boolean;
   renderPlayback?: (frame: RoutePlayback) => ReactNode;
@@ -162,12 +163,12 @@ const warningColor = "#d51f32";
 interface Camera { center: MapPoint; zoom: number }
 type StageProps = Props & { name: string; points: TeamSpawnPoint[]; planner: ScenarioRoadPlanner };
 
-function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, previewRules = fallbackRules, rulesLoading, renderPlayback, onViolationsChange, comparison }: StageProps) {
+function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, egoBrakeAt, previewRules = fallbackRules, rulesLoading, renderPlayback, onViolationsChange, comparison }: StageProps) {
   const vi = useLocale().locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
   const projection = useMemo(() => routeProjection(name, points), [name, points]);
   const signals = scenarioSignals(name);
-  const routes = useMemo(() => canvasActors(content, points), [content, points]);
+  const routes = useMemo(() => canvasActors(content, points, egoBrakeAt), [content, points, egoBrakeAt]);
   const hasWalker = routes.some(a => a.kind === "pedestrian") || scenarioNpcCounts(content).pedestrians > 0;
   const [nav, setNav] = useState<WalkwayData | null | undefined>();
   useEffect(() => {
@@ -700,6 +701,10 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       </button>
     </div>}
   </section>
+    {egoBrakeAt !== undefined && egoBrakeAt < duration && <small className="team-condition-note">
+      {t(`Ego starts braking at ${egoBrakeAt} s in the 2D preview only.`,
+        `Ego bắt đầu phanh ở giây ${egoBrakeAt} chỉ trong mô phỏng 2D.`)}
+    </small>}
     {!readOnly && <ScenarioMapEvents content={content} time={time} duration={duration} vi={vi}
       preview={simulation} issues={simulation.vehicleEventIssues} disabled={pending} edit={startAction}
       seek={at => { setSpeedId(""); setLightId(null); seek(at, true); }}

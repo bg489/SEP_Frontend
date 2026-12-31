@@ -30,8 +30,14 @@ the destination.
 Click an actor to set its speed for the whole route, even after seeking in
 the preview. Editing Ego sets its initial and target speeds together.
 Traffic lights, braking, lane changes and CARLA controllers can still change
-the actual speed. Old preview-only speed changes and NPC waypoints are
-ignored and removed the next time you save the draft.
+the actual speed.
+
+The Scenario Management preview still plays a single saved Ego stop in
+older scenarios such as **Demo-Vehicle Freezing**. The time below the map
+marks when braking starts. Changing Ego's speed or redrawing its route
+replaces this stop. Other edits preserve it. This preview command has no
+effect on CARLA runs. Other obsolete speed profiles and NPC waypoints are
+ignored and removed on the next draft save.
 
 Pause the preview at the desired time to add an event.
 

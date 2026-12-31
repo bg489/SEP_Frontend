@@ -2,7 +2,7 @@ import { teamObject, teamString, type TeamObject, type TeamJson } from "./teamCo
 import { mapDistance, mapLocation, mapNumber, type MapPoint } from "./teamMapGeometry";
 import type { TeamSpawnPoint } from "./teamReferenceData";
 import { maxTrajectoryPoints, readTrajectorySpeed, defaultEgoBlueprint } from "./teamTrajectoryDraft";
-import { egoSpeedSettings } from "./scenarioPlayback";
+import { clearPreviewEgoStop, egoSpeedSettings } from "./scenarioPlayback";
 import { eventSeconds } from "./scenarioVehicleEvents";
 
 const list = (value: TeamJson | undefined) => Array.isArray(value) ? value : [];
@@ -44,6 +44,7 @@ export interface CanvasActor {
   kind: "ego" | "vehicle" | "pedestrian" | "bicycle";
   path: MapPoint[];
   unresolvedStop?: boolean;
+  previewBrakeAt?: number;
   speed: number;
   min: number;
   max: number;
@@ -52,7 +53,7 @@ export interface CanvasActor {
 }
 
 /** Ego routes use waypoints. The simulator takes NPC destinations from crossing events. */
-export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): CanvasActor[] {
+export function canvasActors(content: TeamObject, points: TeamSpawnPoint[], egoBrakeAt?: number): CanvasActor[] {
   const parameters = teamObject(content.parameters);
   const resolve = (locations: (TeamJson | undefined)[]) => {
     const path: MapPoint[] = [];
@@ -69,7 +70,7 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
   const result: CanvasActor[] = [{
     ...egoSpeedSettings, blueprint: teamString(teamObject(content.ego_vehicle).blueprint) || defaultEgoBlueprint,
     ...resolve([route.start, ...list(route.waypoints), route.goal]),
-    speed: readTrajectorySpeed(content, "ego"), crossing: -1, delay: 0,
+    speed: readTrajectorySpeed(content, "ego"), crossing: -1, delay: 0, previewBrakeAt: egoBrakeAt,
   }];
   const allEvents = events(content);
   for (const actor of actors(content)) {
@@ -99,7 +100,7 @@ export function canvasActors(content: TeamObject, points: TeamSpawnPoint[]): Can
 export function changeCanvasSpeed(content: TeamObject, actor: CanvasActor, speed: number): TeamObject {
   if (!Number.isFinite(speed) || speed < actor.min || speed > actor.max || speed === actor.speed) return content;
   if (actor.kind === "ego") {
-    return { ...content, ego_vehicle: { ...teamObject(content.ego_vehicle), initial_speed_kmh: speed, target_speed_kmh: speed } };
+    return { ...clearPreviewEgoStop(content), ego_vehicle: { ...teamObject(content.ego_vehicle), initial_speed_kmh: speed, target_speed_kmh: speed } };
   }
   if (actor.crossing >= 0) {
     const field = actor.kind === "pedestrian" ? "speed_ms" : "speed_kmh";
@@ -150,7 +151,7 @@ export function applyCanvasRoute(content: TeamObject, actor: CanvasActor, path: 
   const goal = toLocation(path[path.length - 1]);
   if (actor.kind === "ego") {
     const waypoints = path.slice(1, -1).map(toLocation);
-    return { ...content, route: { ...teamObject(content.route), start, waypoints, goal } };
+    return { ...clearPreviewEgoStop(content), route: { ...teamObject(content.route), start, waypoints, goal } };
   }
   const allActors = actors(content);
   const index = allActors.findIndex(entry => entry.id === actor.id);

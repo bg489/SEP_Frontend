@@ -125,9 +125,11 @@ function appendTravel(d: Driver, end: number, speed: number, acceleration: numbe
 }
 
 function advance(d: Driver, until: number) {
+  const brakeAt = d.actor.previewBrakeAt ?? Infinity;
   while (d.time < until && d.distance < d.length) {
-    let target = d.target;
-    let rate = 2.5;
+    const braking = d.time >= brakeAt;
+    let target = braking ? 0 : d.target;
+    let rate = braking ? brake : 2.5;
     const gap = d.stop - d.distance;
     // Allow one control tick before braking. Include acceleration so even
     // a vehicle starting a few millimetres from a red cannot slip past it.
@@ -137,12 +139,14 @@ function advance(d: Driver, until: number) {
       d.speed = target = 0;
     } else if (gap <= stopping) {
       target = 0;
-      rate = Math.min(emergencyBrake, d.speed ** 2 / (2 * gap));
+      const required = Math.min(emergencyBrake, d.speed ** 2 / (2 * gap));
+      rate = braking ? Math.max(brake, required) : required;
     }
     if (Math.abs(target - d.speed) < epsilon) d.speed = target;
     const acceleration = Math.sign(target - d.speed) * rate;
     const reached = acceleration ? d.time + (target - d.speed) / acceleration : Infinity;
-    const end = Math.min(until, reached, acceleration ? d.time + step : Infinity);
+    // Split cruise at the authored instant, including between physics ticks.
+    const end = Math.min(until, braking ? Infinity : brakeAt, reached, acceleration ? d.time + step : Infinity);
 
     const initial = d.speed;
     d.speed = end === reached ? target : d.speed + acceleration * (end - d.time);
