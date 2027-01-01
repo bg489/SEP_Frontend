@@ -52,7 +52,7 @@ describe("Scenario time and Oracle", () => {
     expect(client.request).toHaveBeenCalledWith("/api/v1/oracle-configs", { signal: undefined });
   });
 
-  it("records the latest Oracle only in extensions, preserving other editor data", () => {
+  it("records the selected Oracle only in extensions, preserving other editor data", () => {
     const legacy = {
       execution: { seed: 47, timeout_s: 90, oracle_config_id: oracleV7.id },
       extensions: { oracle_config_id: oracleV7.id, routes: { npc: [1, 2] } },
@@ -75,15 +75,16 @@ describe("Scenario time and Oracle", () => {
     })).toEqual({ execution: { seed: 42 }, extensions: { editor: "kept" } });
   });
 
-  it("uses the highest numeric version and only its rules, regardless of list order or active status", () => {
+  it("prefers the active Oracle and preserves inactive campaign pins and legacy lists", () => {
     const older = { ...oracleV7, isActive: true };
     const latest = { ...oracleV10, isActive: false };
-    const rules = { estimated: false, collision: true, ttc: true, ttcThresholdS: 3,
+    const rules = { collision: false, ttc: true, ttcThresholdS: 5,
       redLight: true, laneInvasion: true, routeIncomplete: true, freezing: true, freezingMaxStillS: 8, routeGoalToleranceM: 15 };
-    expect(scenarioOracle([older, latest])).toEqual({ latest, rules });
-    expect(scenarioOracle([latest, older])).toEqual({ latest, rules });
-    expect(scenarioOracle([oracleV7, oracleV10, { ...oracleV7, version: 8 }])).toEqual({ latest: oracleV10, rules });
-    expect(scenarioOracle([older, { ...latest, disabledChecks: ["ttc"] }]).rules.ttc).toBe(false);
+    expect(scenarioOracle([older, latest])).toEqual({ latest: older, rules });
+    expect(scenarioOracle([latest, older])).toEqual({ latest: older, rules });
+    expect(scenarioOracle([oracleV7, oracleV10, { ...oracleV7, version: 8 }]).latest).toBe(oracleV10);
+    expect(scenarioOracle([latest]).latest).toBe(latest);
+    expect(scenarioOracle([{ ...older, disabledChecks: ["ttc"] }, latest]).rules.ttc).toBe(false);
     const legacy = { ...oracleV7, disabledChecks: undefined, enabledChecks: ["speeding"] };
     expect(scenarioOracle([legacy]).rules).toMatchObject({ collision: false, ttc: false, redLight: false, routeIncomplete: false, freezing: false, laneInvasion: false });
     expect(scenarioOracle([{ ...latest, disabledChecks: ["lane_invasion"] }]).rules.laneInvasion).toBe(false);
@@ -92,15 +93,24 @@ describe("Scenario time and Oracle", () => {
     expect(scenarioOracle([{ ...legacy, disabledChecks: [] }]).rules).toMatchObject({ collision: true, ttc: true });
   });
 
-  it("marks the fallback threshold as estimated when the list is empty or the latest threshold is invalid", () => {
-    expect(scenarioOracle([])).toEqual({
-      latest: undefined, rules: { estimated: true, collision: true, ttc: true, ttcThresholdS: 2,
-        redLight: true, laneInvasion: true, routeIncomplete: true, freezing: true, freezingMaxStillS: 10, routeGoalToleranceM: 5 },
-    });
-    expect(scenarioOracle([oracleV7, { ...oracleV10, ttcThresholdS: 0 }]).rules).toEqual({
-      estimated: true, collision: true, ttc: true, ttcThresholdS: 2,
-      redLight: true, laneInvasion: true, routeIncomplete: true, freezing: true, freezingMaxStillS: 8, routeGoalToleranceM: 15,
-    });
+  it("keeps every rule off while the selected configuration is missing or invalid", () => {
+    for (const configs of [[], [{ ...oracleV7, disabledChecks: undefined }], [oracleV7, { ...oracleV10, ttcThresholdS: 0 }],
+      [{ ...oracleV7, isActive: true, freezingMaxStillS: NaN }, oracleV10]]) {
+      expect(scenarioOracle(configs)).toMatchObject({ latest: undefined, rules: {
+        collision: false, ttc: false, redLight: false, laneInvasion: false, routeIncomplete: false, freezing: false,
+      } });
+    }
+  });
+
+  it("reloads the active rules when returning to the tab", async () => {
+    vi.mocked(client.request).mockResolvedValueOnce([oracleV7]).mockResolvedValueOnce([
+      { ...oracleV10, isActive: true }, { ...oracleV7, isActive: false },
+    ]);
+    renderConditions();
+    expect(await screen.findByText("7")).toBeVisible();
+    fireEvent(document, new Event("visibilitychange"));
+    expect(await screen.findByText("10")).toBeVisible();
+    expect(screen.getByText("Collision").closest("li")).toHaveTextContent("Enabled");
   });
 
   it("keeps published time and Oracle rules read-only", async () => {
@@ -113,28 +123,27 @@ describe("Scenario time and Oracle", () => {
     expect(screen.queryByRole("combobox", { name: /Oracle/ })).toBeNull();
   });
 
-  it("uses the latest version even when the administrator workspace flags an older active version", async () => {
+  it("shows the active version in the administrator workspace", async () => {
     vi.mocked(client.request).mockClear().mockResolvedValueOnce([
       { ...oracleV7, isActive: true }, { ...oracleV10, name: "Road safety v10", isActive: false },
     ]);
     renderConditions({}, false, true);
-    expect(await screen.findByText("Road safety")).toBeVisible();
-    expect(screen.getByText("10")).toBeVisible();
-    expect(screen.queryByText("3 s")).toBeNull();
+    expect(await screen.findByText("7")).toBeVisible();
+    expect(screen.queryByText("Road safety")).toBeNull();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByText("Collision").closest("li")).toHaveTextContent("Enabled");
+    expect(screen.getByText("Collision").closest("li")).toHaveTextContent("Disabled");
     expect(client.request).toHaveBeenCalledWith("/api/v1/admin/oracle-configs");
     expect(client.request).toHaveBeenCalledTimes(1);
   });
 
-  it("marks the threshold as estimated on API failure and reloads the Oracle on retry", async () => {
+  it("pauses preview on API failure and reloads the Oracle on retry", async () => {
     vi.mocked(client.request).mockRejectedValueOnce(new Error("offline"));
     renderConditions();
-    expect(await screen.findByText(/estimated threshold/)).toBeVisible();
+    expect(await screen.findByText(/Could not load Oracle/)).toBeVisible();
     expect(screen.queryByText(/TTC/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry Oracle" }));
     expect(await screen.findByText("7")).toBeVisible();
-    expect(screen.queryByText(/estimated threshold/)).toBeNull();
+    expect(screen.queryByText(/Could not load Oracle/)).toBeNull();
   });
 
   it("converts Time units without rewriting the scenario and reports invalid values", () => {

@@ -6,7 +6,10 @@ import { freezingTimerAt, type FreezingPeriod } from "../services/scenarioDrivin
 import type { CanvasActor } from "../services/scenarioRoutes";
 import { scenarioSignals, type TrafficSignal } from "../services/scenarioSignals";
 import { scenarioSimulation } from "../services/scenarioSimulation";
+import type { PreviewRules } from "../services/scenarioPreviewRisk";
 import { scenarioOracle } from "../services/teamScenarioOracle";
+import { createVersion, newDraft, ruleIds } from "../services/flow5Oracles";
+import { previewPredictions } from "../services/flow3Preview";
 import type { TeamObject } from "../services/teamContracts";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
 import { SolidMarkings } from "../services/scenarioLaneMarkings";
@@ -17,7 +20,10 @@ const ego: CanvasActor = {
 };
 const lane = { x: 32.4, y: 0, z: 0, yaw: 0, width: 3.5 };
 const pole: TrafficSignal = { ...lane, id: "test", groupId: "g", phase: 0, phaseCount: 2, lanes: [lane] };
-const { rules } = scenarioOracle([]);
+const rules: PreviewRules = {
+  collision: true, ttc: true, laneInvasion: true, redLight: true, routeIncomplete: true, freezing: true,
+  ttcThresholdS: 2, freezingMaxStillS: 10, routeGoalToleranceM: 5,
+};
 const late = changeLight({}, [pole], pole, 2.85, "red", 15);
 const stationary = { ...ego, speed: 0 };
 const noContact = { ...rules, ttc: false, collision: false };
@@ -361,4 +367,37 @@ describe("vehicle freezing preview", () => {
     expect(risk(input, 7.05, [light], stopped, checks))
       .toMatchObject({ kind: "freezing", at: 7.05, stillFor: 3.05 });
   });
+});
+
+it("uses all 32 Admin switch combinations in editor, campaign and assigned 2D playback", async () => {
+  const crossing = new SolidMarkings([[[40, -5, 0], [40, 5, 0]]]);
+  const cases = [
+    { content: {}, actors: [ego, oncoming], signals: [], duration: 6, marks: crossing,
+      expected: ["ttc", "collision", "lane_invasion", "route_incomplete"] },
+    { content: late, actors: [ego], signals: [pole], duration: 10, marks: undefined, expected: ["red_light", "route_incomplete"] },
+    { content: {}, actors: [stationary], signals: [], duration: 25, marks: undefined,
+      expected: ["freezing", "route_incomplete"] },
+  ];
+  for (let mask = 0; mask < 32; mask++) {
+    const disabledChecks = ruleIds.filter((_, index) => mask & (1 << index));
+    const draft = { ...newDraft(), name: "Selected", disabledChecks };
+    const active = await createVersion({
+      request: async <T>(_path: string, init?: RequestInit) => ({
+        ...JSON.parse(String(init?.body)), id: "active", isActive: true, version: 3,
+      }) as T,
+      download: async () => { throw new Error("Unexpected download"); },
+    }, draft);
+    const inactive = { ...active, id: "next", version: 4, isActive: false, disabledChecks: [] };
+    const { rules } = scenarioOracle([inactive, active]);
+    expect(rules.ttc).toBe(rules.collision);
+    expect(active.disabledChecks).toEqual(expect.arrayContaining(["speeding", "sync_missed"]));
+    for (const { content, actors, signals, duration, marks, expected } of cases) {
+      const sim = scenarioSimulation(content, actors, [], [], signals, duration);
+      const enabled = expected.filter(name => !disabledChecks.some(rule => rule === (name === "ttc" ? "collision" : name)));
+      const editor = editorPlaybackRisks(actors, duration, rules, sim, marks);
+      const run = previewPredictions(content, { ...active, isActive: false }, actors, duration, sim, marks);
+      expect(editor.map(event => event.kind)).toEqual(enabled);
+      expect(run).toEqual(editor);
+    }
+  }
 });

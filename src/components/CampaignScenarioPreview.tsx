@@ -9,6 +9,7 @@ import type { RoadData } from "../services/scenarioRoadPlanner";
 import { teamNumber, teamObject, teamString, type TeamApiClient, type TeamExecutionPackage, type TeamObject } from "../services/teamContracts";
 import { TeamScenarioService } from "../services/teamScenarios";
 import { Icon } from "./Icon";
+import { OraclePreviewNotice } from "./TeamScenarioConditions";
 import { ScenarioRouteCanvas } from "./ScenarioRouteCanvas";
 import "./CampaignScenarioPreview.css";
 
@@ -66,11 +67,17 @@ function Legend({ content, peak }: { content: TeamObject; peak?: number }) {
   </div>;
 }
 
+// The offline training examples have no API client or campaign pin.
+const demoRules = {
+  collision: true, ttc: true, laneInvasion: true, redLight: true, freezing: true,
+  ttcThresholdS: 2, freezingMaxStillS: 10, routeGoalToleranceM: 5,
+};
+
 export function CampaignScenarioPreview({ scenario, onBack }: { scenario: DemoScenario; onBack: () => void }) {
   const { name, seconds, content } = createDemoScene(scenario);
   return <div className="campaign-scenario-preview">
     <Heading name={scenario.name} map={mapLabel(name)} onBack={onBack} />
-    <ScenarioRouteCanvas key={scenario.id} client={localMaps} content={content} readOnly activeActor="ego"
+    <ScenarioRouteCanvas key={scenario.id} client={localMaps} previewRules={demoRules} content={content} readOnly activeActor="ego"
       onChange={noEdit} onSelectActor={noEdit} durationSeconds={seconds} />
     <Legend content={content} peak={scenario.values[1]} />
   </div>;
@@ -108,7 +115,8 @@ export function ReadyScenarioPreview({ client, versionId, ...heading }: HeadingP
       </div> : <>
         <ScenarioRouteCanvas key={versionId} client={client} content={content} readOnly activeActor="ego"
           onChange={noEdit} onSelectActor={noEdit} durationSeconds={teamNumber(teamObject(content.execution).timeout_s)}
-          previewRules={oracle.rules} rulesLoading={oracle.loading} />
+          previewRules={oracle.rules} rulesLoading={!oracle.latest} />
+        <OraclePreviewNotice state={oracle} />
         <Legend content={content} />
       </>}
   </div>;

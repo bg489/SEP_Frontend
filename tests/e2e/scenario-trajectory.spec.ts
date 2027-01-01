@@ -465,7 +465,7 @@ test('Town 5 replays a saved Ego stop before the queue and detects freezing inst
   await expect(rules.getByText(/Violation ·/)).toHaveCount(1);
 });
 
-test('an estimated TTC stops playback and highlights every vehicle until reset', async ({ workspace: page, backend }) => {
+test('a TTC warning stops playback and highlights every vehicle until reset', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, ...withParkedTraffic() };
   const map = await openDraft(page);
@@ -477,7 +477,7 @@ test('an estimated TTC stops playback and highlights every vehicle until reset',
   const alert = map.getByRole('alert');
   await expect(alert).toContainText('may FAIL');
   await expect(alert).toContainText('Estimated TTC');
-  await expect(alert).toContainText('Estimated threshold 2 s');
+  await expect(alert).toContainText('Oracle threshold 2 s');
   await expect(alert).toContainText('NPC 1');
   await expect(play).toBeVisible();
   const timeline = map.getByRole('slider', { name: 'Preview time' });
@@ -563,12 +563,12 @@ test('the editor promotes reached rules in time order and rewinds one violation 
   await expect(hits).toHaveCount(0);
 });
 
-test('the TTC stop follows the latest Oracle even when an older version is active', async ({ workspace: page, backend }) => {
+test('the TTC stop follows the active Oracle even when a newer version exists', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, ...withParkedTraffic() };
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
-    { id: 'v7', name: 'Active', version: 7, isActive: true, ttcThresholdS: 1 },
-    { id: 'v8', name: 'New', version: 8, isActive: false, ttcThresholdS: 5 },
+    { id: 'v7', name: 'Active', version: 7, isActive: true, ttcThresholdS: 5, freezingMaxStillS: 20, routeGoalToleranceM: 15, disabledChecks: [] },
+    { id: 'v8', name: 'New', version: 8, isActive: false, ttcThresholdS: 1, freezingMaxStillS: 20, routeGoalToleranceM: 15, disabledChecks: [] },
   ] }));
   const map = await openDraft(page);
   const play = map.getByRole('button', { name: 'Play', exact: true });

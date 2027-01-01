@@ -117,5 +117,19 @@ it.each([true, false])("Run Campaign predictions and synced playback agree in To
   rerender(viewAt(0));
   expect(row("freezing")).toHaveTextContent("Clear");
   const disabled = await previewSummary(client, "published", { ...oracle, disabledChecks: ["freezing", "ttc"] });
-  expect(disabled.risks).toEqual([]);
+  // A saved early brake stops far from the queue. At timeout it still
+  // misses the goal. Waiting right behind a scripted NPC is only a warning.
+  expect(disabled.risks).toEqual(savedBrake ? ["route_incomplete"] : []);
+  const bothOff = await previewSummary(client, "published", {
+    ...oracle, disabledChecks: ["freezing", "ttc", "route_incomplete"],
+  });
+  expect(bothOff.risks).toEqual([]);
+});
+
+it("keeps the package metadata without scoring anything while the pinned Oracle is missing", async () => {
+  const client = campaignClient(fastQueueApproach);
+  expect(await previewSummary(client, "published")).toMatchObject({ objects: 4, timeoutSeconds: 16 });
+  expect((await previewSummary(client, "published")).risks).toBeUndefined();
+  const pinned = await previewSummary(client, "published", { ...oracle, isActive: false });
+  expect(pinned.risks).toContain("collision");
 });

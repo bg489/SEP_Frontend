@@ -52,25 +52,33 @@ export function isOracleCheckEnabled(config: OracleConfig, check: string) {
   return config.enabledChecks?.includes(check) ?? true;
 }
 
+/** Match campaign creation. Older servers do not return an active flag. */
+export function activeOracle(configs: readonly OracleConfig[]) {
+  return configs.find(config => config.isActive) ?? configs.reduce<OracleConfig | undefined>(
+    (best, config) => !best || config.version > best.version ? config : best, undefined);
+}
+
+export function hasPreviewConfig(config?: OracleConfig): config is OracleConfig {
+  return !!config?.id && (Array.isArray(config.disabledChecks) || Array.isArray(config.enabledChecks)) &&
+    [config.freezingMaxStillS, config.ttcThresholdS, config.routeGoalToleranceM]
+      .every(value => Number.isFinite(value) && value > 0);
+}
+
 export function scenarioOracle(configs: readonly OracleConfig[]) {
-  // Scenario previews follow the highest version, independent of the campaign default.
-  const latest = configs.reduce<OracleConfig | undefined>((best, config) =>
-    !best || config.version > best.version ? config : best, undefined);
-  const threshold = latest?.ttcThresholdS;
-  const known = threshold != null && Number.isFinite(threshold) && threshold > 0;
-  const still = latest?.freezingMaxStillS;
-  const goal = latest?.routeGoalToleranceM;
+  const selected = activeOracle(configs);
+  const latest = hasPreviewConfig(selected) ? selected : undefined;
+  const enabled = (check: string) => !!latest && isOracleCheckEnabled(latest, check);
+  // Empty or invalid responses must never enable a check, even during loading.
   const rules: PreviewRules = {
-    collision: !latest || isOracleCheckEnabled(latest, "collision"),
-    laneInvasion: !latest || isOracleCheckEnabled(latest, "lane_invasion"),
-    ttc: !latest || isOracleCheckEnabled(latest, "ttc"),
-    redLight: !latest || isOracleCheckEnabled(latest, "red_light"),
-    routeIncomplete: !latest || isOracleCheckEnabled(latest, "route_incomplete"),
-    freezing: !latest || isOracleCheckEnabled(latest, "freezing"),
-    freezingMaxStillS: still != null && Number.isFinite(still) && still > 0 ? still : 10,
-    routeGoalToleranceM: goal != null && Number.isFinite(goal) && goal >= 0 ? goal : 5,
-    // Same fallback as 108_flow3_oracle.sql. Only used for the 2D estimate.
-    ttcThresholdS: known ? threshold : 2, estimated: !known,
+    collision: enabled("collision"),
+    laneInvasion: enabled("lane_invasion"),
+    ttc: enabled("ttc"),
+    redLight: enabled("red_light"),
+    routeIncomplete: enabled("route_incomplete"),
+    freezing: enabled("freezing"),
+    freezingMaxStillS: latest?.freezingMaxStillS ?? 0,
+    routeGoalToleranceM: latest?.routeGoalToleranceM ?? 0,
+    ttcThresholdS: latest?.ttcThresholdS ?? 0,
   };
   return { latest, rules };
 }

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ScenarioRouteCanvas } from "../components/ScenarioRouteCanvas";
+import { scenarioOracle } from "../services/teamScenarioOracle";
 import { LocaleContext } from "../localeContext";
 
 afterEach(() => { vi.useRealTimers(); });
@@ -23,6 +24,7 @@ it.each([
   const change = vi.fn();
   render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
     <ScenarioRouteCanvas client={client} activeActor="ego" content={content} readOnly={readOnly}
+      previewRules={{ ...scenarioOracle([]).rules, collision: true, ttc: true, ttcThresholdS: 2 }}
       onSelectActor={vi.fn()} onChange={change} />
   </LocaleContext.Provider>);
   const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Preview time" });

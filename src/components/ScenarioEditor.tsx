@@ -16,7 +16,7 @@ import { scenarioTemplatePreview } from "../services/scenarioTemplatePreview";
 import { scenarioTimeHasError } from "../services/teamScenarioTime";
 import { ScenarioRouteCanvas } from "./ScenarioRouteCanvas";
 import { ScenarioPickers } from "./ScenarioPickers";
-import { TeamScenarioConditions } from "./TeamScenarioConditions";
+import { OraclePreviewNotice, TeamScenarioConditions } from "./TeamScenarioConditions";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -302,7 +302,8 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
     {preview && template ? <section className="team-definition" aria-label={t("Template preview", "Xem trước kịch bản mẫu")}>
       {profileInputs}
       <NpcSummary content={preview} preview />
-      <ScenarioRouteCanvas key={template.key} client={service.client} previewRules={oracle.rules} rulesLoading={oracle.loading}
+      <OraclePreviewNotice state={oracle} />
+      <ScenarioRouteCanvas key={template.key} client={service.client} previewRules={oracle.rules} rulesLoading={!oracle.latest}
         content={preview} activeActor="ego" readOnly onSelectActor={setActor} onChange={edit}
         durationSeconds={teamNumber(teamObject(preview.execution).timeout_s, preview) || 15} />
     </section> : content && <section className="team-definition" aria-label={t("Scenario editor", "Trình chỉnh sửa kịch bản")}>
@@ -311,7 +312,7 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
         readOnly={!editable} locked={busy || drawing} onChange={edit} />
       <NpcSummary content={content} />
       <ScenarioRouteCanvas key={teamString(teamObject(content.map).name)} client={service.client}
-        previewRules={oracle.rules} rulesLoading={oracle.loading} onOracleChange={oracle.latest ? oraclePlayback.update : undefined}
+        previewRules={oracle.rules} rulesLoading={!oracle.latest} onOracleChange={oracle.latest ? oraclePlayback.update : undefined}
         content={content} activeActor={actor} onSelectActor={setActor} readOnly={!editable || busy}
         durationSeconds={teamNumber(teamObject(content.execution).timeout_s, content) || 15}
         onChange={edit} onDrawingChange={setDrawing} onSpeedValidityChange={setSpeedValid} onRouteValidityChange={setRouteValid} />

@@ -326,8 +326,7 @@ test('a new scenario uses only ClearNoon and shows time and Oracle directly', as
   const panel = editor.getByRole('region', { name: 'Oracle and time' });
   await expect(panel.getByRole('textbox', { name: 'Time', exact: true })).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Time unit' })).toBeVisible();
-  await expect(panel).toContainText('No Oracle versions are available.');
-  await expect(panel).toContainText('estimated threshold');
+  await expect(panel).toContainText('The 2D preview uses the active Oracle.');
   await expect(panel).not.toContainText('TTC');
   await expect(editor.getByRole('button', { name: /^(Weather|Oracle)$/ })).toHaveCount(0);
   await expect(editor.getByRole('combobox', { name: 'Weather preset' })).toHaveCount(0);
@@ -366,7 +365,7 @@ const oracleV8 = {
   disabledChecks: [], createdAt: '2026-12-21T00:00:00Z',
 };
 
-test('saves time and the latest Oracle even when an older version is active and saved', async ({ workspace: page, backend }) => {
+test('saves time and the active Oracle even when an inactive version is newer', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = {
     ...draft.content,
@@ -386,11 +385,11 @@ test('saves time and the latest Oracle even when an older version is active and 
   await time.fill('15');
   await panel.getByRole('combobox', { name: 'Time unit' }).selectOption('minutes');
   await expect(time).toHaveValue('0.25');
-  const version = panel.getByText('8', { exact: true });
+  const version = panel.getByText('7', { exact: true });
   await expect(version).toBeVisible();
   await expect(panel.getByRole('combobox', { name: /Oracle/ })).toHaveCount(0);
   await expect(panel.getByRole('checkbox')).toHaveCount(0);
-  await expect(panel.getByRole('listitem').filter({ hasText: 'Collision' })).toContainText('Enabled');
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Collision' })).toContainText('Disabled');
   await expect(panel).not.toContainText('TTC');
   await expect(panel.getByText('15 m', { exact: true })).toBeVisible();
   await expect(panel.getByText('8 s', { exact: true })).toBeVisible();
@@ -398,7 +397,7 @@ test('saves time and the latest Oracle even when an older version is active and 
   await save.click();
   const saved = (await request).postDataJSON().content;
   expect(saved).toMatchObject({
-    execution: { timeout_s: 15, seed: 42 }, extensions: { oracle_config_id: oracleV8.id, future: { retained: true } },
+    execution: { timeout_s: 15, seed: 42 }, extensions: { oracle_config_id: oracleV7.id, future: { retained: true } },
   });
   expect(saved).not.toHaveProperty('execution.oracle_config_id');
   await expect(page.getByText('Ready to publish')).toBeVisible();

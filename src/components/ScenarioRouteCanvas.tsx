@@ -3,7 +3,7 @@ import { mapImage, pedestrianImage, vehicleImage } from "../data/scenarioImages"
 import { mapLabel } from "../data/mapNames";
 import { createWalkways, loadWalkways, type WalkwayData } from "../services/scenarioWalkways";
 import { useLocale } from "../localeContext";
-import { editorPlaybackRisks, firstSimulationRisk, playbackPauses, type PlaybackRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
+import { editorPlaybackRisks, playbackPauses, type PlaybackRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
 import { scenarioOracle, type OracleFrame } from "../services/teamScenarioOracle";
 import { freezingTimerAt, type FreezingPeriod } from "../services/scenarioDrivingChecks";
 import { routeProjection } from "../services/scenarioRouteMap";
@@ -394,18 +394,11 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   const { risks, periods } = useMemo(() => {
     const periods: FreezingPeriod[] = [];
     if (reportDuration || pending || rulesLoading || !valid || (trackViolations && !routeTime)) return { risks: [], periods };
-    if (trackViolations) {
-      const risks = editorPlaybackRisks(drivers, duration, previewRules, simulation, planner.markings, periods);
-      return { risks: playbackPauses(risks, simulation.motions), periods };
-    }
-    const first = firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings);
-    if (!first) return { risks: [], periods };
-    // A TTC warning can be a near miss. Look for a subsequent failure.
-    const afterTtc = first.kind === "ttc"
-      ? firstSimulationRisk(drivers, duration, { ...previewRules, ttc: false }, simulation, planner.markings) : null;
-    return { risks: afterTtc ? playbackPauses([first, afterTtc], simulation.motions) : [first], periods };
+    const risks = editorPlaybackRisks(drivers, duration, previewRules, simulation, planner.markings, periods);
+    return { risks: playbackPauses(risks, simulation.motions), periods };
   }, [reportDuration, pending, rulesLoading, valid, trackViolations, routeTime, drivers, duration, previewRules, simulation, planner]);
-  const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
+  const routeKey = useMemo(() => JSON.stringify([rulesLoading, previewRules,
+    actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])]), [actors, rulesLoading, previewRules]);
   const { playing, setPlaying, seek, time: previewTime, warning, nextRisk } = usePlayback(duration, risks, routeKey, trackViolations);
   const time = comparison ? clamp(comparison.time, 0, duration) : previewTime;
   const reached = trackViolations && (time > 0 || warning)

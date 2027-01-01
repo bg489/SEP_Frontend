@@ -76,19 +76,22 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
       </div>
     </div>
     <div className="team-condition-content">
-      {oracleState.loading ? <p role="status">{t("Loading Oracle…", "Đang tải Oracle…")}</p> : <>
-        {oracle && <OracleSummary oracle={oracle} {...frame} note={t(
-          "The 2D preview uses the latest Oracle version.",
-          "Mô phỏng 2D sử dụng phiên bản Oracle mới nhất.",
-        )} />}
-        {oracleState.rules.estimated && oracleState.rules.ttc && <div className="team-oracle-estimate">
-          <p role="status">{!oracle && (oracleState.failed
-            ? t("Could not load Oracle versions.", "Không tải được danh sách phiên bản Oracle.")
-            : t("No Oracle versions are available.", "Chưa có phiên bản Oracle."))}{" "}
-            {t("The 2D preview uses an estimated threshold.", "Mô phỏng 2D đang dùng ngưỡng ước tính.")}</p>
-          <button type="button" className="btn btn-light" onClick={oracleState.retry}>{t("Retry", "Thử lại")}</button>
-        </div>}
-      </>}
+      {oracle ? <OracleSummary oracle={oracle} {...frame} note={t(
+        "The 2D preview uses the active Oracle.",
+        "Mô phỏng 2D sử dụng Oracle đang hoạt động.",
+      )} /> : <OraclePreviewNotice state={oracleState} />}
     </div>
   </section>;
+}
+
+export function OraclePreviewNotice({ state }: { state: ScenarioOracleState }) {
+  const vi = useLocale().locale === "vi";
+  if (state.latest) return null;
+  if (state.loading) return <p role="status">{vi ? "Đang tải Oracle…" : "Loading Oracle…"}</p>;
+  return <div className="team-oracle-estimate">
+    <p role="alert">{state.failed
+      ? vi ? "Không tải được Oracle. Tạm dừng mô phỏng 2D." : "Could not load Oracle. 2D preview paused."
+      : vi ? "Chưa có cấu hình Oracle hợp lệ để mô phỏng 2D." : "A valid Oracle is required for the 2D preview."}</p>
+    <button type="button" className="btn btn-light" onClick={state.retry}>{vi ? "Tải lại Oracle" : "Retry Oracle"}</button>
+  </div>;
 }

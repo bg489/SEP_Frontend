@@ -6,7 +6,7 @@ import type { FreezingPeriod } from "./scenarioDrivingChecks";
 import { previewHz, type ActorMotion } from "./scenarioMotion";
 import { scenarioNpcCounts } from "./scenarioNpcCounts";
 import { previewMap, previewPlan } from "./scenarioPreviewPlan";
-import { simulationRisksByRule, type PreviewRisk } from "./scenarioPreviewRisk";
+import { editorPlaybackRisks, type PlaybackRisk } from "./scenarioPreviewRisk";
 import { routeProjection } from "./scenarioRouteMap";
 import { canvasActors, type CanvasActor } from "./scenarioRoutes";
 import { scenarioSignals } from "./scenarioSignals";
@@ -15,7 +15,7 @@ import { createWalkways, loadWalkways } from "./scenarioWalkways";
 import { teamNumber, teamObject, teamString, type TeamApiClient, type TeamExecutionPackage, type TeamObject } from "./teamContracts";
 import { mapNumber } from "./teamMapGeometry";
 import type { OracleConfig } from "./teamOperations";
-import { isOracleCheckEnabled, scenarioOracle } from "./teamScenarioOracle";
+import { hasPreviewConfig, isOracleCheckEnabled, scenarioOracle } from "./teamScenarioOracle";
 import { TeamScenarioService } from "./teamScenarios";
 
 export interface PreviewSummary {
@@ -75,16 +75,17 @@ function speedingAt(motion: ActorMotion, limit: number, seconds: number, duratio
 }
 
 type Simulation = ReturnType<typeof scenarioSimulation>;
-type Prediction = PreviewRisk | { kind: "speeding"; at: number };
+type Prediction = PlaybackRisk | { kind: "speeding"; at: number };
 
 /** Check each enabled rule independently. A TTC warning must not mask a collision. */
 export function previewPredictions(content: TeamObject, oracle: OracleConfig | undefined, drivers: readonly CanvasActor[],
   duration: number, simulation: Simulation, markings?: SolidMarkings, periods?: FreezingPeriod[]) {
-  const rules = scenarioOracle(oracle ? [oracle] : []).rules;
-  const events: Prediction[] = simulationRisksByRule(drivers, duration, rules, simulation, markings, periods);
+  if (!hasPreviewConfig(oracle)) return [];
+  const rules = scenarioOracle([oracle]).rules;
+  const events: Prediction[] = editorPlaybackRisks(drivers, duration, rules, simulation, markings, periods);
   const limit = speedThreshold(content, oracle);
   const ego = simulation.motions.get("ego");
-  if (ego && oracle && limit !== undefined && isOracleCheckEnabled(oracle, "speeding")) {
+  if (ego && limit !== undefined && isOracleCheckEnabled(oracle, "speeding")) {
     const at = speedingAt(ego, limit, oracle.speedingMinDurationS, duration);
     if (at !== undefined) events.push({ kind: "speeding", at });
   }
@@ -143,8 +144,8 @@ export async function previewSummary(client: TeamApiClient, versionId: string, o
     row.objects = previewObjects(content);
     row.timeoutSeconds = mapNumber(teamObject(content.execution).timeout_s, teamObject(content.parameters));
     row.publishedAt = data.publishedAt;
-    if (!metrics) return row;
-    const key = JSON.stringify(oracle ?? null);
+    if (!metrics || !hasPreviewConfig(oracle)) return row;
+    const key = JSON.stringify(oracle);
     let cached = estimates.get(data);
     if (!cached || cached.client !== client || cached.key !== key) {
       const risks = campaignRisks(client, data, oracle).catch(error => {

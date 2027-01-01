@@ -5,7 +5,7 @@ import { firstDrivingRisk, type DrivingRisk, type DrivingRules, type FreezingPer
 import type { SolidMarkings } from "./scenarioLaneMarkings";
 import type { scenarioSimulation } from "./scenarioSimulation";
 import { mapDistance } from "./teamMapGeometry";
-import { stoppedAhead } from "./vehicleFreezing";
+import { stillSpeedMs, stoppedAhead } from "./vehicleFreezing";
 
 interface ContactRules {
   collision: boolean;
@@ -174,7 +174,7 @@ export function simulationRisksByRule(drivers: readonly CanvasActor[], duration:
   return events.sort((a, b) => a.at - b.at);
 }
 
-/** The editor only judges distance to the goal when its 2D clock reaches timeout. */
+/** All previews judge distance to the goal only at timeout. */
 export function editorPlaybackRisks(drivers: readonly CanvasActor[], duration: number, rules: PreviewRules,
   simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings, freezingPeriods?: FreezingPeriod[]): PlaybackRisk[] {
   const events: PlaybackRisk[] = simulationRisksByRule(drivers, duration, rules, simulation, markings, freezingPeriods);
@@ -182,7 +182,14 @@ export function editorPlaybackRisks(drivers: readonly CanvasActor[], duration: n
   if (rules.routeIncomplete && duration > 0 && ego && ego.path.length >= 2) {
     const end = simulation.motions.get(ego.id)?.positionAt(duration);
     if (end && mapDistance(end, ego.path[ego.path.length - 1]) > rules.routeGoalToleranceM) {
-      events.push({ kind: "route_incomplete", at: duration, actorId: "ego" });
+      // A scripted actor blocking a stationary Ego is a route warning in
+      // CARLA, not a failing prediction. Freezing is checked independently.
+      const blocked = end.speed / 3.6 < stillSpeedMs && drivers.some(actor => {
+        if (actor === ego) return false;
+        const pose = simulation.motions.get(actor.id)?.positionAt(duration);
+        return pose && stoppedAhead(end, pose, actor.kind === "pedestrian" ? pose.speed : pose.speed / 3.6, "preview");
+      });
+      if (!blocked) events.push({ kind: "route_incomplete", at: duration, actorId: "ego" });
     }
   }
   return events;
