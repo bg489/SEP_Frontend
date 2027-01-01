@@ -2,6 +2,7 @@ import { loadScenarioRoads } from "./loadScenarioRoads";
 import { collisionTime } from "./runTelemetry";
 import { castMembers } from "./scenarioComposer";
 import type { SolidMarkings } from "./scenarioLaneMarkings";
+import type { FreezingPeriod } from "./scenarioDrivingChecks";
 import { previewHz, type ActorMotion } from "./scenarioMotion";
 import { scenarioNpcCounts } from "./scenarioNpcCounts";
 import { previewMap, previewPlan } from "./scenarioPreviewPlan";
@@ -78,9 +79,9 @@ type Prediction = PreviewRisk | { kind: "speeding"; at: number };
 
 /** Check each enabled rule independently. A TTC warning must not mask a collision. */
 export function previewPredictions(content: TeamObject, oracle: OracleConfig | undefined, drivers: readonly CanvasActor[],
-  duration: number, simulation: Simulation, markings?: SolidMarkings) {
+  duration: number, simulation: Simulation, markings?: SolidMarkings, periods?: FreezingPeriod[]) {
   const rules = scenarioOracle(oracle ? [oracle] : []).rules;
-  const events: Prediction[] = simulationRisksByRule(drivers, duration, rules, simulation, markings);
+  const events: Prediction[] = simulationRisksByRule(drivers, duration, rules, simulation, markings, periods);
   const limit = speedThreshold(content, oracle);
   const ego = simulation.motions.get("ego");
   if (ego && oracle && limit !== undefined && isOracleCheckEnabled(oracle, "speeding")) {

@@ -5,6 +5,7 @@ import {
   previewObjects, previewPackage, previewPredictions, previewTelemetry, speedThreshold,
 } from "../services/flow3Preview";
 import { actorAppearance, editableActors } from "../services/scenarioComposer";
+import { freezingTimerAt, type FreezingPeriod } from "../services/scenarioDrivingChecks";
 import { teamNumber, teamObject, teamString, type TeamApiClient, type TeamExecutionPackage, type TeamObject } from "../services/teamContracts";
 import type { OracleConfig } from "../services/teamOperations";
 import { isOracleCheckEnabled, scenarioOracle } from "../services/teamScenarioOracle";
@@ -67,9 +68,12 @@ function PreviewDetails({ frame, content, oracle, replay }: {
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const { time, duration, drivers, simulation, markings, warning } = frame;
   const valid = frame.valid && drivers[0].path.length >= 2 && duration > 0;
-  const predictions = useMemo(() => valid
-    ? previewPredictions(content, oracle, drivers, duration, simulation, markings) : [],
-    [valid, content, oracle, drivers, duration, simulation, markings]);
+  const { predictions, periods } = useMemo(() => {
+    const periods: FreezingPeriod[] = [];
+    const predictions = valid ? previewPredictions(content, oracle, drivers, duration, simulation, markings, periods) : [];
+    return { predictions, periods };
+  }, [valid, content, oracle, drivers, duration, simulation, markings]);
+  const timer = freezingTimerAt(periods, time);
   const live = previewTelemetry(drivers, simulation, time);
   const ttc = warning?.kind === "ttc" ? warning.ttc : live.ttc;
   const rules = useMemo(() => scenarioOracle(oracle ? [oracle] : []).rules, [oracle]);
@@ -105,14 +109,16 @@ function PreviewDetails({ frame, content, oracle, replay }: {
         const enabled = !oracle || isOracleCheckEnabled(oracle, key);
         const available = valid && key !== "route_incomplete" && (key !== "speeding" || limit != null);
         const event = predictions.find(risk => risk.kind === key && (!replay || risk.at <= time));
+        const counting = key === "freezing" && timer != null;
         const low = key === "ttc" && ttc != null && ttc < rules.ttcThresholdS;
         const caution = enabled && available && (event || low);
         const state = !enabled ? t("Disabled", "Đã tắt") : !available ? t("Unavailable", "Không có dữ liệu")
+          : counting ? t("Counting", "Đang tính") + " · " + timer.seconds.toFixed(2) + " s"
           : key === "ttc" ? (ttc == null ? "—" : ttc.toFixed(2) + " s") + (low ? t(" · Warning", " · Cảnh báo") : "")
           : event ? t("Risk", "Nguy cơ") : replay ? t("Clear", "Chưa thấy") : t("None predicted", "Chưa thấy");
-        const showTime = event && (key !== "ttc" || !low);
+        const showTime = event && !counting && (key !== "ttc" || !low);
         return <div key={key} data-check={key} data-state={!enabled || !available ? "muted"
-          : caution ? key === "ttc" ? "warning" : "risk" : "normal"}>
+          : counting ? "warning" : caution ? key === "ttc" ? "warning" : "risk" : "normal"}>
           <dt>{label}{enabled && note && <small>{note}</small>}</dt>
           <dd>{state}{showTime && <small>{key === "ttc" ? t("Warning at ", "Cảnh báo lúc ") : t("at ", "lúc ")}
             {event.at.toFixed(2)} s</small>}</dd>

@@ -96,6 +96,7 @@ it("compares both maps at the same elapsed second past a projected warning and h
   expect(container.querySelector(".rc-risk")).toBeNull();
   fireEvent.change(slider, { target: { value: "9" } });
   expect(collision).toHaveTextContent("Clear");
+  expect(container.querySelector('.f3p-rules [data-check="freezing"]')).toHaveTextContent("Counting");
   expect(container.querySelector(".f3p-readings")).toHaveTextContent("0.0 km/h");
   expect(container.querySelector(".f3p-readings")).toHaveTextContent("9.00 s");
   expect(replay.querySelector(".f3t-info")).toHaveTextContent("7.00 s");
