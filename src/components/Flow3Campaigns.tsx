@@ -4,6 +4,7 @@ import { campaignStorageKey, currentRuns, dateLabel, failureMessage, filteredCam
 import type { TeamApiClient } from "../services/teamContracts";
 import { flow3Outcome } from "../services/flow3Outcome";
 import { operationsApi, type OracleConfig, type TeamCampaign, type TeamRun } from "../services/teamOperations";
+import { hasPreviewConfig } from "../services/teamScenarioOracle";
 import { pollWhileVisible } from "../utils/pollWhileVisible";
 import { useFlow3Previews } from "../hooks/useFlow3Previews";
 import { usePages } from "../hooks/useFlow3Pages";
@@ -17,7 +18,9 @@ import "./Flow3Campaigns.css";
 interface Props { client: TeamApiClient; results: boolean; account: string }
 
 function pinnedOracle(campaign: TeamCampaign, configs: OracleConfig[]) {
-  return campaign.oracleConfigId ? configs.find(c => c.id === campaign.oracleConfigId) : configs.find(c => c.isActive);
+  // An inactive pin still belongs to its campaign. Never swap in the current default.
+  const config = configs.find(c => c.id === campaign.oracleConfigId);
+  return hasPreviewConfig(config) ? config : undefined;
 }
 
 function CampaignPicker({ client, items, configs, selected, choose, close }: {
@@ -155,13 +158,19 @@ export function Flow3Campaigns({ client, account, results }: Props) {
       if (current()) { setItems(data); setError(""); }
     } catch (e) { if (current()) setError(failureMessage(e)); }
   }, 15000), [client, revision, picker]);
-  useEffect(() => {
-    let current = true;
-    operationsApi(client).listOracleConfigs().then(data => {
-      if (current) { setConfigs(data); setOracleError(""); }
-    }).catch(e => { if (current) setOracleError(failureMessage(e)); });
-    return () => { current = false; };
-  }, [client, revision]);
+  useEffect(() => pollWhileVisible(async current => {
+    try {
+      const data = await operationsApi(client).listOracleConfigs();
+      if (!current()) return;
+      if (!Array.isArray(data)) throw new Error("Invalid Oracle response");
+      // Avoid resetting playback for existing pins when a new Oracle is activated.
+      setConfigs(previous => JSON.stringify(previous) === JSON.stringify(data) ? previous : data);
+      setOracleError("");
+    } catch (e) {
+      // Previously loaded immutable pins remain usable during a network outage.
+      if (current()) setOracleError(failureMessage(e));
+    }
+  }, 15000), [client, revision, picker]);
   const runnable = (items ?? []).filter(c => ["Queued", "Running"].includes(c.status));
   const completed = (items ?? []).filter(c => c.status === "Completed");
   const active = items?.find(c => c.id === selected && !["Draft", "Cancelled"].includes(c.status)) ?? runnable.find(c => c.status === "Running");

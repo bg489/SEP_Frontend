@@ -76,10 +76,6 @@
   align-items: center;
   gap: 12px 24px;
 }
-.team-oracle-version { display: flex; gap: clamp(16px, 4cqi, 40px); margin: 0; }
-.team-oracle-version > div + div { border-inline-start: 1px solid var(--condition-line); padding-inline-start: clamp(16px, 4cqi, 40px); }
-.team-oracle-version dt { font-size: 12px; color: var(--condition-muted); white-space: nowrap; }
-.team-oracle-version dd { margin: 4px 0 0; font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
 .team-oracle-estimate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .team-oracle-estimate p { flex: 1 1 220px; margin: 0; font-size: 13px; line-height: 1.5; }
 .team-condition-note { margin: 0; color: var(--condition-muted); font-size: 12px; line-height: 1.5; }

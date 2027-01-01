@@ -6,11 +6,12 @@ import { useLocale } from "../localeContext";
 import { telemetryFindings, type Findings, type TimedFinding } from "../services/flow3Findings";
 import { campaignEvaluation, firstFailure } from "../services/flow3Campaigns";
 import { frameIndexAt, loadRecording, progressFrame, telemetryCollector,
-  type Check, type Frame, type LivePage, type Recording } from "../services/flow3Telemetry";
+  type Frame, type LivePage, type Recording } from "../services/flow3Telemetry";
 import { TeamApiError } from "../services/teamClient";
 import type { TeamApiClient } from "../services/teamContracts";
 import { operationsApi, type OracleConfig, type RunResult, type TeamCampaign, type TeamRun } from "../services/teamOperations";
-import { isOracleCheckEnabled } from "../services/teamScenarioOracle";
+import { hasPreviewConfig } from "../services/teamScenarioOracle";
+import { OracleReadings, OracleVersion, type OracleReading, type VisibleOracleCheck } from "./TeamScenarioOracleRules";
 import { pollWhileVisible } from "../utils/pollWhileVisible";
 import { Icon } from "./Icon";
 import "./Flow3Telemetry.css";
@@ -115,16 +116,6 @@ function Information({ frame }: { frame?: Frame }) {
   </section>;
 }
 
-const checkNames: Record<Check, [string, string]> = {
-  collision: ["Collision", "Va chạm"],
-  lane_invasion: ["Lane invasion", "Lấn làn"],
-  ttc: ["TTC", "TTC"],
-  red_light: ["Traffic light violation", "Vượt đèn đỏ"],
-  route_incomplete: ["Route incomplete", "Chưa tới đích"],
-  freezing: ["Vehicle freezing", "Xe đứng yên"],
-  speeding: ["Speeding", "Quá tốc độ"],
-};
-const checks = Object.keys(checkNames) as Check[];
 type Evaluation = RunResult["evaluations"][number];
 
 function OraclePanel({ data, frame, config, evaluation, live, findings, seek, index, cursor, finished, stoppedBy }: {
@@ -134,7 +125,6 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
 }) {
   const vi = useLocale().locale === "vi";
   const summary = finished ? evaluation : undefined;
-  const version = config?.version ?? evaluation?.oracleVersion;
   const official = summary?.verdict === "PASS" || summary?.verdict === "FAIL";
   const changedPass = summary?.verdict === "PASS" && (findings.stop || findings.incompleteAt != null);
   const mode = summary ? (vi ? "Kết quả chính thức" : "Official result")
@@ -143,19 +133,18 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
   // The last scored tick can precede the end record because of the post-stop video tail.
   const until = live || finished ? Infinity : cursor;
 
-  function row(check: Check) {
-    const disabled = config && !isOracleCheckEnabled(config, check);
+  function row(check: VisibleOracleCheck): OracleReading {
     const at = findings.detected?.[check];
     const reached = at != null && at <= until && (check !== "route_incomplete" || live || finished);
     const saved = evaluation?.violations.find(v => v.check === check);
     // Older evaluations timestamp continuous checks at the start of the interval.
     // Only the first tick past the threshold can establish a failure.
     const detection = (saved?.details as { detected_at_s?: number } | null)?.detected_at_s ??
-      (check === "freezing" || check === "speeding" ? at : saved?.t);
+      (check === "freezing" ? at : saved?.t);
     const visible = check === "route_incomplete" ? finished
-      : check === "ttc" && frame ? false : finished || (detection != null && detection <= until);
+      : finished || (detection != null && detection <= until);
     const violation = visible ? saved : undefined;
-    const details = violation?.details as { min_ttc_s?: number; distance_to_goal_m?: number; actor_id?: number; reason?: string } | null;
+    const details = violation?.details as { distance_to_goal_m?: number; actor_id?: number; reason?: string } | null;
     const stop = check === "freezing" && reached ? findings.stop : undefined;
     const red = check === "red_light" && findings.red &&
       (findings.red.observedAt ?? findings.red.time) <= until ? findings.red : undefined;
@@ -166,22 +155,20 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
     const actorId = finished && details?.reason === "blocked_by_scenario_actor" ? details.actor_id : blocker?.id;
     const actorName = actorId == null ? undefined :
       Object.entries(data.header?.scripted_actors ?? {}).find(([, id]) => id === actorId)?.[0] ?? "#" + actorId;
-    const lowTtc = check === "ttc" && config && frame?.ttc != null && frame.ttc < config.ttcThresholdS;
     const blockedTimeout = check === "route_incomplete" && (live || finished) && findings.blockedTimeout;
-    const warning = violation?.severity ? violation.severity.toUpperCase() === "WARNING" : check === "ttc" || blockedTimeout;
-    const detected = violation !== undefined || reached || lowTtc || blockedTimeout;
+    const warning = violation?.severity ? violation.severity.toUpperCase() === "WARNING" : blockedTimeout;
+    const detected = violation !== undefined || reached || blockedTimeout;
     // Two checks may cross their thresholds on the stopping tick. Preserve the
     // readings, but only the winning check was scored as a failure.
-    const skipped = detected && stoppedBy && stoppedBy !== check && check !== "ttc";
+    const skipped = detected && stoppedBy && stoppedBy !== check;
     const thresholdCheck = check === "freezing" || check === "route_incomplete";
     const measuredFail = thresholdCheck && reached;
     const thresholdFail = thresholdCheck && (measuredFail || (detected && !warning));
     const fromRecording = !live && measuredFail && (!violation || warning);
-    const measured = !disabled && !detected && !!red;
+    const measured = !detected && !!red;
     const stopStart = stop?.start ?? violation?.t;
     const stopDuration = stop?.duration ?? violation?.durationS;
-    const reading = check === "ttc" ? frame?.ttc ?? details?.min_ttc_s
-      : check === "route_incomplete" ? details?.distance_to_goal_m ?? frame?.distance
+    const reading = check === "route_incomplete" ? details?.distance_to_goal_m ?? frame?.distance
       : check === "freezing" ? frame && stopStart != null && stopDuration != null
         ? Math.min(stopDuration, frame.t - stopStart) : stopDuration
       : violation ? detection ?? violation.t : reached ? at : red?.time;
@@ -190,48 +177,49 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
       (blocker && blocker.id === actorId ? " · " + measure(blocker.distance, 2) + " m" : "")
       : measured && red && !red.recorded ? vi ? "Qua vạch khi đèn đỏ · chưa xác nhận" : "Crossed on red · unconfirmed"
       : measured ? vi ? "Ghi nhận từ CARLA" : "Observed in CARLA" : undefined;
-    const threshold = !config || disabled ? undefined
-      : check === "ttc" ? `< ${config.ttcThresholdS} s`
-      : check === "freezing" ? `> ${config.freezingMaxStillS} s`
-      : check === "speeding" && frame?.limit != null
-        ? `> ${measure(frame.limit + config.speedingToleranceKmh)} km/h · > ${config.speedingMinDurationS} s`
-      : check === "route_incomplete" && reading != null
-        ? finished ? (vi ? "Khoảng cách cuối" : "Final distance") : (vi ? "Cách đích" : "To goal") : undefined;
+    const distanceLabel = check === "route_incomplete" && reading != null
+      ? finished ? (vi ? "Khoảng cách cuối" : "Final distance") : (vi ? "Cách đích" : "To goal") : undefined;
     const unit = check === "route_incomplete" ? "m" : "s";
     const skippedRoute = check === "route_incomplete" && (!finished || !data.end ||
       !["COMPLETED", "TIMED_OUT"].includes(data.end.outcome) || !data.header?.goal);
-    const tone = disabled ? "disabled" : skipped || waiting ? "pending" : thresholdFail ? "danger" : measured || counting ? "warning" : detected ? warning ? "warning" : "danger"
-      : config && !skippedRoute && (official || (!live && frame)) ? "clear" : "pending";
-    const status = disabled ? (vi ? "Tắt" : "Off")
-      : skipped ? (vi ? "Bỏ qua" : "Skipped")
+    const tone = skipped || waiting ? "pending" : thresholdFail ? "danger" : measured || counting ? "warning" : detected ? warning ? "warning" : "danger"
+      : !skippedRoute && (official || (!live && frame)) ? "clear" : "pending";
+    const status = skipped ? (vi ? "Bỏ qua" : "Skipped")
       : fromRecording ? (vi ? "FAIL · Bản ghi" : "FAIL · Telemetry")
       : thresholdFail ? "FAIL"
       : measured ? (vi ? "Bản ghi" : "Telemetry")
       : detected ? warning ? (vi ? "Cảnh báo" : "Warning") : (vi ? "Phát hiện" : "Detected")
-      : counting ? (vi ? "Đang tính" : "Counting")
+      : counting ? (vi ? "Đang đếm" : "Counting")
       : waiting ? (vi ? "Đang chờ" : "Waiting")
       : tone === "clear" ? (vi ? "Không" : "Clear")
-      : config && !finished && frame?.actors ? (vi ? "Theo dõi" : "Monitoring") : "—";
-    const detail = !disabled && reading != null && Number.isFinite(reading)
+      : !finished && frame?.actors ? (vi ? "Theo dõi" : "Monitoring") : "—";
+    const detail = reading != null && Number.isFinite(reading)
       ? `${measure(reading, unit === "m" ? 1 : 2)} ${unit}` : "";
-    return <div key={check} data-check={check} data-tone={tone}>
-      <dt>{checkNames[check][vi ? 1 : 0]}{threshold && <small>{threshold}
-        {stoppedFor != null &&
-          ` · ${vi ? "Đã dừng" : "Stopped"} ${measure(stoppedFor, 2)} s`}
-      </small>}{!disabled && note && <small className="f3t-reason">{note}</small>}</dt>
-      <dd>{detail && (seek && moment != null && data.frames.length > 1 ?
+    const triggeredAt = skipped ? undefined : counting && frame ? frame.t - stoppedFor
+      : measured ? red?.observedAt ?? red?.time
+      : detected ? at ?? detection ?? violation?.t ?? data.end?.t : undefined;
+    return {
+      status, tone, triggeredAt,
+      note: <>
+        {stoppedFor != null && <small>{vi ? "Đã dừng" : "Stopped"} {measure(stoppedFor, 2)} s</small>}
+        {note && <small className="f3t-reason">{note}</small>}
+      </>,
+      value: detail && (seek && moment != null && data.frames.length > 1 ?
         <button type="button" className="f3t-jump" onClick={() => seek(moment)}
           title={(vi ? "Xem tại " : "Jump to ") + measure(moment, 2) + " s"}>{detail}</button> :
-        <span>{detail}</span>)}<b>{status}</b></dd>
-    </div>;
+        <>{distanceLabel && <small>{distanceLabel}</small>}<span>{detail}</span></>),
+    };
   }
 
   return <section className="f3t-oracle">
-    <h4><Icon name="shield" size={17} />Oracle {version !== undefined && <span>v{version}</span>}</h4>
-    <p>{changedPass && <strong>FAIL · CARLA | </strong>}{mode}{summary && ` · ${summary.verdict}`}{config && ` · ${config.name}`}</p>
+    <h4><Icon name="shield" size={17} />Oracle</h4>
+    {config && <OracleVersion oracle={config} />}
+    <p>{changedPass && <strong>FAIL · CARLA | </strong>}{mode}{summary && ` · ${summary.verdict}`}</p>
     {changedPass && <p>{vi ? "Bản ghi cho thấy vi phạm theo quy tắc mới. Kết quả đã lưu vẫn là PASS."
       : "The recording fails under the new rules. The saved result remains PASS."}</p>}
-    <dl>{checks.map(row)}</dl>
+    {config ? <OracleReadings oracle={config} reading={row} />
+      : <p role="status">{vi ? "Không tải được Oracle của chiến dịch. Hãy làm mới để thử lại."
+        : "Campaign Oracle unavailable. Refresh to retry."}</p>}
   </section>;
 }
 
@@ -254,7 +242,7 @@ function RunTelemetry({ client, run, campaign, oracle, result, live, retry, comp
   const frame = data.frames[index];
   const evaluation = !live && result?.runId === run.id && result.campaignId === campaign.id
     ? campaignEvaluation(campaign, result) : undefined;
-  const config = !campaign.oracleConfigId || oracle?.id === campaign.oracleConfigId ? oracle : undefined;
+  const config = hasPreviewConfig(oracle) && oracle.id === campaign.oracleConfigId ? oracle : undefined;
   const name = run.mapName ?? campaign.scenarios?.find(s => s.scenarioVersionId === run.scenarioVersionId)?.mapName ?? "";
 
   const findings = useMemo(() => telemetryFindings(data, config, name, evaluation), [data, config, name, evaluation]);

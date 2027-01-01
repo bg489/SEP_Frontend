@@ -63,6 +63,19 @@ describe("Flow 3 campaign state", () => {
     expect(firstFailure({ ...saved, violations: saved.violations.slice(0, 1) })).toBeUndefined();
   });
 
+  it("ignores disabled measurements and stale violations under the campaign pin", () => {
+    const oracle: OracleConfig = {
+      id: "pinned", version: 2, name: "Oracle", description: null, createdAt: "",
+      freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 15, speedingMinDurationS: 2,
+      speedingToleranceKmh: 5, disabledChecks: ["collision", "ttc", "red_light", "freezing"],
+    };
+    const events = [{ check: "collision", at: 1 }, { check: "red_light", at: 2 }, { check: "freezing", at: 22 }];
+    expect(firstFailure(undefined, oracle, events)).toBeUndefined();
+    const saved = { violations: events.map(e => ({ check: e.check, severity: "FAILING", t: e.at })) } as RunResult["evaluations"][number];
+    expect(firstFailure(saved, oracle)).toBeUndefined();
+    expect(firstFailure(undefined, oracle, [...events, { check: "lane_invasion", at: 23 }])).toBe("lane_invasion");
+  });
+
   it("shows only the first failing check while waiting for the official result", () => {
     expect(firstFailure(undefined, undefined, [
       { check: "ttc", at: 1 }, { check: "collision", at: 5 }, { check: "lane_invasion", at: 2 },

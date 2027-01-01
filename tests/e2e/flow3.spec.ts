@@ -21,7 +21,7 @@ for (const outcome of ['STOPPED_ON_VIOLATION', 'TIMED_OUT']) test(
     if (request.url().includes('/api/v1/runs/') && request.method() !== 'GET') writes.push(request.url());
   });
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
-    { id: 'original', version: 1, name: 'Original', speedingToleranceKmh: 3, speedingMinDurationS: 2,
+    { id: 'original', version: 1, name: 'Original', disabledChecks: [], speedingToleranceKmh: 3, speedingMinDurationS: 2,
       freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5, createdAt: previous.createdAt },
   ] }));
   await page.route('**/api/v1/runs/' + run.id + '/result', route => route.fulfill({ json: {
@@ -84,7 +84,10 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   const priorRuns = backend.runs(previous).map((run, i) => ({ ...run, verdict: i ? 'PASS' : 'FAIL' }));
   await page.route('**' + campaigns + '/' + previous.id + '/runs', route => route.fulfill({ json: priorRuns }));
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
-    { id: 'original', version: 1, name: 'Original', isActive: true, speedingToleranceKmh: 3, speedingMinDurationS: 2,
+    { id: 'newer', version: 2, name: 'Newer', isActive: true, disabledChecks: ['collision', 'ttc'],
+      freezingMaxStillS: 10, ttcThresholdS: 1.5, routeGoalToleranceM: 15, createdAt: previous.createdAt },
+    { id: 'original', version: 1, name: 'Original v1', isActive: false, disabledChecks: ['red_light'],
+      speedingToleranceKmh: 3, speedingMinDurationS: 2,
       freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5, createdAt: previous.createdAt },
   ] }));
   let worker = 'Closed', starts = 0, done = false, stale = false;
@@ -168,6 +171,8 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   await expect(dialog.locator('tbody td:has(.f3-last-run)')).toHaveText(['Last Run: None', 'Last Run: Lane invasion']);
   await dialog.getByRole('button', { name: 'Preview' }).last().click();
   await expect(dialog.locator('.f3p-preview')).toBeVisible();
+  await expect(dialog.locator('.f3p-preview .team-oracle-version dd')).toHaveText(['Original', '1']);
+  await expect(dialog.locator('.f3p-rules [data-check="red_light"]')).toHaveText(/Disabled/);
   await dialog.getByText('Back to Choose Campaign').click();
   await expect(dialog.getByRole('searchbox')).toHaveValue('safety');
   await dialog.getByRole('radio', { name: item.name }).check();
@@ -187,6 +192,8 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   await button('Open Worker').click();
   await button('Start Real Testing').click();
   await expect(main.locator('.f3t-info')).toContainText('18.0');
+  await expect(main.locator('.f3t-oracle .team-oracle-version dd')).toHaveText(['Original', '1']);
+  await expect(main.locator('.f3t-oracle [data-check]')).toHaveCount(5);
   await expect(main.locator('tr[data-selected=true]')).toContainText('Highway braking');
   await expect(main.getByRole('columnheader', { name: 'Time Limit' })).toBeVisible();
   await expect(main.locator('tr[data-selected=true] td.f3-time-limit')).toHaveText('00 m 25 s');
@@ -235,6 +242,8 @@ test('chooses and previews a published campaign, checks worker readiness, follow
   await expect(slider).toHaveAttribute('max', '25');
   await expect(recorded.locator('image')).toBeVisible();
   const collision = dialog.locator('.f3t-oracle [data-check="collision"]');
+  await expect(dialog.locator('.oracle-readings [data-check="red_light"][data-tone="disabled"]')).toHaveCount(2);
+  await expect(dialog.locator('[data-check="ttc"], [data-check="speeding"], [data-check="sync_missed"]')).toHaveCount(0);
   await expect(collision).not.toContainText('Detected');
   await expect(dialog.locator('.f3t-oracle')).not.toContainText('Official result');
   await slider.fill('1');
@@ -281,7 +290,7 @@ test('chooses and previews a published campaign, checks worker readiness, follow
 
 test('worker checks fail closed on narrow Vietnamese screens and never start a different campaign', async ({ workspace: page, backend }) => {
   const item = backend.campaigns.get(ids.campaign)!;
-  item.status = 'Queued';
+  Object.assign(item, { status: 'Queued', oracleConfigId: 'pinned-2' });
   await page.route('**/api/v1/flow3/worker**', route => route.fulfill({ json: { state: 'Ready', campaignId: ids.completed } }));
   const main = page.getByRole('main');
   const dialog = page.getByRole('dialog');
@@ -298,5 +307,33 @@ test('worker checks fail closed on narrow Vietnamese screens and never start a d
   await main.getByRole('button', { name: 'Kiểm tra lại' }).click();
   await expect(main.getByRole('button', { name: 'Bắt đầu kiểm thử thực tế' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  expect(backend.requests.some(request => request.method() === 'POST')).toBe(false);
+});
+
+test('a ready worker waits for the pinned Oracle and recovers on refresh', async ({ workspace: page, backend }) => {
+  const item = backend.campaigns.get(ids.campaign)!;
+  Object.assign(item, { status: 'Queued', oracleConfigId: 'pinned-later' });
+  const other = { id: 'different', version: 3, name: 'Other', isActive: true, disabledChecks: [],
+    freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 15 };
+  let available = false;
+  await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: available
+    ? [other, { ...other, id: 'pinned-later', name: 'Assigned', version: 1, isActive: false, disabledChecks: ['freezing'] }]
+    : [other] }));
+  await page.route('**/api/v1/flow3/worker**', route => route.fulfill({ json: { state: 'Ready', campaignId: item.id } }));
+  const main = page.getByRole('main');
+  await page.locator('.sidebar').getByText('Run Campaign').click();
+  await main.getByRole('button', { name: 'Choose Campaign' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('radio', { name: item.name }).check();
+  await dialog.getByRole('button', { name: 'Run Campaign' }).click();
+  const start = main.getByRole('button', { name: 'Start Real Testing' });
+  await expect(start).toBeDisabled();
+  await expect(main.getByText(/Campaign Oracle unavailable/)).toBeVisible();
+  await expect(main.locator('.f3p-preview')).toHaveCount(0);
+  available = true;
+  await main.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(main.locator('.f3p-preview .team-oracle-version dd')).toHaveText(['Assigned', '1']);
+  await expect(main.locator('.f3p-rules [data-check="freezing"]')).toContainText('Disabled');
+  await expect(start).toBeEnabled();
   expect(backend.requests.some(request => request.method() === 'POST')).toBe(false);
 });

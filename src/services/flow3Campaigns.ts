@@ -1,5 +1,6 @@
 import type { TeamApiClient } from "./teamContracts";
 import type { OracleConfig, RunResult, TeamCampaign, TeamRun } from "./teamOperations";
+import { isOracleCheckEnabled } from "./teamScenarioOracle";
 import type { TimedFinding } from "./flow3Findings";
 
 export const campaignStorageKey = (account: string) => "autoscenariox.flow3.campaign." + account;
@@ -81,8 +82,9 @@ export function campaignEvaluation(campaign: TeamCampaign, result?: RunResult) {
 const stopOrder = ["collision", "red_light", "lane_invasion", "speeding", "freezing", "route_incomplete"];
 export function firstFailure(evaluation: RunResult["evaluations"][number] | undefined,
   oracle?: OracleConfig, measured: TimedFinding[] = []) {
+  const enabled = (check: string) => !oracle || isOracleCheckEnabled(oracle, check);
   const failures = evaluation?.violations.filter(v =>
-    v.check !== "ttc" && v.severity?.toUpperCase() !== "WARNING") ?? [];
+    enabled(v.check) && v.check !== "ttc" && v.check !== "sync_missed" && v.severity?.toUpperCase() !== "WARNING") ?? [];
   const candidates = failures.map(v => {
     const threshold = v.check === "freezing" ? oracle?.freezingMaxStillS
       : v.check === "speeding" ? oracle?.speedingMinDurationS : undefined;
@@ -93,7 +95,7 @@ export function firstFailure(evaluation: RunResult["evaluations"][number] | unde
   // The table stays on the final result as the replay cursor moves. In live mode
   // only confirmed findings can be shown until the server evaluation arrives.
   if (!evaluation) {
-    for (const f of measured) if (stopOrder.includes(f.check)) candidates.push({ ...f, after: false });
+    for (const f of measured) if (enabled(f.check) && stopOrder.includes(f.check)) candidates.push({ ...f, after: false });
   }
   return candidates.sort((a, b) => a.at - b.at || Number(a.after) - Number(b.after) ||
     stopOrder.indexOf(a.check) - stopOrder.indexOf(b.check))[0]?.check;

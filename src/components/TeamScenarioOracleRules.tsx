@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLocale } from "../localeContext";
 import type { OracleConfig } from "../services/teamOperations";
 import { isOracleCheckEnabled, type OracleFrame } from "../services/teamScenarioOracle";
@@ -13,8 +13,8 @@ const checks = [
   { id: "red_light", name: "Traffic-light violation", vi: "Vượt đèn đỏ",
     detail: "Detects running a red light.", detailVi: "Phát hiện xe vượt đèn đỏ." },
   { id: "route_incomplete", name: "Route incompletion", vi: "Chưa hoàn thành tuyến",
-    detail: "The run fails if the vehicle is still outside the goal radius at timeout or completion.",
-    detailVi: "Lần chạy nhận FAIL nếu xe vẫn ngoài bán kính đích khi hết giờ hoặc khi báo hoàn thành.",
+    detail: "Checks the goal at the end of the run. Timing out behind a stopped scenario actor is a warning.",
+    detailVi: "Kiểm tra đích khi kết thúc. Nếu xe đang dừng sau đối tượng của kịch bản lúc hết giờ thì chỉ cảnh báo.",
     threshold: "routeGoalToleranceM", unit: "m", unitVi: "m" },
   { id: "freezing", name: "Vehicle freezing", vi: "Xe đứng yên quá lâu",
     detail: "After warmup, a continuous stop outside the goal radius beyond the time limit fails the run, even behind another vehicle. A red light, stopped pedestrian or static obstacle in the way resets the timer.",
@@ -24,13 +24,13 @@ const checks = [
 
 type Props = { oracle: OracleConfig } & Partial<OracleFrame>;
 
-function useRuleMotion(order: string) {
-  const list = useRef<HTMLUListElement>(null);
-  const positions = useRef(new Map<HTMLLIElement, number>());
+function useRuleMotion<T extends HTMLUListElement | HTMLDListElement>(order: string) {
+  const list = useRef<T>(null);
+  const positions = useRef(new Map<HTMLElement, number>());
 
   useLayoutEffect(() => {
     if (!list.current?.animate) return;
-    const items = Array.from(list.current.querySelectorAll("li"));
+    const items = Array.from(list.current.querySelectorAll<HTMLElement>(":scope > *"));
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const moves = items.map(item => {
       const before = positions.current.get(item);
@@ -63,19 +63,54 @@ function useRuleMotion(order: string) {
   return list;
 }
 
-export function OracleSummary({ note, ...props }: Props & { note: string }) {
+export function OracleVersion({ oracle }: { oracle: OracleConfig }) {
   const vi = useLocale().locale === "vi";
-  const { oracle } = props;
   const name = oracle.name.trim().replace(/\s+(?:·\s*)?v(\d+)$/i,
     (suffix, version) => version === String(oracle.version) ? "" : suffix);
+  return <dl className="team-oracle-version">
+    <div><dt>{vi ? "Tên" : "Name"}</dt><dd translate="no">{name || "Oracle"}</dd></div>
+    <div><dt>{vi ? "Phiên bản" : "Version"}</dt><dd>{oracle.version}</dd></div>
+  </dl>;
+}
+
+export function OracleSummary({ note, ...props }: Props & { note: string }) {
   return <div className="team-oracle-summary">
-    <dl className="team-oracle-version">
-      <div><dt>{vi ? "Tên" : "Name"}</dt><dd translate="no">{name || "Oracle"}</dd></div>
-      <div><dt>{vi ? "Phiên bản" : "Version"}</dt><dd>{oracle.version}</dd></div>
-    </dl>
+    <OracleVersion oracle={props.oracle} />
     <p className="team-condition-note">{note}</p>
     <TeamScenarioOracleRules {...props} />
   </div>;
+}
+
+export type VisibleOracleCheck = (typeof checks)[number]["id"];
+export type OracleReading = {
+  tone: "disabled" | "pending" | "clear" | "danger" | "warning";
+  triggeredAt?: number;
+  note?: ReactNode;
+  value?: ReactNode;
+  status: string;
+};
+
+/** The simulation and CARLA use the same visible rows, even for older Oracles with extra checks. */
+export function OracleReadings({ oracle, reading, className = "" }: {
+  oracle: OracleConfig; reading: (id: VisibleOracleCheck) => OracleReading; className?: string;
+}) {
+  const vi = useLocale().locale === "vi";
+  const rows = checks.map(check => {
+    const result: OracleReading = isOracleCheckEnabled(oracle, check.id) ? reading(check.id)
+      : { tone: "disabled", status: vi ? "Tắt" : "Disabled" };
+    return { check, ...result };
+  }).sort((a, b) => (b.triggeredAt ?? -1) - (a.triggeredAt ?? -1));
+  const list = useRuleMotion<HTMLDListElement>(rows.map(row => row.check.id).join(","));
+  return <dl ref={list} className={`oracle-readings ${className}`} aria-label={vi ? "Quy tắc Oracle" : "Oracle rules"}>
+    {rows.map(({ check, tone, status, value, note }) =>
+      <div key={check.id} data-check={check.id} data-tone={tone} title={vi ? check.detailVi : check.detail}>
+        <dt>{vi ? check.vi : check.name}
+          {"threshold" in check && <small>{oracle[check.threshold]} {vi ? check.unitVi : check.unit}</small>}
+          {note}
+        </dt>
+        <dd>{value}<b>{status}</b></dd>
+      </div>)}
+  </dl>;
 }
 
 export function TeamScenarioOracleRules({ oracle, violations = [], freezing }: Props) {
@@ -89,7 +124,7 @@ export function TeamScenarioOracleRules({ oracle, violations = [], freezing }: P
     const timer = enabled && check.id === "freezing" && at === undefined ? freezing : undefined;
     return { check, enabled, at, timer, triggeredAt: at ?? timer?.since ?? -1 };
   }).sort((a, b) => b.triggeredAt - a.triggeredAt);
-  const list = useRuleMotion(rows.map(row => row.check.id).join(","));
+  const list = useRuleMotion<HTMLUListElement>(rows.map(row => row.check.id).join(","));
 
   return (
     <ul ref={list} className="scenario-oracle-rules" aria-label={t("Oracle rules", "Quy tắc Oracle")} aria-live="polite">

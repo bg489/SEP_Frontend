@@ -31,22 +31,36 @@ const fixture = () => ({
   download: vi.fn(),
 });
 
-it("previews the selected package with the pinned checks and the same live clock as the read-only canvas", async () => {
+it("does not start a preview without a valid campaign Oracle", () => {
+  const client = fixture();
+  const panel = (config?: OracleConfig) => <LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <Flow3Preview client={client} versionId="v1" oracle={config} />
+  </LocaleContext.Provider>;
+  const { rerender } = render(panel());
+  expect(screen.getByRole("status")).toHaveTextContent("Campaign Oracle unavailable");
+  rerender(panel({ ...oracle, freezingMaxStillS: 0 }));
+  expect(screen.getByRole("status")).toHaveTextContent("Campaign Oracle unavailable");
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(client.request).not.toHaveBeenCalled();
+});
+
+it("previews five checks from the pinned Oracle and keeps TTC warnings on the read-only canvas", async () => {
   const client = fixture();
   const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
-    <Flow3Preview client={client} versionId="v1" oracle={oracle} />
+    <Flow3Preview client={client} versionId="v1" oracle={{ ...oracle, name: "Campaign checks · v3" }} />
   </LocaleContext.Provider>);
   const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Preview time" });
   expect(slider.max).toBe("10");
-  expect(screen.getByText("Campaign checks · v3")).toBeInTheDocument();
+  expect(container.querySelector(".team-oracle-version")).toHaveTextContent("NameCampaign checksVersion3");
+  expect(screen.queryByText("Campaign checks · v3")).toBeNull();
   expect(screen.queryByRole("button", { name: "Draw route" })).toBeNull();
-  expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("Unavailable");
-  expect(container.querySelector('[data-check="ttc"]')).toHaveTextContent("2.93 s");
+  expect(container.querySelectorAll(".f3p-rules [data-check]")).toHaveLength(5);
+  expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("5 m");
+  expect(container.querySelector('[data-check="ttc"]')).toBeNull();
   expect(container.querySelector('[data-check="collision"]')).toHaveTextContent("None predicted");
-  expect(container.querySelector('[data-check="speeding"]')).toHaveTextContent("> 33 km/h");
+  expect(container.querySelector('[data-check="speeding"]')).toBeNull();
   fireEvent.change(slider, { target: { value: 1 } });
   expect(screen.getByText("1.00 s")).toBeInTheDocument();
-  expect(container.querySelector('[data-check="ttc"]')).toHaveTextContent("1.93 s");
   fireEvent.change(slider, { target: { value: 10 } });
   expect(screen.getByRole("alert")).toHaveTextContent("TTC warning");
   expect(screen.getByRole("alert")).toHaveTextContent("Oracle threshold 1.5 s");
@@ -87,7 +101,7 @@ it("compares both maps at the same elapsed second past a projected warning and h
   expect(screen.getAllByRole("slider")).toHaveLength(1);
   const collision = container.querySelector('.f3p-rules [data-check="collision"]');
   expect(collision).toHaveTextContent("Clear");
-  expect(container.querySelector('.f3p-rules [data-check="ttc"]')).not.toHaveTextContent("Warning at");
+  expect(container.querySelector('.f3p-rules [data-check="ttc"]')).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Play comparison" }));
   fireEvent.click(screen.getByRole("button", { name: "Pause comparison" }));
   fireEvent.change(slider, { target: { value: "3" } });
@@ -96,13 +110,17 @@ it("compares both maps at the same elapsed second past a projected warning and h
   expect(container.querySelector(".rc-risk")).toBeNull();
   fireEvent.change(slider, { target: { value: "9" } });
   expect(collision).toHaveTextContent("Clear");
-  expect(container.querySelector('.f3p-rules [data-check="freezing"]')).toHaveTextContent("Counting");
+  const first = () => container.querySelector(".f3p-rules > div:first-child");
+  expect(first()).toHaveAttribute("data-check", "freezing");
+  expect(first()).toHaveAttribute("data-tone", "warning");
+  expect(first()).toHaveTextContent("Counting");
   expect(container.querySelector(".f3p-readings")).toHaveTextContent("0.0 km/h");
   expect(container.querySelector(".f3p-readings")).toHaveTextContent("9.00 s");
   expect(replay.querySelector(".f3t-info")).toHaveTextContent("7.00 s");
   expect(replay.querySelector("h4")).toHaveTextContent("Ended");
   fireEvent.change(slider, { target: { value: "0" } });
   expect(collision).toHaveTextContent("Clear");
+  expect(first()).toBe(collision);
   expect(client.media).toHaveBeenCalledTimes(1);
 });
 
@@ -166,14 +184,14 @@ it("bounds concurrent package requests and reuses versions after reordering", as
   expect(result.current.v1.timeoutSeconds).toBe(90);
 });
 
-it("ignores legacy speed edits in published previews and identifies missing or disabled estimates in Vietnamese", async () => {
+it("ignores legacy speed edits and labels disabled checks in Vietnamese", async () => {
   const client = fixture();
   client.request.mockResolvedValueOnce({ ...scene, resolvedContent: { ...content, actors: [],
     route: { start, goal: content.route.goal },
     extensions: { canvasPlayback: { speeds: [{ id: "ego", at: 1, speed: 54 }] } },
   } });
   const { container } = render(<LocaleContext.Provider value={{ locale: "vi", setLocale: vi.fn() }}>
-    <Flow3Preview client={client} versionId="v1" compact oracle={{ ...oracle, disabledChecks: ["ttc"] }} />
+    <Flow3Preview client={client} versionId="v1" compact oracle={{ ...oracle, disabledChecks: ["ttc", "collision"] }} />
   </LocaleContext.Provider>);
   const slider = await screen.findByRole("slider", { name: "Thời gian xem trước" });
   for (const value of [2, 0.5, 4]) {
@@ -181,6 +199,31 @@ it("ignores legacy speed edits in published previews and identifies missing or d
     expect(screen.getByText("36.0 km/h")).toBeInTheDocument();
     expect(screen.getByText("0.00 m/s²")).toBeInTheDocument();
   }
-  expect(container.querySelector('[data-check="speeding"]')).toHaveTextContent("Không có dữ liệu");
-  expect(container.querySelector('[data-check="ttc"]')).toHaveTextContent("Đã tắt");
+  expect(container.querySelector('[data-check="speeding"]')).toBeNull();
+  expect(container.querySelector('[data-check="ttc"]')).toBeNull();
+  expect(container.querySelector('[data-check="collision"]')).toHaveTextContent("Tắt");
+  expect(container.querySelector('[data-check="collision"]')).toHaveAttribute("data-tone", "disabled");
+});
+
+it("shows route incompletion at timeout, clears on rewind and never reports it when disabled", async () => {
+  const client = fixture();
+  client.request.mockResolvedValueOnce({ ...scene, resolvedContent: {
+    ...content, actors: [], execution: { timeout_s: 2 },
+  } });
+  const onDuration = vi.fn();
+  const panel = (time: number, config = oracle) => <LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <Flow3Preview client={client} versionId="v1" oracle={config} comparison={{ time, onDuration }} />
+  </LocaleContext.Provider>;
+  const { container, rerender } = render(panel(1));
+  const first = () => container.querySelector(".f3p-rules > div:first-child");
+  await waitFor(() => expect(first()).toHaveAttribute("data-check", "collision"));
+  rerender(panel(2));
+  expect(first()).toHaveAttribute("data-check", "route_incomplete");
+  expect(first()).toHaveAttribute("data-tone", "danger");
+  expect(first()).toHaveTextContent("2.00 s");
+  rerender(panel(1));
+  expect(first()).toHaveAttribute("data-check", "collision");
+  rerender(panel(2, { ...oracle, disabledChecks: ["route_incomplete"] }));
+  expect(container.querySelector('[data-check="route_incomplete"]')).toHaveAttribute("data-tone", "disabled");
+  expect(first()).toHaveAttribute("data-check", "collision");
 });

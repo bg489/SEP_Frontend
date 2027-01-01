@@ -95,7 +95,9 @@ export function CampaignRunner({ client, campaign, oracle, update, review }: Pro
         <div>
           <div className="f3-choice"><Icon name="nodes" size={18} /><strong>Worker</strong>
             {worker && <Status value={worker.state} />}{pending && <i className="button-spinner" />}</div>
-          <p role="status">{workerError || (worker?.state === "Failed" && worker.message)
+          <p role="status">{!oracle && preview
+            ? vi ? "Cần tải Oracle của chiến dịch trước khi chạy." : "Load the campaign Oracle before starting."
+            : workerError || (worker?.state === "Failed" && worker.message)
             || (ready ? vi ? "Sẵn sàng. Giữ cửa sổ CARLA hiển thị để ghi video." : "Ready for real testing. Keep the CARLA window visible for video capture."
               : open ? vi ? "Mở worker để chạy mô phỏng CARLA." : "Open the worker to run the CARLA simulation."
               : running && active ? (vi ? "Đang xử lý · " : "Processing · ") + active.scenarioName
@@ -104,11 +106,11 @@ export function CampaignRunner({ client, campaign, oracle, update, review }: Pro
         <div className="cm-actions">
           {ready && <button className="btn btn-light" disabled={pending} onClick={() => act("stop")}>
             {vi ? "Đóng worker" : "Close Worker"}</button>}
-          {open ? <button className="btn btn-primary" disabled={pending} onClick={() => act("start")}>
+          {open ? <button className="btn btn-primary" disabled={pending || !oracle} onClick={() => act("start")}>
             <Icon name="nodes" size={16} />{vi ? "Mở worker" : "Open Worker"}</button>
             : <button className="btn btn-light" disabled={pending} onClick={() => act("check")}>
               <Icon name="refresh" size={15} />{vi ? "Kiểm tra lại" : "Check Again"}</button>}
-          {ready && <button className="btn btn-primary" disabled={pending} onClick={() => act("test")}>
+          {ready && <button className="btn btn-primary" disabled={pending || !oracle} onClick={() => act("test")}>
             <Icon name="play" size={15} />{vi ? "Bắt đầu kiểm thử thực tế" : "Start Real Testing"}</button>}
         </div>
       </div>
