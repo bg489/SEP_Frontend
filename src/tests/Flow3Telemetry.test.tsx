@@ -272,18 +272,19 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(row).not.toHaveTextContent("FAIL");
   });
 
-  it("fails a blocked stop past the threshold", async () => {
+  it("fails a blocked stop past the threshold even with a route warning", async () => {
     const request = vi.fn().mockResolvedValue({ next: 1010, records: [blockedHeader, blockedTick(1), blockedTick(4),
-      { ...end, outcome: "STOPPED_ON_VIOLATION", t: 4 }] });
+      { ...end, outcome: "TIMED_OUT", t: 4 }] });
     const { container } = renderRun({ request, download: vi.fn() }, true);
     await screen.findByText(/Blocked by npc_1/);
     const row = container.querySelector('[data-check="freezing"]');
     expect(row).toHaveTextContent("FAIL");
     expect(row).toHaveAttribute("data-tone", "danger");
     expect(row).toHaveTextContent("3.00 s");
+    expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("Warning");
   });
 
-  it("shows the blocking actor without a freezing failure at timeout", async () => {
+  it("still waits behind a pedestrian with a separate route warning", async () => {
     const request = vi.fn().mockResolvedValue({ next: 1010, records: [header, tick(1, 0, 0), tick(4, 0, 0),
       { ...end, outcome: "TIMED_OUT", t: 4 }] });
     const { container } = renderRun({ request, download: vi.fn() }, true);
@@ -292,6 +293,6 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(row).toHaveTextContent("Blocked by walker1");
     expect(row).toHaveTextContent("Waiting");
     expect(row).not.toHaveTextContent(/FAIL|Stopped/);
-    expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("FAIL");
+    expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("Warning");
   });
 });

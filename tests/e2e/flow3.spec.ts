@@ -2,13 +2,19 @@ import { test, expect, ids, campaigns } from './flow2.fixtures';
 
 test.use({ devRole: 'TEST_ENGINEER' });
 
-test('counts blocked stops as freezing in Last Run, totals and review without rewriting a verdict', async ({ workspace: page, backend }) => {
+for (const outcome of ['STOPPED_ON_VIOLATION', 'TIMED_OUT']) test(
+  `counts blocked stops as freezing in Last Run, totals and review for ${outcome}`, async ({ workspace: page, backend }) => {
   const queued = backend.campaigns.get(ids.campaign)!;
   const previous = backend.campaigns.get(ids.completed)!;
   Object.assign(queued, { status: 'Queued', oracleConfigId: 'original' });
   Object.assign(previous, { scenarioVersionIds: queued.scenarioVersionIds.slice(0, 1),
     scenarios: queued.scenarios.slice(0, 1), runCount: 1, oracleConfigId: 'original' });
   const [run] = backend.runs(previous);
+  const timeout = outcome === 'TIMED_OUT';
+  if (timeout) {
+    run.status = 'TimedOut';
+    await page.route('**' + campaigns + '/' + previous.id + '/runs', route => route.fulfill({ json: [run] }));
+  }
   const sidebar = page.locator('.sidebar'), main = page.getByRole('main'), dialog = page.getByRole('dialog');
   const writes: string[] = [];
   page.on('request', request => {
@@ -19,15 +25,18 @@ test('counts blocked stops as freezing in Last Run, totals and review without re
       freezingMaxStillS: 20, ttcThresholdS: 1.5, routeGoalToleranceM: 5, createdAt: previous.createdAt },
   ] }));
   await page.route('**/api/v1/runs/' + run.id + '/result', route => route.fulfill({ json: {
-    ...run, runId: run.id, outcome: 'STOPPED_ON_VIOLATION',
-    evaluations: [{ oracleConfigId: 'original', verdict: 'PASS', violations: [] }],
+    ...run, runId: run.id, outcome,
+    evaluations: [{ oracleConfigId: 'original', verdict: 'PASS', violations: timeout ? [
+      { check: 'route_incomplete', severity: 'WARNING', t: 20.05, details: { reason: 'blocked_by_scenario_actor', actor_id: 2 } },
+    ] : [] }],
   } }));
   const ego = { x: 157, y: 133, vx: 0, vy: 0, yaw: 0, road_id: 1, lane_id: 2 };
   const raw = [
-    { kind: 'header', format: 'asx.telemetry/1', run_id: run.id, goal: { x: 251, y: 133 }, warmup_s: 0 },
+    { kind: 'header', format: 'asx.telemetry/1', run_id: run.id, goal: { x: 251, y: 133 }, warmup_s: 0,
+      scripted_actors: timeout ? { npc_1: 2 } : undefined },
     ...[0, 20, 20.05].map(t => ({ kind: 'tick', t, post_stop: false, ego,
       actors: [{ ...ego, road_id: 2, lane_id: -1, x: 164, id: 2, type: 'vehicle', extent: { x: 2, y: 1 } }] })),
-    { kind: 'end', outcome: 'STOPPED_ON_VIOLATION', t: 20.05 },
+    { kind: 'end', outcome, t: 20.05 },
   ].map(row => JSON.stringify(row)).join('\n');
   await page.route('**/api/v1/runs/' + run.id + '/telemetry', route => route.fulfill({ contentType: 'application/x-ndjson', body: raw }));
   await sidebar.getByText('Test Result').click();
@@ -42,11 +51,14 @@ test('counts blocked stops as freezing in Last Run, totals and review without re
   await slider.fill('20.05');
   await expect(dialog.locator('.f3t-oracle')).toContainText('Official result · PASS');
   const freezing = dialog.locator('.f3t-oracle [data-check="freezing"]');
-  await expect(freezing).toContainText('Blocked by #2');
+  const routeCheck = dialog.locator('.f3t-oracle [data-check="route_incomplete"]');
+  await expect(freezing).toContainText(timeout ? 'Blocked by npc_1' : 'Blocked by #2');
   await expect(freezing).toContainText('FAIL · Telemetry');
+  if (timeout) await expect(routeCheck).toContainText('Warning');
   await slider.fill('20');
   await expect(freezing).toContainText('Stopped 20.00 s');
   await expect(freezing).toContainText('Counting');
+  await expect(routeCheck).not.toContainText('Warning');
   await expect(dialog.locator('.f3t-oracle')).not.toContainText('FAIL');
   await page.keyboard.press('Escape');
   await sidebar.getByText('Run Campaign').click();

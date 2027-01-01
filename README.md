@@ -128,13 +128,17 @@ obstacle blocking the lane resets the timer. The Oracle panel shows
 The car continues through
 the Oracle radius until its centre reaches the flag or crosses the finish line
 on the final approach within the scenario's goal tolerance. Running out of
-time before reaching the finish fails the enabled route check.
+time before reaching the finish fails the enabled route check unless Ego
+is stopped behind a scripted actor on the last scored tick. In that case,
+Route incomplete is a warning and Vehicle freezing can still fail. Both
+Ego and the actor must move at less than 0.1 m/s for the route warning.
+The actor must be within 15 m ahead in the same lane. Across road boundaries,
+the Oracle uses a maximum lateral offset of 1.75 m relative to Ego's heading.
+A background actor does not exempt a timeout.
 The client checks the front bumper
 at the controlled lane and confirms a red-light violation after another 8 m
 on red. These stopping rules apply to runs claimed by this local client.
-Other workers keep their own stopping rules. The API can classify a timeout
-behind a scripted actor as a warning. Flow 3 still counts that timeout as
-Route incomplete. Flow 3 uses the recorded ticks in the table, counts,
+Other workers keep their own stopping rules. Flow 3 uses the recorded ticks in the table, counts,
 and Last Run. **FAIL · Telemetry** identifies a measured failure in Review.
 When the official verdict differs, the panel also shows the saved verdict.
 A crossing with an unknown subsequent light phase stays

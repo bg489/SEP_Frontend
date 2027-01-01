@@ -167,8 +167,9 @@ function OraclePanel({ data, frame, config, evaluation, live, findings, seek, in
     const actorName = actorId == null ? undefined :
       Object.entries(data.header?.scripted_actors ?? {}).find(([, id]) => id === actorId)?.[0] ?? "#" + actorId;
     const lowTtc = check === "ttc" && config && frame?.ttc != null && frame.ttc < config.ttcThresholdS;
-    const warning = violation?.severity ? violation.severity.toUpperCase() === "WARNING" : check === "ttc";
-    const detected = violation !== undefined || reached || lowTtc;
+    const blockedTimeout = check === "route_incomplete" && (live || finished) && findings.blockedTimeout;
+    const warning = violation?.severity ? violation.severity.toUpperCase() === "WARNING" : check === "ttc" || blockedTimeout;
+    const detected = violation !== undefined || reached || lowTtc || blockedTimeout;
     // Two checks may cross their thresholds on the stopping tick. Preserve the
     // readings, but only the winning check was scored as a failure.
     const skipped = detected && stoppedBy && stoppedBy !== check && check !== "ttc";
@@ -256,7 +257,7 @@ function RunTelemetry({ client, run, campaign, oracle, result, live, retry, comp
   const config = !campaign.oracleConfigId || oracle?.id === campaign.oracleConfigId ? oracle : undefined;
   const name = run.mapName ?? campaign.scenarios?.find(s => s.scenarioVersionId === run.scenarioVersionId)?.mapName ?? "";
 
-  const findings = useMemo(() => telemetryFindings(data, config, name), [data, config, name]);
+  const findings = useMemo(() => telemetryFindings(data, config, name, evaluation), [data, config, name, evaluation]);
   const events = useMemo(() => Object.entries(findings.detected ?? {})
     .map(([check, at]) => ({ check, at })).sort((a, b) => a.at - b.at), [findings]);
   const stoppedBy = data.end?.outcome === "STOPPED_ON_VIOLATION"

@@ -1,7 +1,7 @@
 import { collisionTime, RunTelemetryIdentityError } from "./runTelemetry";
 import type { TeamApiClient } from "./teamContracts";
 import { mapDistance, type MapPoint } from "./teamMapGeometry";
-import { operationsApi, type OracleConfig, type RunProgress } from "./teamOperations";
+import { operationsApi, type OracleConfig, type RunProgress, type RunResult } from "./teamOperations";
 import { isOracleCheckEnabled } from "./teamScenarioOracle";
 import { stillSpeedMs, stoppedAhead } from "./vehicleFreezing";
 
@@ -172,19 +172,27 @@ export interface ThresholdFindings {
   freezeDetectedAt?: number;
   stoppedFor?: (number | undefined)[];
   incompleteAt?: number;
+  blockedTimeout?: boolean;
 }
 
 // Apply the pinned Oracle thresholds to the same pre-stop ticks for live and replay.
-export function thresholdFindings(data: Recording, config: OracleConfig): ThresholdFindings {
+export function thresholdFindings(data: Recording, config: OracleConfig,
+  evaluation?: RunResult["evaluations"][number]): ThresholdFindings {
   const findings: ThresholdFindings = {};
-  const distance = data.frames.at(-1)?.distance;
+  const last = data.frames.at(-1);
   if (data.end && isOracleCheckEnabled(config, "route_incomplete")) {
     const { outcome, t } = data.end;
-    // The worker can time out on the final approach, inside the Oracle radius.
-    // Only a completed run can rely on its final distance for the route check.
-    if (outcome === "TIMED_OUT" ||
-        (outcome === "COMPLETED" && distance != null && distance > config.routeGoalToleranceM))
+    if (outcome === "TIMED_OUT") {
+      // Only the route check uses the scripted blocker on the last scored tick.
+      // Older recordings may lack the actor ID mapping.
+      const savedWarning = evaluation?.violations.some(v => v.check === "route_incomplete" &&
+        v.severity?.toUpperCase() === "WARNING" &&
+        (v.details as { reason?: string } | null)?.reason === "blocked_by_scenario_actor");
+      if (last?.blocker?.scripted || savedWarning) findings.blockedTimeout = true;
+      else findings.incompleteAt = t;
+    } else if (outcome === "COMPLETED" && last?.distance != null && last.distance > config.routeGoalToleranceM) {
       findings.incompleteAt = t;
+    }
   }
   if (!isOracleCheckEnabled(config, "freezing")) return findings;
   let current: Stop | undefined;

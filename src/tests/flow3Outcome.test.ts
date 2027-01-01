@@ -63,7 +63,15 @@ describe("Flow 3 with the original Oracle API", () => {
     expect(result.evaluations[0].verdict).toBe("PASS");
   });
 
-  it("detects a blocked timeout when the stop check is disabled", async () => {
+  it("respects a pinned blocked timeout warning at exactly the freezing threshold", async () => {
+    const { client, result } = example("TIMED_OUT", 22, run.id, 150, "none", true);
+    Object.assign(result.evaluations[0].violations[1], { details: { reason: "blocked_by_scenario_actor", actor_id: 1 } });
+    const value = await flow3Outcome(client, { ...run, status: "TimedOut" }, oracle);
+    expect(value.state).toBe("PASS");
+    expect(value.failure).toBeUndefined();
+  });
+
+  it("detects a timeout behind a background actor when the stop check is disabled", async () => {
     const { client } = example("TIMED_OUT", 48, run.id, 150, "none", true);
     const value = await flow3Outcome(client, { ...run, status: "TimedOut" }, { ...oracle, disabledChecks: ["freezing"] });
     expect(value).toMatchObject({ state: "FAIL", failure: "route_incomplete" });

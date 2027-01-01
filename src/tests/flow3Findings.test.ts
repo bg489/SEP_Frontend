@@ -129,6 +129,39 @@ describe("Flow 3 evidence from full-resolution telemetry", () => {
     expect(analyze(data).detected).toEqual({ freezing: 21 });
   });
 
+  it("warns on a timeout behind a scripted actor using the last scored tick, independently of freezing", () => {
+    const feed = telemetryCollector(header.run_id);
+    feed.append(header);
+    for (const t of [16.4, 16.75]) feed.append({ ...stop(t), actors: [] });
+    for (const t of [16.8, 62]) feed.append(stop(t));
+    feed.append({ ...stop(63), actors: [], post_stop: true });
+    feed.append({ kind: "end", outcome: "TIMED_OUT", t: 63 });
+    const data = feed.snapshot();
+    expect(analyze(data)).toMatchObject({ blockedTimeout: true, detected: { freezing: 62 } });
+    expect(analyze(data).stoppedFor?.at(-1)).toBeCloseTo(45.6);
+    expect(analyze(data).stoppedFor?.[1]).toBeCloseTo(0.35);
+    const disabled = telemetryFindings(data, { ...config, disabledChecks: ["freezing"] }, "Town03");
+    expect(disabled.blockedTimeout).toBe(true);
+    expect(disabled.detected).toEqual({});
+    expect(disabled.stoppedFor).toBeUndefined();
+    expect(telemetryFindings(data, { ...config, disabledChecks: ["route_incomplete"] }, "Town03"))
+      .not.toHaveProperty("blockedTimeout");
+  });
+
+  it("keeps a previous freeze and only exempts the timeout while Ego is still waiting", () => {
+    const feed = telemetryCollector(header.run_id);
+    feed.append(header);
+    for (const t of [0, 20.05]) feed.append({ ...stop(t), actors: [] });
+    feed.append(stop(21));
+    const end = { kind: "end" as const, outcome: "TIMED_OUT", t: 22 };
+    const waiting = analyze({ ...feed.snapshot(), end });
+    expect(waiting.blockedTimeout).toBe(true);
+    expect(waiting.detected).toEqual({ freezing: 20.05 });
+    feed.append({ ...stop(22), ego: { ...stop(22).ego, vx: 0.1 } });
+    feed.append(end);
+    expect(analyze(feed.snapshot()).detected).toEqual({ freezing: 20.05, route_incomplete: 22 });
+  });
+
   it("breaks a standstill at 0.1 m/s and ignores a passed signal retained on the map", () => {
     const feed = telemetryCollector(header.run_id);
     feed.append(header);
