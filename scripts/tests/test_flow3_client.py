@@ -13,16 +13,21 @@ with patch.object(sys, "path", [str(SCRIPTS), str(SCRIPTS.parents[1] / "Backend"
 
 
 class WorkerTest(unittest.TestCase):
-    def test_uses_the_campaign_oracle_before_claiming(self):
-        config = dict(id="selected", speedingToleranceKmh=3, speedingMinDurationS=2,
-                      freezingMaxStillS=20, routeGoalToleranceM=5)
-        with patch.object(client.api, "request", side_effect=[
-            (200, dict(id="campaign", oracleConfigId="selected")), (200, [dict(id="new"), config]),
-        ]) as request:
-            self.assertEqual(client.pinned_config("server", "campaign"), config)
-            self.assertEqual([call.args[1:] for call in request.call_args_list], [
-                ("GET", "/api/v1/campaigns/campaign"), ("GET", "/api/v1/oracle-configs"),
-            ])
+    def test_missing_campaign_oracle_aborts_before_registering_or_claiming(self):
+        with patch.dict(os.environ, ASX_API="server", CARLA_ROOT="carla"), \
+                patch.object(client.api, "discover_installed_maps", return_value=["Town05"]), \
+                patch.object(client.api, "resolve_carla_port", return_value=2000), \
+                patch.object(client.api, "request", side_effect=[
+                    (200, dict(id="campaign", oracleConfigId="selected")), (200, [dict(id="new")]),
+                ]) as request, patch.object(client.api, "register_worker") as register, \
+                patch.object(client.api, "claim") as claim:
+            with self.assertRaisesRegex(ValueError, "Missing pinned campaign Oracle"):
+                client.main("campaign", "recordings")
+        self.assertEqual([call.args[1:] for call in request.call_args_list], [
+            ("GET", "/api/v1/campaigns/campaign"), ("GET", "/api/v1/oracle-configs"),
+        ])
+        register.assert_not_called()
+        claim.assert_not_called()
 
     def test_capture_keeps_the_access_token_in_the_parent_and_preserves_the_recording(self):
         package = dict(resolvedContent=dict(execution=dict(timeout_s=45, fixed_delta_seconds=0.05)))

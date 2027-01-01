@@ -114,9 +114,15 @@ server running during a test. If the API runs elsewhere, set
    verdict appears at the last scored tick of the CARLA recording.
    Video can finish uploading after the verdict. Retry if needed.
 
+Scenario previews and the campaign picker load the active Oracle. A campaign
+keeps the version assigned at creation for ranking, execution and replay.
+If the configuration is unavailable, refresh the preview to retry. New Oracle
+versions link TTC to Collision at 1.5 seconds and turn off Speeding and Sync Missed.
+The five visible checks use the same labels across the editor and Run Campaign.
+
 **Potential Violation** shows only **Last Run** when the same scenario version
 has a previous result. Otherwise it shows the current prediction. **Real
-Violation** shows only the first failure. TTC stays in the Oracle panel.
+Violation** shows only the first failure. TTC is an advisory warning.
 
 The desktop client stops the current scenario on its first enabled failing check,
 then continues the campaign. A continuous stop after warmup outside the goal
@@ -137,8 +143,11 @@ the Oracle uses a maximum lateral offset of 1.75 m relative to Ego's heading.
 A background actor does not exempt a timeout.
 The client checks the front bumper
 at the controlled lane and confirms a red-light violation after another 8 m
-on red. These stopping rules apply to runs claimed by this local client.
-Other workers keep their own stopping rules. Flow 3 uses the recorded ticks in the table, counts,
+on red. The desktop client and `Start-ASX-Worker.bat` both use
+`Backend/tools/campaign_checks.py` and the campaign's assigned Oracle.
+Use matching frontend and backend checkouts. The standalone recorder can
+continue capturing video after a violation. Ticks marked `post_stop` are
+excluded from scoring. Flow 3 uses the recorded ticks in the table, counts,
 and Last Run. **FAIL · Telemetry** identifies a measured failure in Review.
 When the official verdict differs, the panel also shows the saved verdict.
 A crossing with an unknown subsequent light phase stays

@@ -14,16 +14,6 @@ import campaign_worker as api
 from carla_recorder import infra_failed_telemetry
 
 
-def pinned_config(base, campaign_id):
-    _, campaign = api.request(base, "GET", f"/api/v1/campaigns/{campaign_id}")
-    _, configs = api.request(base, "GET", "/api/v1/oracle-configs")
-    config = next((c for c in configs if c["id"] == campaign.get("oracleConfigId")), None)
-    if not config or campaign["id"].lower() != campaign_id.lower():
-        raise ValueError("Missing pinned campaign Oracle")
-    carla.CampaignChecks(config)  # Validate before registering or claiming any work.
-    return config
-
-
 def capture(job_path):
     job = Path(job_path)
     try:
@@ -115,7 +105,7 @@ def main(campaign_id, directory):
     if not api.discover_installed_maps(args.carla_root):
         raise RuntimeError("No supported CARLA maps installed")
     args.port = api.resolve_carla_port(args)
-    config = pinned_config(base, campaign_id)
+    config = api.pinned_config(base, campaign_id)
     worker_id = api.register_worker(base, args)
     api.heartbeat(base, worker_id, args)
     stop = threading.Event()
