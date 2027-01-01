@@ -37,8 +37,8 @@ export interface ActorMotion {
   } | null;
 }
 
-// Distance along Ego's route to the rear of a vehicle while it blocks that route.
-export interface QueueStop { start: number; end: number; rear: number }
+// Distances along Ego's route. Detect the vehicle by its centre and stop behind its rear.
+export interface QueueStop { start: number; end: number; center: number; rear: number }
 
 export function queueStops(actors: readonly CanvasActor[], motions: ReadonlyMap<string, ActorMotion>) {
   const path = actors.find(a => a.kind === "ego")?.path ?? [];
@@ -68,7 +68,7 @@ export function queueStops(actors: readonly CanvasActor[], motions: ReadonlyMap<
         if (oriented && cos * car.cos + sin * car.sin < Math.SQRT1_2) continue;
         const z = a.z == null || b.z == null ? a.z ?? b.z : a.z + (b.z - a.z) * along / length;
         if (z != null && Math.abs(car.z - z) > 2) continue;
-        stops.push({ start: segments[first].start, end: car.end, rear: distance - car.size[0] });
+        stops.push({ start: segments[first].start, end: car.end, center: distance, rear: distance - car.size[0] });
       }
     }
   }
@@ -81,6 +81,7 @@ export function queueStops(actors: readonly CanvasActor[], motions: ReadonlyMap<
 export const previewHz = 20;
 const step = 1 / previewHz;
 const brake = 3.5;
+const queueClearance = 3; // requested bumper-to-bumper gap in metres
 // BehaviorAgent requests a bounded emergency brake. The preview has no
 // vehicle physics, so use an estimated deceleration ceiling in m/s².
 const emergencyBrake = 8;
@@ -173,9 +174,10 @@ function advance(d: Driver, until: number, queueStop = Infinity) {
     // a vehicle starting a few millimetres from a red cannot slip past it.
     const peak = Math.max(d.speed, Math.min(target, d.speed + rate * step));
     const stopping = (d.speed + peak) * step / 2 + peak ** 2 / (2 * brake);
-    if (queueStop < d.stop && gap <= epsilon && d.speed > epsilon) {
-      // Already inside the desired clearance. Bound braking so a real impact
-      // still reaches the swept-body collision check.
+    if (queueStop < d.stop && gap <= epsilon && gap > -queueClearance && d.speed > epsilon) {
+      // Keep braking inside the desired clearance. Once the bumpers meet,
+      // hold at the first tick after contact instead of driving through the
+      // queue. The swept bodies still determine the exact collision time.
       target = 0;
       rate = emergencyBrake;
     } else if (gap <= epsilon || (!d.speed && gap <= stopping)) {
@@ -288,6 +290,11 @@ export function buildMotions<T extends CanvasActor>(
 ): ReadonlyMap<string, ActorMotion> {
   duration = Math.min(maxScenarioTimeout, Math.max(0, duration || 0));
   const drivers = actors.map(a => driver(a, signalsOf(a)));
+  // CARLA 0.9.16 BehaviorAgent (normal, lane following) checks vehicles
+  // within 45 m, then uses max(10, speed limit in km/h / 3) from the
+  // front bumper. The runner sets that limit to Ego's target speed.
+  const ego = drivers.find(d => d.actor.kind === "ego");
+  const queueRange = ego ? Math.min(45, ego.size[0] + Math.max(10, ego.actor.speed / 3)) : 0;
   const needsControl = (d: Driver) => d.distance < d.length &&
     (d.nextLight < d.lights.length || (d.actor.kind === "ego" && queue.length > 0));
   let controlled = drivers.filter(needsControl);
@@ -296,11 +303,11 @@ export function buildMotions<T extends CanvasActor>(
     updateStops(controlled, time);
     for (const d of controlled) {
       let stop = Infinity;
-      if (d.actor.kind === "ego") {
+      if (d === ego) {
         for (const car of queue) {
           if (time + epsilon < car.start || time + epsilon >= car.end || car.rear <= d.distance) continue;
-          // Leave about three metres between bumpers in a stopped queue.
-          stop = Math.min(stop, car.rear - d.size[0] - 3);
+          if (car.center - d.distance > queueRange) continue;
+          stop = Math.min(stop, car.rear - d.size[0] - queueClearance);
         }
       }
       advance(d, Math.min(duration, (tick + 1) * step), stop);

@@ -39,12 +39,13 @@ redrawing its route replaces this stop. Other edits preserve it. This
 preview command has no effect on CARLA runs. Other obsolete speed profiles
 and NPC waypoints are ignored and removed on the next draft save.
 
-The 2D preview also brakes for a stopped vehicle ahead in the same lane.
-It aims for a three-metre gap between bumpers. If the gap is too short for
-emergency braking, the preview can still predict a collision. When Ego
-stops safely behind the vehicle, a TTC warning for that vehicle lets
-playback continue to the freezing check. The timer uses the configured
-Oracle threshold. The estimated stop time can differ from CARLA replay.
+The 2D preview uses the normal CARLA BehaviorAgent's detection range for
+stopped vehicles in the same lane. Ego starts responding once the vehicle
+is in range and aims for a three-metre gap between bumpers. If Ego hits
+the queue, the Collision check records the impact and the resulting stop
+does not start a freezing timer. If Ego stops safely, playback continues
+past the TTC warning to the configured Vehicle Freezing threshold.
+These times are estimates and can differ from CARLA replay.
 
 Pause the preview at the desired time to add an event.
 

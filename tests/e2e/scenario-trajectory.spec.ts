@@ -1,4 +1,5 @@
 import { routeProjection } from '../../src/services/scenarioRouteMap';
+import { fastQueueApproach, slowQueueApproach, townFiveSpawnPoints } from '../../src/tests/townFiveQueue';
 import type { Locator, Page } from '@playwright/test';
 import { expect, ids, test, town01Spawns } from './fixtures';
 
@@ -352,37 +353,49 @@ function withParkedTraffic() {
   };
 }
 
-test('Town 5 replays a saved Ego stop before the queue and detects freezing instead of contact', async ({ workspace: page, backend }) => {
-  const ready = backend.scenarios.get(ids.rain)!;
-  ready.latestContent = {
-    ...ready.latestContent, map: { name: 'Town05' }, execution: { timeout_s: 48, warmup_s: 0 },
-    route: { start: { spawn_point_index: 153 }, goal: { spawn_point_index: 291 }, speed_limit_kmh: 30 },
-    ego_vehicle: { blueprint: 'vehicle.tesla.model3', initial_speed_kmh: 30, target_speed_kmh: 30 },
-    actors: [
-      { id: 'npc_1', type: 'vehicle', blueprint: 'vehicle.audi.tt', behavior: 'idle', spawn: { spawn_point_index: 276 }, initial_speed_kmh: 0 },
-      { id: 'npc_2', type: 'vehicle', blueprint: 'vehicle.nissan.patrol', behavior: 'idle', spawn: { spawn_point_index: 206 }, initial_speed_kmh: 0 },
-    ],
-    events: [
-      { id: 'event_1', type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 0 },
-        params: { state: 'red', target: 'next_on_route', duration_s: 2 } },
-      { id: 'event_2', type: 'traffic_light_override', trigger: { type: 'simulation_time', time_s: 2 },
-        params: { state: 'green', target: 'next_on_route', duration_s: 30 } },
-    ],
-    extensions: { canvasPlayback: { speeds: [{ id: 'ego', at: 1, speed: 0 }] } },
-  };
-  const spawnPoints = [
-    { index: 153, x: -54.91, y: -77.224, z: 0.45, yaw: 89.663 },
-    { index: 276, x: -54.6, y: -22.81, z: 0.45, yaw: 89.663 },
-    { index: 206, x: -54.081, y: 14.434, z: 0.6, yaw: 88.908 },
-    { index: 291, x: -54.506, y: 102.278, z: 0.5, yaw: 90.379 },
-  ];
+async function townFivePreview(page: Page) {
   await page.route('**/api/v1/reference/maps/Town05', route => route.fulfill({
-    json: { mapName: 'Town05', carlaVersion: '0.9.16', spawnPointCount: 302, spawnPoints },
+    json: { mapName: 'Town05', carlaVersion: '0.9.16', spawnPointCount: 302, spawnPoints: townFiveSpawnPoints },
   }));
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
     { id: 'road', name: 'Oracle v2', version: 2, ttcThresholdS: 1.5, disabledChecks: [],
       routeGoalToleranceM: 15, freezingMaxStillS: 20 },
   ] }));
+}
+
+test('Town 5 at 95 km/h warns about TTC, then shows a collision with the first vehicle', async ({ workspace: page, backend }) => {
+  const ready = backend.scenarios.get(ids.rain)!;
+  ready.latestContent = { ...ready.latestContent, ...fastQueueApproach };
+  await townFivePreview(page);
+  await page.locator('aside').getByRole('button', { name: 'Scenario Management', exact: true }).click();
+  await page.getByRole('button', { name: /Rain crossing/ }).click();
+  const map = page.getByRole('region', { name: 'Routes and speed' });
+  const timeline = map.getByRole('slider', { name: 'Preview time' });
+  const rules = page.getByRole('list', { name: 'Oracle rules' });
+  await expect(timeline).toBeEnabled();
+  await scrub(map, 5);
+  await expect(map).toHaveAttribute('data-risk', 'ttc');
+  await expect(map.getByRole('alert')).toContainText('NPC 1');
+  await map.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(map).toHaveAttribute('data-risk', 'collision');
+  expect(Math.abs(Number(await timeline.inputValue()) - 2.15)).toBeLessThan(0.25);
+  await expect(rules.getByRole('listitem').first()).toContainText(/Collision.*Violation/);
+  await scrub(map, 5);
+  await expect(rules.getByText(/Counting ·/)).toHaveCount(0);
+  const ego = map.getByRole('button', { name: /^Speed · Ego/ });
+  await expect(ego).toHaveAttribute('data-speed', '0.00');
+  expect(Math.abs(Number(await ego.getAttribute('data-distance')) - 51.3)).toBeLessThan(1.5);
+  await scrub(map, 0);
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
+});
+
+test('Town 5 replays a saved Ego stop before the queue and detects freezing instead of contact', async ({ workspace: page, backend }) => {
+  const ready = backend.scenarios.get(ids.rain)!;
+  ready.latestContent = {
+    ...ready.latestContent, ...slowQueueApproach,
+    extensions: { canvasPlayback: { speeds: [{ id: 'ego', at: 1, speed: 0 }] } },
+  };
+  await townFivePreview(page);
   await page.locator('aside').getByRole('button', { name: 'Scenario Management', exact: true }).click();
   await page.getByRole('button', { name: /Rain crossing/ }).click();
   const map = page.getByRole('region', { name: 'Routes and speed' });

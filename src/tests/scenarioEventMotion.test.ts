@@ -37,7 +37,7 @@ describe("scripted NPC motion on the 2D timeline", () => {
     const risk = firstPreviewRisk([ego, npc], 10, { collision: true, ttc: false, ttcThresholdS: 1.5 }, motions);
     expect(risk).toBeNull();
     expect(motions.get("ego")!.positionAt(10)?.speed).toBe(0);
-    expect(motions.get("ego")!.positionAt(10)?.x).toBeCloseTo(42.2);
+    expect(motions.get("ego")!.positionAt(10)?.x).toBeCloseTo(42.25);
   });
 
   it("respects a crossing vehicle's original delayed departure, then holds its lower target", () => {

@@ -160,13 +160,14 @@ export function simulationRisksByRule(drivers: readonly CanvasActor[], duration:
     const ttc = firstPreviewRisk(drivers, duration, { ...rules, collision: false }, simulation.motions);
     if (ttc) events.push(ttc);
   }
-  if (rules.collision) {
-    const contact = firstPreviewRisk(drivers, duration, { ...rules, ttc: false }, simulation.motions);
-    if (contact) events.push(contact);
-  }
+  const contact = rules.collision
+    ? firstPreviewRisk(drivers, duration, { ...rules, ttc: false }, simulation.motions) : null;
+  if (contact) events.push(contact);
   for (const key of ["redLight", "freezing", "laneInvasion"] as const) {
     if (!rules[key]) continue;
-    const risk = firstDrivingRisk(drivers, duration,
+    // A stop caused by a recorded impact is not a second freezing fault.
+    const until = key === "freezing" && contact ? contact.at : duration;
+    const risk = firstDrivingRisk(drivers, until,
       { ...rules, redLight: false, freezing: false, laneInvasion: false, [key]: true }, simulation, markings, freezingPeriods);
     if (risk) events.push(risk);
   }

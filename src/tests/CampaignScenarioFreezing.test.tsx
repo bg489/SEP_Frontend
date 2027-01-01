@@ -4,8 +4,9 @@ import { ReadyScenarioPreview } from "../components/CampaignScenarioPreview";
 import { Flow3Preview } from "../components/Flow3Preview";
 import { LocaleContext } from "../localeContext";
 import { previewSummary } from "../services/flow3Preview";
-import type { TeamApiClient } from "../services/teamContracts";
+import type { TeamApiClient, TeamObject } from "../services/teamContracts";
 import type { OracleConfig } from "../services/teamOperations";
+import { fastQueueApproach, slowQueueApproach, townFiveSpawnPoints } from "./townFiveQueue";
 
 const oracle: OracleConfig = {
   id: "road", name: "Oracle v2", version: 2, description: null, createdAt: "",
@@ -14,36 +15,58 @@ const oracle: OracleConfig = {
 };
 
 function townFive(savedBrake: boolean): TeamApiClient {
-  const resolvedContent = {
-    map: { name: "Town05" }, execution: { timeout_s: 48, warmup_s: 0 },
-    route: { start: { spawn_point_index: 153 }, goal: { spawn_point_index: 291 }, speed_limit_kmh: 30 },
-    ego_vehicle: { blueprint: "vehicle.tesla.model3", initial_speed_kmh: 30, target_speed_kmh: 30 },
-    actors: [
-      { id: "npc_1", type: "vehicle", blueprint: "vehicle.audi.tt", behavior: "idle", spawn: { spawn_point_index: 276 }, initial_speed_kmh: 0 },
-      { id: "npc_2", type: "vehicle", blueprint: "vehicle.nissan.patrol", behavior: "idle", spawn: { spawn_point_index: 206 }, initial_speed_kmh: 0 },
-    ],
-    events: [
-      { id: "event_1", type: "traffic_light_override", trigger: { type: "simulation_time", time_s: 0 },
-        params: { state: "red", target: "next_on_route", duration_s: 2 } },
-      { id: "event_2", type: "traffic_light_override", trigger: { type: "simulation_time", time_s: 2 },
-        params: { state: "green", target: "next_on_route", duration_s: 30 } },
-    ],
-    ...(savedBrake ? { extensions: { canvasPlayback: { speeds: [{ id: "ego", at: 1, speed: 0 }] } } } : {}),
-  };
+  return campaignClient(savedBrake ? {
+    ...slowQueueApproach, extensions: { canvasPlayback: { speeds: [{ id: "ego", at: 1, speed: 0 }] } },
+  } : slowQueueApproach);
+}
+
+function campaignClient(resolvedContent: TeamObject): TeamApiClient {
   const request = async (path: string) => {
     if (path === "/api/v1/scenario-versions/published/execution-package")
       return { scenarioVersionId: "published", runnable: true, resolvedContent };
     if (path === "/api/v1/oracle-configs") return [oracle];
-    if (path === "/api/v1/reference/maps/Town05") return { mapName: "Town05", spawnPoints: [
-      { index: 153, x: -54.91, y: -77.224, z: 0.45, yaw: 89.663 },
-      { index: 276, x: -54.6, y: -22.81, z: 0.45, yaw: 89.663 },
-      { index: 206, x: -54.081, y: 14.434, z: 0.6, yaw: 88.908 },
-      { index: 291, x: -54.506, y: 102.278, z: 0.5, yaw: 90.379 },
-    ] };
+    if (path === "/api/v1/reference/maps/Town05") return { mapName: "Town05", spawnPoints: townFiveSpawnPoints };
     throw new Error(path);
   };
   return { request: request as TeamApiClient["request"], download: vi.fn() };
 }
+
+it("Campaign Management warns about TTC and then hits the stopped queue at 95 km/h", async () => {
+  const client = campaignClient(fastQueueApproach);
+  render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <ReadyScenarioPreview client={client} versionId="published" name="Fast approach" map="Town 5" onBack={vi.fn()} />
+  </LocaleContext.Provider>);
+  const slider = await screen.findByRole<HTMLInputElement>("slider", { name: "Preview time" });
+  await waitFor(() => expect(slider).toBeEnabled());
+  fireEvent.change(slider, { target: { value: "5" } });
+  expect(screen.getByRole("alert")).toHaveTextContent("Press Play to see the predicted collision");
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  fireEvent.change(slider, { target: { value: "6" } });
+  expect(screen.getByRole("alert")).toHaveTextContent("Possible collision");
+  // The recorded Town 5 run hit the first NPC at 2.15 s.
+  expect(Math.abs(slider.valueAsNumber - 2.15)).toBeLessThan(0.25);
+});
+
+it("Run Campaign keeps a high-speed collision distinct from freezing in estimates and synced playback", async () => {
+  const client = campaignClient(fastQueueApproach);
+  const checks = { ...oracle, freezingMaxStillS: 3 };
+  const summary = await previewSummary(client, "published", checks);
+  expect(summary.risks).toEqual(["ttc", "collision"]);
+  const onDuration = vi.fn();
+  const viewAt = (time: number) => <LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+    <Flow3Preview client={client} versionId="published" oracle={checks} comparison={{ time, onDuration }} />
+  </LocaleContext.Provider>;
+  const { container, rerender } = render(viewAt(5));
+  const row = (key: string) => container.querySelector(`.f3p-rules [data-check="${key}"]`);
+  await waitFor(() => expect(row("collision")).toHaveTextContent("Risk"));
+  expect(row("freezing")).toHaveTextContent("Clear");
+  rerender(viewAt(1));
+  expect(row("collision")).toHaveTextContent("Clear");
+  const noTtc = await previewSummary(client, "published", { ...checks, disabledChecks: ["ttc"] });
+  expect(noTtc.risks).toEqual(["collision"]);
+  const disabled = await previewSummary(client, "published", { ...oracle, disabledChecks: ["collision", "ttc"] });
+  expect(disabled.risks).toEqual([]);
+});
 
 it.each([true, false])("Campaign Management stops at freezing in Town 5 (saved brake %s)", async savedBrake => {
   const client = townFive(savedBrake);
@@ -66,7 +89,7 @@ it.each([true, false])("Campaign Management stops at freezing in Town 5 (saved b
   expect(screen.queryByRole("alert")).toBeNull();
   seek(30);
   if (savedBrake) expect(slider.valueAsNumber).toBe(23.45);
-  else expect(slider.valueAsNumber).toBeCloseTo(27, 0);
+  else expect(slider.valueAsNumber).toBeCloseTo(26.5, 0);
   expect(screen.getByRole("alert")).toHaveTextContent("Vehicle freezing · 20.05 s");
   seek(0.5);
   expect(screen.queryByRole("alert")).toBeNull();

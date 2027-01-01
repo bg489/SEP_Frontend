@@ -197,7 +197,8 @@ describe("Ego approaching a queue", () => {
     const simulation = scenarioSimulation({}, actors, [], [], [], 30);
     const stopped = simulation.motions.get("ego")!.positionAt(6)!;
     expect(stopped.speed).toBe(0);
-    expect(stopped.x).toBeCloseTo(22.2);
+    // At 36 km/h the first tick inside detection range is at x=16.
+    expect(stopped.x).toBeCloseTo(16 + 10 ** 2 / (2 * 8));
     const checks = { ...rules, ttc: false, freezingMaxStillS: 20 };
     expect(firstSimulationRisk(actors, 30, checks, simulation)).toMatchObject({ kind: "freezing", stillFor: 20.05 });
     expect(firstSimulationRisk(actors, 30, { ...checks, freezing: false }, simulation)).toBeNull();
@@ -224,6 +225,26 @@ describe("Ego approaching a queue", () => {
   it("keeps an unavoidable rear-end collision when there is too little braking distance", () => {
     expect(risk({}, 8, [], [ego, parked("too-close", 7.82)], { ...rules, ttc: false }))
       .toMatchObject({ kind: "collision" });
+  });
+
+  it("distinguishes impact from a safe stop when only Ego speed changes", () => {
+    const lead = parked("lead", 56);
+    const checks = { ...rules, ttc: false, routeIncomplete: false, freezingMaxStillS: 20 };
+    const run = (speed: number) => {
+      const actors = [{ ...ego, speed }, lead];
+      const sim = scenarioSimulation({}, actors, [], [], [], 32);
+      const periods: FreezingPeriod[] = [];
+      const events = editorPlaybackRisks(actors, 32, checks, sim, undefined, periods);
+      return { motion: sim.motions.get("ego")!, events, periods };
+    };
+    const fast = run(95);
+    expect(fast.motion.positionAt(0.5)?.speed).toBeCloseTo(95);
+    expect(fast.motion.positionAt(1)?.speed).toBeLessThan(95);
+    expect(fast.events).toMatchObject([{ kind: "collision", actorId: "lead" }]);
+    expect(fast.periods).toEqual([]);
+    const slow = run(30);
+    expect(slow.events).toMatchObject([{ kind: "freezing", stillFor: 20.05 }]);
+    expect(slow.motion.positionAt(10)!.x).toBeLessThan(56 - 4.8);
   });
 });
 
