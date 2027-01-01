@@ -6,9 +6,10 @@ import { LocaleContext } from "../localeContext";
 afterEach(() => { vi.useRealTimers(); });
 
 it.each([
-  { readOnly: false, speed: 36, gap: 34.13 },
-  { readOnly: true, speed: 50, gap: 19 },
-])("pauses for TTC, resumes to contact and re-arms after reset (readOnly=$readOnly)", async ({ readOnly, speed, gap }) => {
+  // Head-on obstacle, then a queue too close for even emergency braking.
+  { readOnly: false, speed: 36, gap: 34.13, yaw: 180 },
+  { readOnly: true, speed: 50, gap: 14, yaw: 0 },
+])("pauses for TTC, resumes to contact and re-arms after reset (readOnly=$readOnly)", async ({ readOnly, speed, gap, yaw }) => {
   const start = { x: 157.19, y: 133.24, z: 0.3, yaw: 0 };
   const client = { request: vi.fn().mockResolvedValue({
     mapName: "Town01", spawnPoints: [{ index: 0, ...start }],
@@ -17,7 +18,7 @@ it.each([
     map: { name: "Town01" }, ego_vehicle: { target_speed_kmh: speed },
     route: { start, goal: { ...start, x: 229.014 }, speed_limit_kmh: speed },
     actors: [{ id: "npc_1", type: "vehicle", blueprint: "vehicle.audi.tt",
-      spawn: { ...start, x: start.x + gap }, behavior: "idle" }],
+      spawn: { ...start, x: start.x + gap, yaw }, behavior: "idle" }],
   };
   const change = vi.fn();
   render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
@@ -33,7 +34,8 @@ it.each([
   expect(screen.getByRole("alert")).toHaveTextContent("Estimated TTC");
   expect(screen.getByRole("alert")).toHaveTextContent("Press Play to see the predicted collision");
   const warnedAt = slider.valueAsNumber;
-  const contactAt = (gap - 4.8) / (speed / 3.6);
+  const v = speed / 3.6, distance = gap - 4.8;
+  const contactAt = yaw === 180 ? distance / v : (v - Math.sqrt(v * v - 2 * 8 * distance)) / 8;
   expect(warnedAt).toBeCloseTo(Math.max(0, contactAt - 2), 1);
   play();
   advance(300);

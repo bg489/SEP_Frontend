@@ -17,9 +17,20 @@ const roads = import.meta.glob<string>("../data/roads/*.json", { query: "?raw", 
 const localMaps: TeamApiClient = {
   async request<T>(path: string) {
     const mapName = path.split("/").at(-1);
-    const { spawns }: RoadData = JSON.parse(await roads[`../data/roads/${mapName}.json`]());
-    // The canvas derives moving vehicles' headings from their traced lanes.
-    const spawnPoints = spawns.map(([x, y, z], index) => ({ index, x, y, z, yaw: 0 }));
+    const { spawns, edges }: RoadData = JSON.parse(await roads[`../data/roads/${mapName}.json`]());
+    // Parked vehicles have no trajectory. Use the nearest directed lane segment for their heading.
+    const spawnPoints = spawns.map(([x, y, z, lane], index) => {
+      const shape = edges[lane]?.[4] ?? [];
+      let nearest = Infinity, yaw: number | undefined;
+      for (let i = 1; i < shape.length; i++) {
+        const [ax, ay] = shape[i - 1], [bx, by] = shape[i];
+        const distance = Math.hypot(x - (ax + bx) / 2, y - (ay + by) / 2);
+        if (distance >= nearest || (ax === bx && ay === by)) continue;
+        nearest = distance;
+        yaw = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+      }
+      return { index, x, y, z, yaw };
+    });
     return { mapName, spawnPoints } as T;
   },
   async download() { throw new Error("No downloads in a campaign preview"); },

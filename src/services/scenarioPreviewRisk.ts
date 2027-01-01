@@ -5,6 +5,7 @@ import { firstDrivingRisk, type DrivingRisk, type DrivingRules, type FreezingPer
 import type { SolidMarkings } from "./scenarioLaneMarkings";
 import type { scenarioSimulation } from "./scenarioSimulation";
 import { mapDistance } from "./teamMapGeometry";
+import { stoppedAhead } from "./vehicleFreezing";
 
 interface ContactRules {
   collision: boolean;
@@ -24,6 +25,17 @@ interface ContactRisk {
 
 export type PreviewRisk = ContactRisk | DrivingRisk;
 export type PlaybackRisk = PreviewRisk | { kind: "route_incomplete"; at: number; actorId: "ego" };
+
+/** Keep TTC in the estimates, but play through braking into a queue so the
+ * clock can reach freezing. Other near misses still pause playback. */
+export function playbackPauses(events: PlaybackRisk[], motions: ReadonlyMap<string, ActorMotion>) {
+  const [warning, violation] = events;
+  if (warning?.kind !== "ttc" || violation?.kind !== "freezing") return events;
+  const stoppedAt = violation.at - violation.stillFor;
+  const ego = motions.get(violation.actorId)?.positionAt(stoppedAt);
+  const lead = motions.get(warning.actorId)?.positionAt(stoppedAt);
+  return ego && lead && stoppedAhead(ego, lead, lead.speed / 3.6, "preview") ? events.slice(1) : events;
+}
 
 type Segment = MotionSegment & { vx: number; vy: number; vz: number };
 

@@ -32,12 +32,19 @@ the preview. Editing Ego sets its initial and target speeds together.
 Traffic lights, braking, lane changes and CARLA controllers can still change
 the actual speed.
 
-The Scenario Management preview still plays a single saved Ego stop in
-older scenarios such as **Demo-Vehicle Freezing**. The time below the map
-marks when braking starts. Changing Ego's speed or redrawing its route
-replaces this stop. Other edits preserve it. This preview command has no
-effect on CARLA runs. Other obsolete speed profiles and NPC waypoints are
-ignored and removed on the next draft save.
+Scenario Management, Campaign Management and Run Campaign all replay a
+single saved Ego stop in older scenarios such as **Demo-Vehicle Freezing**.
+The time below the map marks when braking starts. Changing Ego's speed or
+redrawing its route replaces this stop. Other edits preserve it. This
+preview command has no effect on CARLA runs. Other obsolete speed profiles
+and NPC waypoints are ignored and removed on the next draft save.
+
+The 2D preview also brakes for a stopped vehicle ahead in the same lane.
+It aims for a three-metre gap between bumpers. If the gap is too short for
+emergency braking, the preview can still predict a collision. When Ego
+stops safely behind the vehicle, a TTC warning for that vehicle lets
+playback continue to the freezing check. The timer uses the configured
+Oracle threshold. The estimated stop time can differ from CARLA replay.
 
 Pause the preview at the desired time to add an event.
 

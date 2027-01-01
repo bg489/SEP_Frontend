@@ -344,7 +344,8 @@ function withParkedTraffic() {
   return {
     ego_vehicle: { blueprint: 'vehicle.tesla.model3', target_speed_kmh: 36 },
     actors: [
-      { id: 'npc_1', type: 'vehicle', blueprint: 'vehicle.ford.mustang', spawn: { spawn_point_index: 1 }, initial_speed_kmh: 0 },
+      // Face Ego head-on for collision tests. A same-direction queue now gets a braking response.
+      { id: 'npc_1', type: 'vehicle', blueprint: 'vehicle.ford.mustang', spawn: { x: 191.32, y: 133.24, z: 0.3, yaw: 180 }, initial_speed_kmh: 0 },
       { id: 'npc_2', type: 'vehicle', blueprint: 'vehicle.audi.tt', spawn: { spawn_point_index: 2 }, initial_speed_kmh: 0 },
     ],
     events: [],
@@ -440,10 +441,15 @@ test('Town 5 replays a saved Ego stop before the queue and detects freezing inst
   const speed = map.getByRole('spinbutton', { name: 'Speed' });
   await speed.fill('35');
   await speed.press('Enter');
-  await expect(map).toHaveAttribute('data-risk', 'ttc');
+  // Replacing the legacy brake still leaves two parked vehicles ahead.
+  await scrub(map, 10);
+  await expect(ego).toHaveAttribute('data-speed', '0.00');
+  await expect(first).toContainText('Counting');
   await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
-  await map.getByRole('button', { name: 'Play', exact: true }).click();
-  await expect(map).toHaveAttribute('data-risk', 'collision');
+  await scrub(map, 30);
+  await expect(map).toHaveAttribute('data-risk', 'freezing');
+  await expect(first).toContainText('Vehicle freezing');
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(1);
 });
 
 test('an estimated TTC stops playback and highlights every vehicle until reset', async ({ workspace: page, backend }) => {

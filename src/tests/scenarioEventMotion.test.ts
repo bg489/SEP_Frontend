@@ -24,7 +24,7 @@ const simulation = (actor: CanvasActor, events: TeamObject[], extra: TeamObject 
   scenarioSimulation({ events, ...extra }, [ego, actor], [], [], [], 10);
 
 describe("scripted NPC motion on the 2D timeline", () => {
-  it("brakes with the configured deceleration from its trigger, stays stopped and feeds swept collision checks", () => {
+  it("lets Ego brake behind a scripted leader when there is room to stop", () => {
     const npc = vehicle(20);
     const { motions } = simulation(npc, [brake]);
     const motion = motions.get("npc")!;
@@ -35,8 +35,9 @@ describe("scripted NPC motion on the 2D timeline", () => {
     expect(motion.positionAt(10)?.speed).toBe(0);
     expect(motion.positionAt(1)).toMatchObject({ x: 30, speed: 36 });
     const risk = firstPreviewRisk([ego, npc], 10, { collision: true, ttc: false, ttcThresholdS: 1.5 }, motions);
-    expect(risk?.kind).toBe("collision");
-    expect(risk?.at).toBeCloseTo(4.52);
+    expect(risk).toBeNull();
+    expect(motions.get("ego")!.positionAt(10)?.speed).toBe(0);
+    expect(motions.get("ego")!.positionAt(10)?.x).toBeCloseTo(42.2);
   });
 
   it("respects a crossing vehicle's original delayed departure, then holds its lower target", () => {

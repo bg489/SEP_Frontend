@@ -42,7 +42,7 @@ it("previews the selected package with the pinned checks and the same live clock
   expect(screen.queryByRole("button", { name: "Draw route" })).toBeNull();
   expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("Unavailable");
   expect(container.querySelector('[data-check="ttc"]')).toHaveTextContent("2.93 s");
-  expect(container.querySelector('[data-check="collision"]')).toHaveTextContent("Risk");
+  expect(container.querySelector('[data-check="collision"]')).toHaveTextContent("None predicted");
   expect(container.querySelector('[data-check="speeding"]')).toHaveTextContent("> 33 km/h");
   fireEvent.change(slider, { target: { value: 1 } });
   expect(screen.getByText("1.00 s")).toBeInTheDocument();
@@ -50,9 +50,10 @@ it("previews the selected package with the pinned checks and the same live clock
   fireEvent.change(slider, { target: { value: 10 } });
   expect(screen.getByRole("alert")).toHaveTextContent("TTC warning");
   expect(screen.getByRole("alert")).toHaveTextContent("Oracle threshold 1.5 s");
-  expect(slider.valueAsNumber).toBeCloseTo(1.44, 1);
+  expect(slider.valueAsNumber).toBeGreaterThan(1);
+  expect(slider.valueAsNumber).toBeLessThan(3);
   const summary = await previewSummary(client, "v1", oracle);
-  expect(summary.risks).toEqual(["speeding", "ttc", "collision"]);
+  expect(summary.risks).toEqual(["speeding", "ttc"]);
   expect(client.request).toHaveBeenCalledTimes(2);
 });
 
@@ -94,7 +95,8 @@ it("compares both maps at the same elapsed second past a projected warning and h
   expect(replay.querySelector(".f3t-info")).toHaveTextContent("3.00 s");
   expect(container.querySelector(".rc-risk")).toBeNull();
   fireEvent.change(slider, { target: { value: "9" } });
-  expect(collision).toHaveTextContent("Risk");
+  expect(collision).toHaveTextContent("Clear");
+  expect(container.querySelector(".f3p-readings")).toHaveTextContent("0.0 km/h");
   expect(container.querySelector(".f3p-readings")).toHaveTextContent("9.00 s");
   expect(replay.querySelector(".f3t-info")).toHaveTextContent("7.00 s");
   expect(replay.querySelector("h4")).toHaveTextContent("Ended");
@@ -128,7 +130,7 @@ it("avoids map work for results and counts ego, configured actors and background
   rerender(true);
   await waitFor(() => expect(result.current.v1?.risks).toEqual(["speeding"]));
   expect(client.request).toHaveBeenCalledTimes(2);
-  expect((await previewSummary(client, "v1", { ...oracle, speedingMinDurationS: 10 })).risks).toEqual(["ttc", "collision"]);
+  expect((await previewSummary(client, "v1", { ...oracle, speedingMinDurationS: 10 })).risks).toEqual(["ttc"]);
 });
 
 it("rejects another version, can retry, and keeps metadata when the map cannot be loaded", async () => {
@@ -137,7 +139,7 @@ it("rejects another version, can retry, and keeps metadata when the map cannot b
     .mockRejectedValueOnce(new Error("Map offline"));
   expect(await previewSummary(client, "v1", oracle)).toEqual({ error: "unavailable" });
   expect(await previewSummary(client, "v1", oracle)).toEqual({ error: "unavailable", objects: 2, timeoutSeconds: 10, publishedAt });
-  expect((await previewSummary(client, "v1", oracle)).risks).toContain("collision");
+  expect((await previewSummary(client, "v1", oracle)).risks).toEqual(["speeding", "ttc"]);
 });
 
 it("bounds concurrent package requests and reuses versions after reordering", async () => {

@@ -1,6 +1,6 @@
 import type { CanvasActor } from "./scenarioRoutes";
 import { vehicleEventMotions } from "./scenarioEventMotion";
-import { buildMotions, previewHz, type ActorMotion } from "./scenarioMotion";
+import { buildMotions, previewHz, queueStops, type ActorMotion } from "./scenarioMotion";
 import { signalStops, type SignalStop, type TrafficSignal } from "./scenarioSignals";
 import { signalProgram, type LightEdit } from "./scenarioPlayback";
 import { teamObject, teamString, type TeamObject } from "./teamContracts";
@@ -66,6 +66,15 @@ export function scenarioSimulation(content: TeamObject, actors: readonly CanvasA
   }));
   const ego = actors[0];
   const ahead = stops.get(ego.id) ?? [];
+  function drive(program: ReturnType<typeof signalProgram>) {
+    const signalsOf = (a: CanvasActor) => controls(stops.get(a.id) ?? [], program);
+    const initial = buildMotions(actors, duration, signalsOf);
+    const scripted = vehicleEventMotions(content, events, actors, points, duration, initial);
+    const queue = queueStops(actors, scripted.motions);
+    if (!queue.length) return scripted;
+    const yielding = buildMotions(actors, duration, signalsOf, queue);
+    return vehicleEventMotions(content, events, actors, points, duration, yielding);
+  }
   // A previous red may hold Ego at the same signal for a later green. Resolve
   // again with the earlier overrides until targets and trigger times agree.
   // Each pass settles at least one more event in chronological order.
@@ -73,15 +82,14 @@ export function scenarioSimulation(content: TeamObject, actors: readonly CanvasA
   let edits: LightTrigger[] = [];
   for (let i = 0; i < lights.length && ahead.length; i++) {
     const program = signalProgram(content, signals, edits);
-    const base = buildMotions(actors, duration, a => controls(stops.get(a.id) ?? [], program)).get(ego.id)!;
+    const base = drive(program).motions.get(ego.id)!;
     const resolved = scriptedLights(content, lights, points, ahead, base, duration, edits);
     if (resolved.length === edits.length && resolved.every((e, j) => e.eventId === edits[j].eventId && e.id === edits[j].id
       && e.at === edits[j].at && e.color === edits[j].color && e.seconds === edits[j].seconds)) break;
     edits = resolved;
   }
   const stateAt = signalProgram(content, signals, edits);
-  const initial = buildMotions(actors, duration, a => controls(stops.get(a.id) ?? [], stateAt));
-  const { motions, vehicleEventIssues } = vehicleEventMotions(content, events, actors, points, duration, initial);
+  const { motions, vehicleEventIssues } = drive(stateAt);
   // The random spawns are illustrative. They must not block an authored route
   // or cause a false collision/TTC stop in a deterministic preview.
   const ambient = buildMotions(traffic, duration,

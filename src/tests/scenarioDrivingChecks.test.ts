@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { changeLight } from "../services/scenarioPlayback";
 import { scriptedMotion } from "../services/scenarioMotion";
-import { editorPlaybackRisks, firstSimulationRisk } from "../services/scenarioPreviewRisk";
+import { editorPlaybackRisks, firstSimulationRisk, playbackPauses } from "../services/scenarioPreviewRisk";
 import { freezingTimerAt, type FreezingPeriod } from "../services/scenarioDrivingChecks";
 import type { CanvasActor } from "../services/scenarioRoutes";
 import { scenarioSignals, type TrafficSignal } from "../services/scenarioSignals";
@@ -21,6 +21,9 @@ const { rules } = scenarioOracle([]);
 const late = changeLight({}, [pole], pole, 2.85, "red", 15);
 const stationary = { ...ego, speed: 0 };
 const noContact = { ...rules, ttc: false, collision: false };
+const oncoming: CanvasActor = {
+  ...ego, kind: "vehicle", id: "npc", path: [{ x: 45, y: 0 }, { x: -100, y: 0 }],
+};
 function risk(content: TeamObject, duration = 25, signals: TrafficSignal[] = [], actors = [ego], checks = rules) {
   const simulation = scenarioSimulation(content, actors, [], [], signals, duration);
   return firstSimulationRisk(actors, duration, checks, simulation);
@@ -29,8 +32,7 @@ function risk(content: TeamObject, duration = 25, signals: TrafficSignal[] = [],
 describe("editor Oracle timeline", () => {
   it("keeps later violations after a TTC warning and checks the route only at timeout", () => {
     const marks = new SolidMarkings([[[40, -5, 0], [40, 5, 0]]]);
-    const npc: CanvasActor = { ...ego, kind: "vehicle", id: "npc", speed: 0, path: [{ x: 30, y: 0 }] };
-    const actors = [ego, npc];
+    const actors = [ego, oncoming];
     const simulation = scenarioSimulation({}, actors, [], [], [], 6);
     const events = editorPlaybackRisks(actors, 6, rules, simulation, marks);
     expect(events.map(event => event.kind)).toEqual(["ttc", "collision", "lane_invasion", "route_incomplete"]);
@@ -87,8 +89,7 @@ describe("lane-invasion preview", () => {
     const marks = new SolidMarkings([[[40, -5, 0], [40, 5, 0]]]);
     const early = scenarioSimulation({ execution: { warmup_s: 5 } }, [ego], [], [], [], 10);
     expect(firstSimulationRisk([ego], 10, rules, early, marks)).toBeNull();
-    const npc: CanvasActor = { ...ego, kind: "vehicle", id: "npc", speed: 0, path: [{ x: 30, y: 0 }] };
-    const actors = [ego, npc];
+    const actors = [ego, oncoming];
     const simulation = scenarioSimulation({}, actors, [], [], [], 10);
     expect(firstSimulationRisk(actors, 10, { ...rules, ttc: false }, simulation, marks)?.kind).toBe("collision");
   });
@@ -180,9 +181,49 @@ describe("CARLA traffic-light preview", () => {
   });
 
   it("stops at an earlier collision or TTC even when a red violation is predicted", () => {
-    const npc: CanvasActor = { ...ego, kind: "vehicle", id: "npc", speed: 0, path: [{ x: 30, y: 0 }] };
-    expect(risk(late, 10, [pole], [ego, npc])).toMatchObject({ kind: "ttc" });
-    expect(risk(late, 10, [pole], [ego, npc], { ...rules, ttc: false })).toMatchObject({ kind: "collision" });
+    expect(risk(late, 10, [pole], [ego, oncoming])).toMatchObject({ kind: "ttc" });
+    expect(risk(late, 10, [pole], [ego, oncoming], { ...rules, ttc: false })).toMatchObject({ kind: "collision" });
+  });
+});
+
+describe("Ego approaching a queue", () => {
+  const parked = (id: string, x: number, y = 0, z = 0): CanvasActor => ({
+    ...stationary, kind: "vehicle", id, path: [{ x, y, z, yaw: 0 }],
+  });
+
+  it("brakes for the nearest stopped car on its lane, independent of the Oracle checks", () => {
+    const actors = [ego, parked("far", 45), parked("behind", -9), parked("adjacent", 14, 3.5),
+      parked("bridge", 16, 0, 6), parked("near", 30)];
+    const simulation = scenarioSimulation({}, actors, [], [], [], 30);
+    const stopped = simulation.motions.get("ego")!.positionAt(6)!;
+    expect(stopped.speed).toBe(0);
+    expect(stopped.x).toBeCloseTo(22.2);
+    const checks = { ...rules, ttc: false, freezingMaxStillS: 20 };
+    expect(firstSimulationRisk(actors, 30, checks, simulation)).toMatchObject({ kind: "freezing", stillFor: 20.05 });
+    expect(firstSimulationRisk(actors, 30, { ...checks, freezing: false }, simulation)).toBeNull();
+    const events = editorPlaybackRisks(actors, 30, { ...checks, ttc: true, routeIncomplete: false }, simulation);
+    expect(events.map(event => event.kind)).toEqual(["ttc", "freezing"]);
+    expect(playbackPauses(events, simulation.motions)).toEqual([events[1]]);
+    const unrelated = [{ kind: "ttc" as const, at: events[0].at, actorId: "adjacent" }, events[1]];
+    expect(playbackPauses(unrelated, simulation.motions)).toEqual(unrelated);
+  });
+
+  it("releases Ego when the lead car starts moving and resets the freezing clock", () => {
+    const lead = { ...parked("delayed", 22), delay: 6, speed: 36, path: [{ x: 22, y: 0 }, { x: 180, y: 0 }] };
+    const actors = [ego, lead];
+    const simulation = scenarioSimulation({}, actors, [], [], [], 10);
+    const motion = simulation.motions.get("ego")!;
+    expect(motion.positionAt(5)!.speed).toBe(0);
+    expect(motion.positionAt(8)!.speed).toBeGreaterThan(0);
+    const periods: FreezingPeriod[] = [];
+    editorPlaybackRisks(actors, 10, rules, simulation, undefined, periods);
+    expect(freezingTimerAt(periods, 5)).toBeDefined();
+    expect(freezingTimerAt(periods, 8)).toBeUndefined();
+  });
+
+  it("keeps an unavoidable rear-end collision when there is too little braking distance", () => {
+    expect(risk({}, 8, [], [ego, parked("too-close", 7.82)], { ...rules, ttc: false }))
+      .toMatchObject({ kind: "collision" });
   });
 });
 
