@@ -1,10 +1,10 @@
-.f4-header small, .f4-footnote {
+.f4-header small, .f4-notice {
   font-size: 13px;
   color: var(--scenario-muted);
   line-height: 1.5;
 }
 .f4-header h1 { font-size: clamp(22px, 3cqi, 30px); margin: 4px 0 0; outline: none; }
-.f4-footnote { text-align: center; font-size: 12px; }
+.f4-notice { margin: 0; padding: 12px 16px; border-radius: 10px; background: #fff4de; color: #804909; }
 .flow4 .f4-close { width: 40px; padding: 0; }
 .f4-meter { display: flex; align-items: center; gap: 12px; color: var(--series); }
 .f4-meter strong { min-width: 7ch; }

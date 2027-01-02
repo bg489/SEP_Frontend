@@ -21,7 +21,6 @@ import { Flow2Campaigns } from "./components/Flow2Campaigns";
 import { Flow3Campaigns } from "./components/Flow3Campaigns";
 import { Flow4Workspace } from "./components/Flow4Workspace";
 import { Flow5Workspace } from "./components/Flow5Workspace";
-import type { TestResult } from "./services/flow4Reports";
 import { rememberCampaign } from "./services/flow3Campaigns";
 import { TeamScenarioWorkspace } from "./components/TeamScenarioWorkspace";
 import { TeamOperationsWorkspace } from "./components/TeamOperationsWorkspace";
@@ -293,7 +292,7 @@ function AppContent() {
   const user = auth.user;
   const [profilePreview, setProfilePreview] = useState<DemoUser | null>(null);
   const [requestedPage, setPage] = useState<Page>();
-  const [reportPreview, setReportPreview] = useState<TestResult>();
+  const [reportPreview, setReportPreview] = useState<string>();
   const isTestEngineer = user?.role === "Test Engineer";
   const isAdmin = user?.role === "Administrator";
   const page = isTestEngineer && (!requestedPage || requestedPage === "overview") ? "campaigns"
@@ -1265,11 +1264,13 @@ function AppContent() {
                 onRun={id => { rememberCampaign(overviewAccount, id); navigate("execution"); }} />
             : <CampaignManagement key={overviewAccount} account={overviewAccount} onNotify={notify} />)}
           {isFlow5 && <Flow5Workspace key={overviewAccount} client={sagaTeamClient} onNotify={notify} />}
-          {isFlow4 && <Flow4Workspace key={overviewAccount} account={overviewAccount} onNotify={notify}
-            preview={reportPreview} onPreview={result => {
-              navigate(result ? "run-detail" : "effectiveness");
-              setReportPreview(result);
-            }} />}
+          {isFlow4 && (usesTeamBackend
+            ? <Flow4Workspace key={overviewAccount} client={sagaTeamClient} account={overviewAccount} userId={user.id}
+                onNotify={notify} preview={reportPreview} onPreview={campaignId => {
+                  navigate(campaignId ? "run-detail" : "effectiveness");
+                  setReportPreview(campaignId);
+                }} />
+            : <div className="cm-empty">{vi ? "Báo cáo cần kết nối API của backend nhóm." : "Reports require team backend API mode."}</div>)}
           {isFlow3 && !isFlow4 && (usesTeamBackend
             ? <Flow3Campaigns key={overviewAccount + page} client={sagaTeamClient} results={page === "run-detail"} account={overviewAccount} />
             : <div className="cm-empty">{vi ? "Chức năng này cần chế độ API của backend nhóm." : "This feature requires team backend API mode."}</div>)}
