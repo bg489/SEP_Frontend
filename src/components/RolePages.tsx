@@ -13,7 +13,6 @@ import {
 } from "../services/workflowStore";
 import { isAuthApiEnabled } from "../services/authConfig";
 import { api, isMockMode } from "../services/api";
-import { mockFeaturePages } from "../services/backendCapabilities";
 import type { AppDispatch, RootState } from "../app/store";
 import { carlaObstacleOptions, carlaPedestrians, carlaVehicles } from "../data/carlaVehicles";
 import { demoMapIds, mapChoiceIds, mapLabel } from "../data/mapNames";
@@ -211,7 +210,7 @@ export function RoleWelcome({
               <Icon name={card.icon} size={17} />
             </span>
             <span>
-              <b>{card.title}{!isMockMode && mockFeaturePages.includes(card.page) ? " · Mock" : ""}</b>
+              <b>{card.title}</b>
               <small>{card.detail}</small>
             </span>
             <Icon name="arrow-right" size={15} />

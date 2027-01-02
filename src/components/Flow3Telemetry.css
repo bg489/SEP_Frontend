@@ -87,35 +87,6 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.f3t-oracle dl > div, .f3t-oracle dd {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.f3t-oracle dl > div {
-  justify-content: space-between;
-  border-top: 1px solid #e6eee8;
-  font-size: 12px;
-  line-height: 1.4;
-  min-height: 37px;
-  padding: 5px 0;
-}
-.f3t-oracle dd { justify-content: flex-end; flex-wrap: wrap; text-align: right; font-size: 11px; }
-.f3t-oracle dt small { display: block; font-size: 10px; line-height: 1.35; }
-.f3t-oracle dd span { white-space: nowrap; }
-.f3t-oracle dd b {
-  border-radius: 6px;
-  font-size: 10px;
-  padding: 3px 6px;
-  color: #526d61;
-  font-weight: 600;
-  white-space: nowrap;
-  background: var(--scenario-surface);
-}
-.f3t-oracle [data-tone="clear"] b { color: #176442; background: #e1f5ea; }
-.f3t-oracle [data-tone="disabled"] b { color: #6d7270; background: #f0f2f1; }
-.f3t-oracle [data-tone="warning"] b { color: #85480a; background: #ffedc7; }
-.f3t-oracle [data-tone="danger"] b { color: #a52c33; background: #ffebeb; }
 
 .f3t-view { display: flex; min-width: 0; flex-direction: column; }
 .f3t-map {

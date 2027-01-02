@@ -30,8 +30,22 @@ the destination.
 Click an actor to set its speed for the whole route, even after seeking in
 the preview. Editing Ego sets its initial and target speeds together.
 Traffic lights, braking, lane changes and CARLA controllers can still change
-the actual speed. Old preview-only speed changes and NPC waypoints are
-ignored and removed the next time you save the draft.
+the actual speed.
+
+Scenario Management, Campaign Management and Run Campaign all replay a
+single saved Ego stop in older scenarios such as **Demo-Vehicle Freezing**.
+The time below the map marks when braking starts. Changing Ego's speed or
+redrawing its route replaces this stop. Other edits preserve it. This
+preview command has no effect on CARLA runs. Other obsolete speed profiles
+and NPC waypoints are ignored and removed on the next draft save.
+
+The 2D preview uses the normal CARLA BehaviorAgent's detection range for
+stopped vehicles in the same lane. Ego starts responding once the vehicle
+is in range and aims for a three-metre gap between bumpers. If Ego hits
+the queue, the Collision check records the impact and the resulting stop
+does not start a freezing timer. If Ego stops safely, playback continues
+past the TTC warning to the configured Vehicle Freezing threshold.
+These times are estimates and can differ from CARLA replay.
 
 Pause the preview at the desired time to add an event.
 
@@ -100,28 +114,40 @@ server running during a test. If the API runs elsewhere, set
    verdict appears at the last scored tick of the CARLA recording.
    Video can finish uploading after the verdict. Retry if needed.
 
+Scenario previews and the campaign picker load the active Oracle. A campaign
+keeps the version assigned at creation for ranking, execution and replay.
+If the configuration is unavailable, refresh the preview to retry. New Oracle
+versions link TTC to Collision at 1.5 seconds and turn off Speeding and Sync Missed.
+The five visible checks use the same labels across the editor and Run Campaign.
+
 **Potential Violation** shows only **Last Run** when the same scenario version
 has a previous result. Otherwise it shows the current prediction. **Real
-Violation** shows only the first failure. TTC stays in the Oracle panel.
+Violation** shows only the first failure. TTC is an advisory warning.
 
 The desktop client stops the current scenario on its first enabled failing check,
 then continues the campaign. A continuous stop after warmup outside the goal
-radius fails when it exceeds the configured duration. A red light controlling
-Ego or a stopped actor ahead resets the timer. Both Ego and the actor must
-move at less than 0.1 m/s for a blocked stop. The actor must be within 15 m
-and in the same lane. Across road boundaries, the Oracle uses a maximum
-lateral offset of 1.75 m relative to Ego's heading. The 2D preview uses this
-offset because its paths have no CARLA lane IDs. Timing starts from zero
-when the light and the path are clear. The car continues through
+radius fails when it exceeds the configured duration. The timer runs while
+Ego moves at less than 0.1 m/s, including when another vehicle blocks the
+path. A red light controlling Ego, a stationary pedestrian or a static
+obstacle blocking the lane resets the timer. The Oracle panel shows
+**Counting** and the elapsed stop time until the first tick over the limit.
+The car continues through
 the Oracle radius until its centre reaches the flag or crosses the finish line
 on the final approach within the scenario's goal tolerance. Running out of
-time before reaching the finish fails the enabled route check.
+time before reaching the finish fails the enabled route check unless Ego
+is stopped behind a scripted actor on the last scored tick. In that case,
+Route incomplete is a warning and Vehicle freezing can still fail. Both
+Ego and the actor must move at less than 0.1 m/s for the route warning.
+The actor must be within 15 m ahead in the same lane. Across road boundaries,
+the Oracle uses a maximum lateral offset of 1.75 m relative to Ego's heading.
+A background actor does not exempt a timeout.
 The client checks the front bumper
 at the controlled lane and confirms a red-light violation after another 8 m
-on red. These stopping rules apply to runs claimed by this local client.
-Other workers keep their own stopping rules. The API can classify a timeout
-behind a scripted actor as a warning. Flow 3 still counts that timeout as
-Route incomplete. Flow 3 uses the recorded ticks in the table, counts,
+on red. The desktop client and `Start-ASX-Worker.bat` both use
+`Backend/tools/campaign_checks.py` and the campaign's assigned Oracle.
+Use matching frontend and backend checkouts. The standalone recorder can
+continue capturing video after a violation. Ticks marked `post_stop` are
+excluded from scoring. Flow 3 uses the recorded ticks in the table, counts,
 and Last Run. **FAIL · Telemetry** identifies a measured failure in Review.
 When the official verdict differs, the panel also shows the saved verdict.
 A crossing with an unknown subsequent light phase stays

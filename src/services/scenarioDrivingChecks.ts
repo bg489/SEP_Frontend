@@ -24,14 +24,14 @@ type Simulation = Pick<ReturnType<typeof scenarioSimulation>, "motions" | "state
 const facingLightM = 30; // carla_recorder.py checks the next light along the route
 const epsilon = 1e-7;
 
-function blockedAt(ego: Pose, at: number, actors: readonly CanvasActor[], simulation: Simulation) {
-  return actors.some(actor => {
-    if (actor.kind === "ego") return false;
-    const pose = simulation.motions.get(actor.id)?.positionAt(at);
-    if (!pose) return false;
-    const speedMs = actor.kind === "pedestrian" ? pose.speed : pose.speed / 3.6;
-    return stoppedAhead(ego, pose, speedMs, "preview");
-  });
+/** Inclusive runs of eligible ticks before the first freezing violation. */
+export interface FreezingPeriod { startTick: number; endTick: number }
+
+export function freezingTimerAt(periods: readonly FreezingPeriod[], time: number) {
+  const tick = Math.floor(time * previewHz + epsilon);
+  const period = periods.findLast(item => item.startTick <= tick);
+  if (!period || tick > period.endTick) return;
+  return { since: period.startTick / previewHz, seconds: (tick - period.startTick) / previewHz };
 }
 
 // CARLA ScenarioRunner's RunningRedLightTest checks the vehicle tail against
@@ -52,7 +52,7 @@ function boundedYaw(from: number, to: number, limit: number) {
 
 /** Run once per timeline edit, independent of frame rate, scrubbing or pauses. */
 export function firstDrivingRisk(actors: readonly CanvasActor[], duration: number, rules: DrivingRules,
-  simulation: Simulation, markings?: SolidMarkings): DrivingRisk | null {
+  simulation: Simulation, markings?: SolidMarkings, freezingPeriods?: FreezingPeriod[]): DrivingRisk | null {
   const ego = actors.find(actor => actor.kind === "ego");
   if (!ego || ego.path.length < 2 || duration <= 0) return null;
   const motion = simulation.motions.get(ego.id);
@@ -60,6 +60,8 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
   const stripes = rules.laneInvasion ? markings : undefined;
   if (!motion?.segments.length || (!stripes && !rules.freezing && (!rules.redLight || !stops.length))) return null;
 
+  // CARLA records bicycles as vehicles. Only pedestrians can interrupt the stop timer here.
+  const pedestrians = actors.filter(actor => actor.kind === "pedestrian");
   const extent = motion.segments[0].size[0];
   const yawPerMetre = Math.tan(35 * Math.PI / 180) * 180 / (Math.PI * 1.2 * extent);
   const goal = ego.path[ego.path.length - 1];
@@ -74,7 +76,7 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
   let footprint = previous;
   let next = 0;
   let pending: { stop: SignalStop; entry: Pose; crossed: boolean } | undefined;
-  let stillSinceTick: number | undefined;
+  let still: FreezingPeriod | undefined;
 
   for (let tick = startTick; previous && tick <= endTick; tick++) {
     const at = tick / previewHz;
@@ -125,14 +127,21 @@ export function firstDrivingRisk(actors: readonly CanvasActor[], duration: numbe
     const stop = passed && passed.distance >= pose.distance - epsilon ? passed : stops[next];
     if (tick >= warmupTicks && rules.freezing && speed < stillSpeedMs && mapDistance(pose, goal) > rules.routeGoalToleranceM &&
         !(stop && stop.distance - pose.distance <= facingLightM && simulation.stateAt(stop.signal, at).color === "red") &&
-        !blockedAt(pose, at, actors, simulation)) {
-      // Subtract integer ticks so equality with a fractional threshold stays exact.
-      stillSinceTick ??= tick;
-      const stillFor = (tick - stillSinceTick) / previewHz;
+        !pedestrians.some(actor => {
+          const walker = simulation.motions.get(actor.id)?.positionAt(at);
+          return walker && stoppedAhead(pose, walker, walker.speed, "preview");
+        })) {
+      // Record short stops too, even when they never reach the failure threshold.
+      if (!still) {
+        still = { startTick: tick, endTick: tick };
+        freezingPeriods?.push(still);
+      }
+      const stillFor = (tick - still.startTick) / previewHz;
       if (stillFor > rules.freezingMaxStillS) {
         return { kind: "freezing", at, actorId: ego.id, stillFor };
       }
-    } else stillSinceTick = undefined;
+      still.endTick = tick;
+    } else still = undefined;
     previous = pose;
   }
   return null;

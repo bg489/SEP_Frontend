@@ -99,7 +99,7 @@ class BrowserApi {
       status: 'Draft', progress: 0, passRate: 0, failedRuns: 0, estimatedDuration: '2 min',
       owner: 'Browser tester', createdAt: timestamp, startedAt: null, runCount: 0,
       ...(this.acceptCampaignRunSettings ? { iterations: input.iterations, baseSeed: input.baseSeed } : {}),
-      oracleConfigId: input.oracleConfigId,
+      oracleConfigId: input.oracleConfigId ?? (input.strategy === 'flow2_v1' ? 'pinned-2' : undefined),
       sut: { type: input.sutType ?? 'behavior_agent', behavior: input.sutBehavior ?? 'normal', carlaVersion: input.sutCarlaVersion ?? '0.9.16' },
       scenarioVersionIds: input.scenarioVersionIds,
       scenarios: input.scenarioVersionIds.map((versionId, sortOrder) => {
@@ -155,7 +155,10 @@ class BrowserApi {
       if (path === '/api/v1/reference/scenario-templates') return reply([{ key: 'lead_vehicle_brake', title: 'Lead vehicle braking', summary: 'A lead vehicle brakes ahead.', category: 'following', mapName: 'Town01', eventTypes: ['lead_vehicle_brake'], reference: null }]);
       if (path === '/api/v1/tags') return reply([{ name: 'rain', scenarioCount: 1, activeScenarioCount: 1 }]);
       if (path === '/api/v1/prioritization/strategies') return reply([{ id: 'proposed_failure_history', label: 'Failure history', description: 'Failure history strategy' }, { id: 'random_baseline', label: 'Random baseline', description: 'Seeded random order' }]);
-      if (path === '/api/v1/oracle-configs') return reply([]);
+      if (path === '/api/v1/oracle-configs') return reply([{
+        id: '00000000-0000-4000-8000-000000000001', version: 1, name: 'Oracle', isActive: true,
+        disabledChecks: ['speeding', 'sync_missed'], ttcThresholdS: 2, freezingMaxStillS: 10, routeGoalToleranceM: 5,
+      }]);
     if (path === '/api/v1/workers' && method === 'GET') return reply([]);
     if (/^\/api\/v1\/runs\/[^/]+\/progress$/.test(path) && method === 'GET') return reply({ runId: path.split('/')[4], status: 'Running', updatedAt: null, progress: null });
       if (path === '/api/v1/scenarios') {

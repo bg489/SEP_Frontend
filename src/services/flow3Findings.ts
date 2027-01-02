@@ -1,7 +1,7 @@
 import { observedChecks, thresholdFindings, type Check, type Frame, type Recording, type ThresholdFindings } from "./flow3Telemetry";
 import { scenarioSignals, signalStops, type TrafficSignal } from "./scenarioSignals";
 import { mapDistance } from "./teamMapGeometry";
-import type { OracleConfig } from "./teamOperations";
+import type { OracleConfig, RunResult } from "./teamOperations";
 import { isOracleCheckEnabled } from "./teamScenarioOracle";
 
 export type TimedFinding = { check: string; at: number };
@@ -58,9 +58,10 @@ function crossing(data: Recording, signals: TrafficSignal[]) {
   }
 }
 
-export function telemetryFindings(data: Recording, config: OracleConfig | undefined, town: string): Findings {
+export function telemetryFindings(data: Recording, config: OracleConfig | undefined, town: string,
+  evaluation?: RunResult["evaluations"][number]): Findings {
   if (!config || !data.header) return {};
-  const findings: Findings = thresholdFindings(data, config);
+  const findings: Findings = thresholdFindings(data, config, evaluation);
   findings.detected = observedChecks(data, config, findings);
   if (isOracleCheckEnabled(config, "red_light")) {
     const time = findings.detected.red_light;

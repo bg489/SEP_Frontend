@@ -60,9 +60,12 @@ it("never offers samples when the live catalog fails, and retries in Vietnamese"
 });
 
 it("previews the selected execution package read-only using server map points and preserves form state", async () => {
+  let loaded = false;
   const request = vi.fn(async (path: string): Promise<unknown> => {
     if (path.startsWith("/api/v1/campaigns/available-scenarios?")) return { ...first, totalPages: 1 };
-    if (path === "/api/v1/oracle-configs") return [];
+    if (path === "/api/v1/oracle-configs") return loaded ? [
+      { id: "active", isActive: true, disabledChecks: [], ttcThresholdS: 1.5, freezingMaxStillS: 20, routeGoalToleranceM: 15 },
+    ] : [];
     if (path === "/api/v1/scenario-versions/version-4/execution-package") return {
       scenarioVersionId: "version-4", runnable: true, resolvedContent: {
         map: { name: "Town10HD" }, execution: { timeout_s: 37 }, ego_vehicle: { target_speed_kmh: 41 },
@@ -82,6 +85,10 @@ it("previews the selected execution package read-only using server map points an
   fireEvent.click(screen.getByRole("button", { name: "Preview Zebra" }));
   const slider = await screen.findByRole("slider", { name: "Preview time" });
   expect(slider).toHaveAttribute("max", "37");
+  expect(slider).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("A valid Oracle is required");
+  loaded = true;
+  fireEvent.click(screen.getByRole("button", { name: "Retry Oracle" }));
   await waitFor(() => expect(slider).toBeEnabled());
   expect(view.container.querySelector(".rc-marker")).toBeDisabled();
   expect(view.container.querySelector(".rc-marker")).toHaveTextContent("41 km/h");

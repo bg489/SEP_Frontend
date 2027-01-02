@@ -1,7 +1,7 @@
 import { collisionTime, RunTelemetryIdentityError } from "./runTelemetry";
 import type { TeamApiClient } from "./teamContracts";
 import { mapDistance, type MapPoint } from "./teamMapGeometry";
-import { operationsApi, type OracleConfig, type RunProgress } from "./teamOperations";
+import { operationsApi, type OracleConfig, type RunProgress, type RunResult } from "./teamOperations";
 import { isOracleCheckEnabled } from "./teamScenarioOracle";
 import { stillSpeedMs, stoppedAhead } from "./vehicleFreezing";
 
@@ -34,6 +34,7 @@ export interface Frame {
   distance?: number;
   ttc?: number;
   blocker?: { id: number; distance: number; scripted: boolean };
+  nonVehicleBlocker?: { id: number; distance: number };
 }
 export interface Recording {
   header?: Header;
@@ -53,12 +54,16 @@ function frameFromTick(header: Header, tick: Tick): Frame {
   const egoSpeed = speed(ego);
   let ttc: number | undefined;
   let blocker: Frame["blocker"];
+  let nonVehicleBlocker: Frame["nonVehicleBlocker"];
   for (const actor of actors) {
     if (!validMotion(actor) || !validPoint(actor.extent)) throw new Error("Invalid actor");
     const time = collisionTime(ego, actor, radius(header.ego_extent) + radius(actor.extent));
     if (time !== null && (ttc === undefined || time < ttc)) ttc = time;
     if (egoSpeed < stillSpeedMs && stoppedAhead(ego, actor, speed(actor))) {
       const distance = mapDistance(actor, ego);
+      // A pedestrian or static obstacle still interrupts freezing, even alongside a scripted car.
+      if (actor.type !== "vehicle" && (!nonVehicleBlocker || distance < nonVehicleBlocker.distance))
+        nonVehicleBlocker = { id: actor.id, distance };
       // Prefer a scenario actor over background traffic, then break ties
       // independently of the order in which CARLA reported the actors.
       const scripted = Object.values(header.scripted_actors ?? {}).includes(actor.id);
@@ -68,7 +73,7 @@ function frameFromTick(header: Header, tick: Tick): Frame {
     }
   }
   return {
-    t: tick.t, ego, speed: egoSpeed * 3.6, actors, ttc, blocker,
+    t: tick.t, ego, speed: egoSpeed * 3.6, actors, ttc, blocker, nonVehicleBlocker,
     light: tick.traffic_light, signals: tick.signals, signalId: tick.signal_id,
     acceleration: Number.isFinite(ego.ax) && Number.isFinite(ego.ay) ? Math.hypot(ego.ax!, ego.ay!) : undefined,
     limit: header.route_speed_limit_kmh ?? ego.speed_limit_kmh,
@@ -165,21 +170,29 @@ type Stop = { start: number; duration: number };
 export interface ThresholdFindings {
   stop?: Stop;
   freezeDetectedAt?: number;
-  stoppedFor?: number[];
+  stoppedFor?: (number | undefined)[];
   incompleteAt?: number;
+  blockedTimeout?: boolean;
 }
 
 // Apply the pinned Oracle thresholds to the same pre-stop ticks for live and replay.
-export function thresholdFindings(data: Recording, config: OracleConfig): ThresholdFindings {
+export function thresholdFindings(data: Recording, config: OracleConfig,
+  evaluation?: RunResult["evaluations"][number]): ThresholdFindings {
   const findings: ThresholdFindings = {};
-  const distance = data.frames.at(-1)?.distance;
+  const last = data.frames.at(-1);
   if (data.end && isOracleCheckEnabled(config, "route_incomplete")) {
     const { outcome, t } = data.end;
-    // The worker can time out on the final approach, inside the Oracle radius.
-    // Only a completed run can rely on its final distance for the route check.
-    if (outcome === "TIMED_OUT" ||
-        (outcome === "COMPLETED" && distance != null && distance > config.routeGoalToleranceM))
+    if (outcome === "TIMED_OUT") {
+      // Only the route check uses the scripted blocker on the last scored tick.
+      // Older recordings may lack the actor ID mapping.
+      const savedWarning = evaluation?.violations.some(v => v.check === "route_incomplete" &&
+        v.severity?.toUpperCase() === "WARNING" &&
+        (v.details as { reason?: string } | null)?.reason === "blocked_by_scenario_actor");
+      if (last?.blocker?.scripted || savedWarning) findings.blockedTimeout = true;
+      else findings.incompleteAt = t;
+    } else if (outcome === "COMPLETED" && last?.distance != null && last.distance > config.routeGoalToleranceM) {
       findings.incompleteAt = t;
+    }
   }
   if (!isOracleCheckEnabled(config, "freezing")) return findings;
   let current: Stop | undefined;
@@ -187,10 +200,10 @@ export function thresholdFindings(data: Recording, config: OracleConfig): Thresh
   findings.stoppedFor = data.frames.map(frame => {
     // Older recordings may identify Ego's light only through signal_id.
     const light = frame.light ?? (frame.signalId && frame.signals?.[frame.signalId]);
-    if (frame.blocker || light === "red" || frame.speed >= stillSpeedMs * 3.6 || frame.t < warmup ||
+    if (frame.nonVehicleBlocker || light === "red" || frame.speed >= stillSpeedMs * 3.6 || frame.t < warmup ||
         (frame.distance != null && frame.distance <= config.routeGoalToleranceM)) {
       current = undefined;
-      return 0;
+      return undefined;
     }
     current ??= { start: frame.t, duration: 0 };
     current.duration = frame.t - current.start;

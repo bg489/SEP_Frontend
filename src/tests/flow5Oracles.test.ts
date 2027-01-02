@@ -5,21 +5,23 @@ import type { AdminOracle } from "../services/teamAdministration";
 const draft = { ...newDraft(), name: "  Town driving  " };
 const active: AdminOracle = {
   ...draft, name: "Default", version: 2, id: "v2", isActive: true, createdAt: "2026-12-30T08:00:00Z",
-  description: null, speedingToleranceKmh: 0, speedingMinDurationS: 4,
+  description: null, ttcThresholdS: 2.5, speedingToleranceKmh: 0, speedingMinDurationS: 4,
   disabledChecks: ["speeding", "sync_missed", "collision"],
 };
 const saved: AdminOracle = {
-  ...active, name: "Town driving", id: "v3", version: 3, isActive: false, disabledChecks: ["sync_missed", "speeding"],
+  ...active, name: "Town driving", id: "v3", version: 3, isActive: false, ttcThresholdS: 1.5,
+  disabledChecks: ["sync_missed", "speeding"],
 };
 const client = () => ({ request: vi.fn(), download: vi.fn() });
 
 describe("Flow 5 Oracle configuration", () => {
-  it("counts only the six visible rules, supporting both API switch formats", () => {
-    expect(enabledCount(active)).toBe(5);
-    expect(enabledCount(newDraft())).toBe(6);
-    expect(enabledCount(saved)).toBe(6);
+  it("counts only the five visible rules, supporting both API switch formats", () => {
+    expect(enabledCount(active)).toBe(4);
+    expect(enabledCount(newDraft())).toBe(5);
+    expect(enabledCount(saved)).toBe(5);
+    expect(enabledCount({ ...saved, disabledChecks: ["ttc"] })).toBe(5);
     const older = { ...active, disabledChecks: undefined, enabledChecks: ["ttc", "speeding"] };
-    expect(enabledCount(older)).toBe(1);
+    expect(enabledCount(older)).toBe(0);
     expect(isDisabled(older, "freezing")).toBe(true);
     expect(isDisabled(older, "ttc")).toBe(false);
   });
@@ -44,28 +46,63 @@ describe("Flow 5 Oracle configuration", () => {
     expect(settings.disabledChecks).toEqual(["red_light"]);
   });
 
-  it("turns off both hidden rules even when the active version enabled them", async () => {
+  it("turns off speeding and sync_missed even when the active version enabled them", async () => {
     const api = client();
     await createVersion(api, draft, { ...active, disabledChecks: ["future_rule"] });
     expect(JSON.parse(api.request.mock.calls[0][1].body).disabledChecks).toEqual(["speeding", "sync_missed", "future_rule"]);
     await createVersion(api, draft, { ...active, disabledChecks: undefined, enabledChecks: ["speeding"] });
     expect(JSON.parse(api.request.mock.calls[1][1].body).disabledChecks).toEqual(["speeding", "sync_missed"]);
-    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: ruleIds }, draft, active)).toBe(true);
+    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: [...ruleIds, "ttc"] }, draft, active)).toBe(true);
   });
 
-  it("uses backend defaults for the first version and accepts inclusive limits with all visible switches off", async () => {
+  it("enables TTC at 1.5 seconds with Collision even if the previous version disabled it", async () => {
     const api = client();
-    await createVersion(api, { ...draft, disabledChecks: [...ruleIds], ttcThresholdS: 60,
+    const previous = { ...active, disabledChecks: ["ttc", "future_rule"] };
+    const staleDraft = { ...draft, ttcThresholdS: 4 };
+    await createVersion(api, staleDraft, previous);
+    expect(JSON.parse(api.request.mock.calls[0][1].body)).toMatchObject({
+      ttcThresholdS: 1.5, disabledChecks: ["speeding", "sync_missed", "future_rule"],
+    });
+    expect(previous.disabledChecks).toEqual(["ttc", "future_rule"]);
+    expect(confirmedVersion({ ...saved, disabledChecks: ["speeding", "sync_missed", "ttc"] }, draft, active)).toBe(false);
+    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks: ruleIds }, draft, active)).toBe(false);
+    expect(confirmedVersion({ ...saved, ttcThresholdS: 4 }, staleDraft, active)).toBe(false);
+  });
+
+  it("follows the Collision switch for hidden TTC without changing saved versions", async () => {
+    const api = client();
+    const settings = { ...newDraft(), name: saved.name };
+    settings.disabledChecks.push("collision");
+    expect(isDisabled(settings, "ttc")).toBe(true);
+    expect(isDisabled(active, "ttc")).toBe(false);
+    await createVersion(api, settings, active);
+    expect(JSON.parse(api.request.mock.calls[0][1].body)).toMatchObject({
+      ttcThresholdS: 1.5, disabledChecks: ["collision", "ttc", "speeding", "sync_missed"],
+    });
+    expect(settings.disabledChecks).toEqual(["collision"]);
+    const bothOff = { ...saved, disabledChecks: ["speeding", "sync_missed", "collision", "ttc"] };
+    expect(confirmedVersion(bothOff, settings, active)).toBe(true);
+    expect(confirmedVersion({ ...saved, disabledChecks: active.disabledChecks }, settings, active)).toBe(false);
+    const enabledChecks = ruleIds.filter(id => id !== "collision");
+    expect(confirmedVersion({ ...saved, disabledChecks: undefined, enabledChecks }, settings, active)).toBe(true);
+    settings.disabledChecks = [];
+    expect(isDisabled(settings, "ttc")).toBe(false);
+    await createVersion(api, settings, bothOff);
+    expect(JSON.parse(api.request.mock.calls[1][1].body).disabledChecks).toEqual(["speeding", "sync_missed"]);
+  });
+
+  it("disables TTC for the first version with all visible switches off", async () => {
+    const api = client();
+    await createVersion(api, { ...draft, disabledChecks: [...ruleIds],
       routeGoalToleranceM: 100, freezingMaxStillS: 3600 });
     expect(JSON.parse(api.request.mock.calls[0][1].body)).toMatchObject({
-      name: "Town driving", speedingToleranceKmh: 5, speedingMinDurationS: 2,
-      disabledChecks: [...ruleIds, "speeding", "sync_missed"],
+      name: "Town driving", ttcThresholdS: 1.5, speedingToleranceKmh: 5, speedingMinDurationS: 2,
+      disabledChecks: [...ruleIds, "ttc", "speeding", "sync_missed"],
     });
   });
 
   it.each([
     { name: "     " }, { name: "x".repeat(121) },
-    { ttcThresholdS: 0 }, { ttcThresholdS: 60.01 },
     { routeGoalToleranceM: -1 }, { routeGoalToleranceM: 101 },
     { freezingMaxStillS: NaN }, { freezingMaxStillS: 3601 },
   ])("rejects invalid Oracle inputs before POST %o", async changes => {

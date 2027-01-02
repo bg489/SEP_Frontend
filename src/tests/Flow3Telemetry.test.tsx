@@ -32,23 +32,27 @@ const renderRun = (client: TeamApiClient, live: boolean, result?: RunResult) => 
 );
 
 describe("Flow 3 live telemetry and replay", () => {
-  it("follows the opaque cursor and shows measured motion, solid markings and TTC separately from disabled checks", async () => {
+  it("follows the opaque cursor and promotes enabled violations among the five visible checks", async () => {
     const request = vi.fn().mockResolvedValueOnce({ records: [header, tick(0)], next: 686 })
       .mockResolvedValueOnce({ next: 1829, records: [tick(2, 4),
         { ...collision, type: "red_light" }, { ...collision, type: "lane_invasion", markings: ["SolidSolid"] }, ...tail, end] });
     const { container } = renderRun({ request, download: vi.fn() }, true);
-    await screen.findByText("0.60 s");
+    await screen.findByText("walker1 · 0.0");
+    await waitFor(() => expect(container.querySelector('[data-check="lane_invasion"]')).toHaveTextContent("Detected"));
     expect(request.mock.calls.map(c => c[0])).toEqual([0, 686].map(n => `/api/v1/flow3/runs/${run.id}/live?after=${n}`));
     expect(screen.getByText("18.0")).toBeInTheDocument();
     expect(screen.getByText("5.00")).toBeInTheDocument();
     expect(screen.getByText(/Provisional/)).toBeInTheDocument();
     expect(screen.getByText("walker1 · 0.0")).toBeInTheDocument();
     expect(container.querySelector("image")).toHaveAttribute("href", "/scenario-assets/map/Town03.jpg");
-    expect(container.querySelector('[data-check="ttc"]')).toHaveTextContent("Warning");
-    expect(container.querySelector('[data-check="lane_invasion"]')).toHaveTextContent("Detected");
+    expect(container.querySelector(".team-oracle-version")).toHaveTextContent("NameRoad safetyVersion5");
+    expect(container.querySelectorAll(".f3t-oracle [data-check]")).toHaveLength(5);
+    expect(container.querySelector('[data-check="ttc"]')).toBeNull();
+    expect(Array.from(container.querySelectorAll('.oracle-readings [data-tone="danger"]'),
+      row => row.getAttribute("data-check"))).toEqual(["route_incomplete", "lane_invasion"]);
     expect(container.querySelector('[data-check="collision"]')).toHaveTextContent("Monitoring");
-    expect(container.querySelector('[data-check="red_light"]')).toHaveTextContent("Off");
-    expect(container.querySelector('[data-check="speeding"]')).toHaveTextContent("Detected");
+    expect(container.querySelector('[data-check="red_light"]')).toHaveTextContent("Disabled");
+    expect(container.querySelector('[data-check="speeding"]')).toBeNull();
     expect(screen.queryByRole("slider")).toBeNull();
   });
 
@@ -60,7 +64,7 @@ describe("Flow 3 live telemetry and replay", () => {
     await screen.findByText("Worker snapshot · Ego only");
     expect(screen.getByText("25.0")).toBeInTheDocument();
     expect(container.querySelector(".f3t-info dl > div:nth-child(2) dd")).toHaveTextContent("—");
-    expect(container.querySelector('[data-check="ttc"]')).toHaveTextContent("—");
+    expect(container.querySelector('[data-check="ttc"]')).toBeNull();
     expect(screen.queryByText("Walker")).toBeNull();
   });
 
@@ -168,7 +172,7 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(screen.queryByRole("slider")).toBeNull();
   });
 
-  it("uses only events and threshold crossings reached by the cursor and the current frame's TTC", async () => {
+  it("sorts visible events by time while retaining readings from legacy configurations", async () => {
     const result = { runId: run.id, campaignId: campaign.id, evaluations: [{
       oracleConfigId: oracle.id, verdict: "FAIL", violations: [
         { check: "speeding", severity: "FAILING", t: 0, durationS: 1.05, details: { detected_at_s: 1.05 } },
@@ -204,23 +208,26 @@ describe("Flow 3 live telemetry and replay", () => {
       { check: "lane_invasion", at: 2.5 }, { check: "red_light", at: 3 },
     ]));
     seek(1);
-    expect(row("ttc")).toHaveTextContent("1.20 s");
-    expect(row("ttc")).toHaveTextContent("Warning");
-    expect(row("speeding")).toHaveTextContent("Clear");
+    const first = () => container.querySelector(".oracle-readings > div:first-child");
+    expect(row("ttc")).toBeNull();
+    expect(row("speeding")).toBeNull();
     seek(1.05);
-    expect(row("speeding")).toHaveTextContent("Detected");
+    expect(row("speeding")).toBeNull();
     expect(row("collision")).toHaveTextContent("Clear");
     seek(2.15);
     expect(row("collision")).toHaveTextContent("Detected");
     expect(row("lane_invasion")).toHaveTextContent("Clear");
     seek(2.5);
+    expect(first()).toBe(row("lane_invasion"));
     expect(row("lane_invasion")).toHaveTextContent("Detected");
     expect(row("red_light")).toHaveTextContent("Clear");
     seek(3);
+    expect(first()).toBe(row("red_light"));
     expect(row("red_light")).toHaveTextContent("Detected");
     seek(4);
-    expect(row("ttc")).toHaveTextContent("Clear");
+    expect(row("ttc")).toBeNull();
     seek(0);
+    expect(first()).toBe(row("collision"));
     expect(container.querySelector(".f3t-oracle")).not.toHaveTextContent(/Detected|FAIL|Warning|0.01 s/);
     expect(onFindings).toHaveBeenCalledTimes(1);
   });
@@ -258,14 +265,55 @@ describe("Flow 3 live telemetry and replay", () => {
     expect(container.querySelectorAll('[data-tone="danger"]')).toHaveLength(1);
   });
 
-  it("shows the blocking actor without a freezing failure at timeout", async () => {
+  const blockedTick = (t: number) => ({ ...tick(t, 0, 0), actors: [{ ...actor, type: "vehicle", id: 14 }] });
+  const blockedHeader = { ...header, scripted_actors: { npc_1: 14 } };
+
+  it("retains the map without guessing rules when a pinned Oracle is missing", async () => {
+    const request = vi.fn().mockResolvedValue({ next: 1010, records: [blockedHeader, blockedTick(1), blockedTick(4),
+      { ...end, outcome: "TIMED_OUT", t: 4 }] });
+    const client = { request, download: vi.fn() };
+    const { container } = render(<LocaleContext.Provider value={{ locale: "en", setLocale: vi.fn() }}>
+      <Flow3Telemetry client={client} run={run} campaign={campaign} oracle={{ ...oracle, id: "other" }} live />
+    </LocaleContext.Provider>);
+    await screen.findByText("npc_1 · 0.0");
+    expect(screen.getByText(/Campaign Oracle unavailable/)).toBeInTheDocument();
+    expect(container.querySelector(".oracle-readings")).toBeNull();
+    expect(container.querySelector(".f3t-oracle")).not.toHaveTextContent("FAIL");
+  });
+
+  it("counts a stop behind a vehicle through the exact threshold", async () => {
+    const request = vi.fn().mockResolvedValue({ next: 1010, records: [blockedHeader, blockedTick(1), blockedTick(3)] });
+    const { container } = renderRun({ request, download: vi.fn() }, true);
+    await screen.findByText(/Stopped 2.00 s/);
+    const row = container.querySelector('[data-check="freezing"]');
+    expect(container.querySelector(".oracle-readings > div:first-child")).toBe(row);
+    expect(row).toHaveTextContent("Blocked by npc_1");
+    expect(row).toHaveTextContent("Counting");
+    expect(row).toHaveAttribute("data-tone", "warning");
+    expect(row).not.toHaveTextContent("FAIL");
+  });
+
+  it("fails a blocked stop past the threshold even with a route warning", async () => {
+    const request = vi.fn().mockResolvedValue({ next: 1010, records: [blockedHeader, blockedTick(1), blockedTick(4),
+      { ...end, outcome: "TIMED_OUT", t: 4 }] });
+    const { container } = renderRun({ request, download: vi.fn() }, true);
+    await screen.findByText(/Blocked by npc_1/);
+    const row = container.querySelector('[data-check="freezing"]');
+    expect(row).toHaveTextContent("FAIL");
+    expect(row).toHaveAttribute("data-tone", "danger");
+    expect(row).toHaveTextContent("3.00 s");
+    expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("Warning");
+  });
+
+  it("still waits behind a pedestrian with a separate route warning", async () => {
     const request = vi.fn().mockResolvedValue({ next: 1010, records: [header, tick(1, 0, 0), tick(4, 0, 0),
       { ...end, outcome: "TIMED_OUT", t: 4 }] });
     const { container } = renderRun({ request, download: vi.fn() }, true);
     await screen.findByText(/Blocked by walker1/);
     const row = container.querySelector('[data-check="freezing"]');
     expect(row).toHaveTextContent("Blocked by walker1");
+    expect(row).toHaveTextContent("Waiting");
     expect(row).not.toHaveTextContent(/FAIL|Stopped/);
-    expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("FAIL");
+    expect(container.querySelector('[data-check="route_incomplete"]')).toHaveTextContent("Warning");
   });
 });

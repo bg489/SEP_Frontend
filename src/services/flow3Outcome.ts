@@ -2,7 +2,7 @@ import type { TeamApiClient } from "./teamContracts";
 import { operationsApi, type OracleConfig, type RunResult, type TeamRun } from "./teamOperations";
 import { firstFailure, verdict } from "./flow3Campaigns";
 import { isOracleCheckEnabled } from "./teamScenarioOracle";
-import { loadRecording, observedChecks } from "./flow3Telemetry";
+import { loadRecording, observedChecks, thresholdFindings } from "./flow3Telemetry";
 
 export interface Flow3Outcome {
   state: string;
@@ -25,7 +25,7 @@ async function readOutcome(client: TeamApiClient, run: TeamRun, config?: OracleC
   const failure = firstFailure(evaluation, config);
   const saved = { state, result, failure };
   // Recheck legacy early stops and timeouts against their pinned thresholds.
-  // Waiting behind a stopped actor cannot establish a freezing failure.
+  // A blocked route warning can coexist with a freezing failure.
   if (!config || state !== "PASS" || evaluation?.verdict !== "PASS") return saved;
   const timeout = result.outcome === "TIMED_OUT" || run.status === "TimedOut";
   if (!timeout && result.outcome !== "STOPPED_ON_VIOLATION") return saved;
@@ -33,7 +33,8 @@ async function readOutcome(client: TeamApiClient, run: TeamRun, config?: OracleC
     return saved;
   const data = await loadRecording(client, run.id, new AbortController().signal).catch(() => undefined);
   if (!data?.frames.length || data.end?.outcome !== result.outcome) return { ...saved, unavailable: true };
-  const measured = Object.entries(observedChecks(data, config)).map(([check, at]) => ({ check, at }));
+  const thresholds = thresholdFindings(data, config, evaluation);
+  const measured = Object.entries(observedChecks(data, config, thresholds)).map(([check, at]) => ({ check, at }));
   const detected = firstFailure(undefined, config, measured);
   return detected ? { state: "FAIL", failure: detected, result } : saved;
 }

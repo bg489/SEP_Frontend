@@ -57,20 +57,6 @@
 .f3p-details dt, .f3p-details dd { margin: 0; }
 .f3p-readings dt { color: var(--preview-muted); font-size: 11px; }
 .f3p-readings dd { font-weight: 650; margin-top: 2px; font-size: 14px; }
-.f3p-details .f3p-rules { margin: 8px 0 0; }
-.f3p-rules > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 0;
-  border-top: 1px solid var(--preview-line);
-}
-.f3p-rules dd { font-weight: 600; text-align: right; font-size: 11px; color: var(--preview-accent); }
-.f3p-rules small { display: block; font-size: 10.5px; }
-.f3p-rules dt small, .f3p-rules [data-state="muted"] dd { color: var(--preview-muted); }
-.f3p-rules [data-state="risk"] dd { color: #b02a39; }
-.f3p-rules [data-state="warning"] dd { color: #925205; }
 .f3p-details p {
   font-size: 11px;
   margin: 4px 0 0;

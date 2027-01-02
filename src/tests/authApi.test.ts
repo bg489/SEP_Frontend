@@ -15,8 +15,13 @@ describe("account API contract", () => {
     request.mockResolvedValue(session());
     const result = await authApi.login({ email: " user@example.com ", password: "unchanged password" });
     expect(request).toHaveBeenCalledWith("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ email: "user@example.com", password: "unchanged password" }) }, false);
-    expect(result.user).toEqual({ name: "Backend User", email: "user@example.com", role: "Test Engineer" });
+    expect(result.user).toEqual({ id: user.id, name: "Backend User", email: "user@example.com", role: "Test Engineer" });
     expect(getTokenSession()).toMatchObject({ accessToken: "access", refreshToken: "refresh" });
+  });
+
+  it("keeps the backend user ID when restoring the owner of a draft", async () => {
+    request.mockResolvedValue(user);
+    expect((await authApi.currentUser()).id).toBe(user.id);
   });
 
   it.each([

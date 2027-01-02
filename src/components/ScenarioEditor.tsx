@@ -8,7 +8,7 @@ import { teamNumber, teamObject, teamString, type TeamDraft, type TeamMap, type 
   type TeamScenarioDetail, type TeamScenarioTemplate, type TeamValidation } from "../services/teamContracts";
 import { TeamApiError } from "../services/teamClient";
 import { completeScenario, initialTown, matchesValidation, newScenarioContent, sameScenario } from "../services/scenarioComposer";
-import { normalizeScenarioOracle } from "../services/teamScenarioOracle";
+import { createOraclePlayback, normalizeScenarioOracle } from "../services/teamScenarioOracle";
 import { useScenarioOracle } from "../hooks/useScenarioOracle";
 import { scenarioRouteIssue } from "../services/scenarioRoutes";
 import { scenarioNpcCounts } from "../services/scenarioNpcCounts";
@@ -16,7 +16,7 @@ import { scenarioTemplatePreview } from "../services/scenarioTemplatePreview";
 import { scenarioTimeHasError } from "../services/teamScenarioTime";
 import { ScenarioRouteCanvas } from "./ScenarioRouteCanvas";
 import { ScenarioPickers } from "./ScenarioPickers";
-import { TeamScenarioConditions } from "./TeamScenarioConditions";
+import { OraclePreviewNotice, TeamScenarioConditions } from "./TeamScenarioConditions";
 import { Icon } from "./Icon";
 
 interface Props {
@@ -53,6 +53,7 @@ function NpcSummary({ content, preview = false }: { content: TeamObject; preview
 
 export function ScenarioEditor({ service, admin, maps, id, templates, onBack, onChanged, onNotify }: Props) {
   const oracle = useScenarioOracle(service.client, admin);
+  const [oraclePlayback] = useState(createOraclePlayback);
   const { locale } = useLocale();
   const vi = locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
@@ -301,7 +302,8 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
     {preview && template ? <section className="team-definition" aria-label={t("Template preview", "Xem trước kịch bản mẫu")}>
       {profileInputs}
       <NpcSummary content={preview} preview />
-      <ScenarioRouteCanvas key={template.key} client={service.client} previewRules={oracle.rules} rulesLoading={oracle.loading}
+      <OraclePreviewNotice state={oracle} />
+      <ScenarioRouteCanvas key={template.key} client={service.client} previewRules={oracle.rules} rulesLoading={!oracle.latest}
         content={preview} activeActor="ego" readOnly onSelectActor={setActor} onChange={edit}
         durationSeconds={teamNumber(teamObject(preview.execution).timeout_s, preview) || 15} />
     </section> : content && <section className="team-definition" aria-label={t("Scenario editor", "Trình chỉnh sửa kịch bản")}>
@@ -310,12 +312,12 @@ export function ScenarioEditor({ service, admin, maps, id, templates, onBack, on
         readOnly={!editable} locked={busy || drawing} onChange={edit} />
       <NpcSummary content={content} />
       <ScenarioRouteCanvas key={teamString(teamObject(content.map).name)} client={service.client}
-        previewRules={oracle.rules} rulesLoading={oracle.loading}
+        previewRules={oracle.rules} rulesLoading={!oracle.latest} onOracleChange={oracle.latest ? oraclePlayback.update : undefined}
         content={content} activeActor={actor} onSelectActor={setActor} readOnly={!editable || busy}
         durationSeconds={teamNumber(teamObject(content.execution).timeout_s, content) || 15}
         onChange={edit} onDrawingChange={setDrawing} onSpeedValidityChange={setSpeedValid} onRouteValidityChange={setRouteValid} />
       <TeamScenarioConditions content={content} readOnly={!editable || busy}
-        onChange={edit} oracleState={oracle} onValidityChange={conditionsChanged} />
+        onChange={edit} oracleState={oracle} playback={oraclePlayback} onValidityChange={conditionsChanged} />
       {error && <div role="alert" className="team-message team-error">{error}
         {conflict && <button className="btn btn-light" onClick={back}>{t("Return to list", "Về danh sách")}</button>}
       </div>}

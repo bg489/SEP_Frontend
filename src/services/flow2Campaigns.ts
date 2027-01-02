@@ -22,7 +22,7 @@ export async function saveFlow2Order(client: TeamApiClient, draft: TeamCampaign,
   const generation = getSessionGeneration();
   const guard = (item: TeamCampaign, status: string, expected: string[]) => {
     if (getSessionGeneration() !== generation || item.id !== draft.id || item.strategy !== flow2Strategy ||
-        item.status !== status || !sameOrder(item.scenarioVersionIds, expected)) changed();
+        item.status !== status || item.oracleConfigId !== draft.oracleConfigId || !sameOrder(item.scenarioVersionIds, expected)) changed();
   };
   const versions = new Set(order);
   if (!order.length || order.length !== draft.scenarioVersionIds.length || versions.size !== order.length ||
@@ -36,7 +36,7 @@ export async function saveFlow2Order(client: TeamApiClient, draft: TeamCampaign,
   guard(saved, "Draft", order);
   if (!publish) return saved;
 
-  const queued = await api.publishCampaign(draft.id, order);
+  const queued = await api.publishCampaign(draft.id, order, draft.oracleConfigId ?? undefined);
   guard(queued, "Queued", order);
   return queued;
 }

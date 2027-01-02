@@ -37,12 +37,51 @@ export interface ActorMotion {
   } | null;
 }
 
+// Distances along Ego's route. Detect the vehicle by its centre and stop behind its rear.
+export interface QueueStop { start: number; end: number; center: number; rear: number }
+
+export function queueStops(actors: readonly CanvasActor[], motions: ReadonlyMap<string, ActorMotion>) {
+  const path = actors.find(a => a.kind === "ego")?.path ?? [];
+  const stops: QueueStop[] = [];
+  for (const actor of actors) {
+    if (actor.kind !== "vehicle" && actor.kind !== "bicycle") continue;
+    const segments = motions.get(actor.id)?.segments ?? [];
+    for (let j = 0; j < segments.length; j++) {
+      const car = segments[j];
+      if (car.speed !== 0 || car.acceleration !== 0) continue;
+      // A braking leader's eventual stop becomes predictable when it starts slowing.
+      let first = j;
+      while (first && segments[first - 1].acceleration < 0) first--;
+      const oriented = actor.path.length > 1 || actor.path[0]?.yaw != null;
+      let offset = 0;
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1], b = path[i];
+        const length = mapDistance(a, b);
+        if (!length) continue;
+        const cos = (b.x - a.x) / length, sin = (b.y - a.y) / length;
+        const dx = car.x - a.x, dy = car.y - a.y;
+        const along = dx * cos + dy * sin;
+        const distance = offset + along;
+        offset += length;
+        // The browser has no CARLA lane IDs. Match the direction, lane and road deck.
+        if (along < 0 || along > length || Math.abs(dy * cos - dx * sin) > 1.75) continue;
+        if (oriented && cos * car.cos + sin * car.sin < Math.SQRT1_2) continue;
+        const z = a.z == null || b.z == null ? a.z ?? b.z : a.z + (b.z - a.z) * along / length;
+        if (z != null && Math.abs(car.z - z) > 2) continue;
+        stops.push({ start: segments[first].start, end: car.end, center: distance, rear: distance - car.size[0] });
+      }
+    }
+  }
+  return stops;
+}
+
 // The browser has no engine, tyres or PID feedback. Approximate longitudinal
 // response with bounded acceleration and braking (m/s²), evaluated at 20 Hz.
 // Cruise remains exact. A late red can require stronger emergency braking.
 export const previewHz = 20;
 const step = 1 / previewHz;
 const brake = 3.5;
+const queueClearance = 3; // requested bumper-to-bumper gap in metres
 // BehaviorAgent requests a bounded emergency brake. The preview has no
 // vehicle physics, so use an estimated deceleration ceiling in m/s².
 const emergencyBrake = 8;
@@ -124,25 +163,35 @@ function appendTravel(d: Driver, end: number, speed: number, acceleration: numbe
   d.time = end;
 }
 
-function advance(d: Driver, until: number) {
+function advance(d: Driver, until: number, queueStop = Infinity) {
+  const brakeAt = d.actor.previewBrakeAt ?? Infinity;
   while (d.time < until && d.distance < d.length) {
-    let target = d.target;
-    let rate = 2.5;
-    const gap = d.stop - d.distance;
+    const braking = d.time >= brakeAt;
+    let target = braking ? 0 : d.target;
+    let rate = braking ? brake : 2.5;
+    const gap = Math.min(d.stop, queueStop) - d.distance;
     // Allow one control tick before braking. Include acceleration so even
     // a vehicle starting a few millimetres from a red cannot slip past it.
     const peak = Math.max(d.speed, Math.min(target, d.speed + rate * step));
     const stopping = (d.speed + peak) * step / 2 + peak ** 2 / (2 * brake);
-    if (gap <= epsilon || (!d.speed && gap <= stopping)) {
+    if (queueStop < d.stop && gap <= epsilon && gap > -queueClearance && d.speed > epsilon) {
+      // Keep braking inside the desired clearance. Once the bumpers meet,
+      // hold at the first tick after contact instead of driving through the
+      // queue. The swept bodies still determine the exact collision time.
+      target = 0;
+      rate = emergencyBrake;
+    } else if (gap <= epsilon || (!d.speed && gap <= stopping)) {
       d.speed = target = 0;
     } else if (gap <= stopping) {
       target = 0;
-      rate = Math.min(emergencyBrake, d.speed ** 2 / (2 * gap));
+      const required = Math.min(emergencyBrake, d.speed ** 2 / (2 * gap));
+      rate = braking ? Math.max(brake, required) : required;
     }
     if (Math.abs(target - d.speed) < epsilon) d.speed = target;
     const acceleration = Math.sign(target - d.speed) * rate;
     const reached = acceleration ? d.time + (target - d.speed) / acceleration : Infinity;
-    const end = Math.min(until, reached, acceleration ? d.time + step : Infinity);
+    // Split cruise at the authored instant, including between physics ticks.
+    const end = Math.min(until, braking ? Infinity : brakeAt, reached, acceleration ? d.time + step : Infinity);
 
     const initial = d.speed;
     d.speed = end === reached ? target : d.speed + acceleration * (end - d.time);
@@ -237,14 +286,33 @@ export function scriptedMotion(actor: CanvasActor, duration: number,
 export function buildMotions<T extends CanvasActor>(
   actors: readonly T[], duration: number,
   signalsOf: (actor: T) => readonly MotionSignal[] = () => [],
+  queue: readonly QueueStop[] = [],
 ): ReadonlyMap<string, ActorMotion> {
   duration = Math.min(maxScenarioTimeout, Math.max(0, duration || 0));
   const drivers = actors.map(a => driver(a, signalsOf(a)));
-  let controlled = drivers.filter(d => d.lights.length && d.length);
+  // CARLA 0.9.16 BehaviorAgent (normal, lane following) checks vehicles
+  // within 45 m, then uses max(10, speed limit in km/h / 3) from the
+  // front bumper. The runner sets that limit to Ego's target speed.
+  const ego = drivers.find(d => d.actor.kind === "ego");
+  const queueRange = ego ? Math.min(45, ego.size[0] + Math.max(10, ego.actor.speed / 3)) : 0;
+  const needsControl = (d: Driver) => d.distance < d.length &&
+    (d.nextLight < d.lights.length || (d.actor.kind === "ego" && queue.length > 0));
+  let controlled = drivers.filter(needsControl);
   for (let tick = 0; controlled.length && tick * step < duration; tick++) {
-    updateStops(controlled, tick * step);
-    for (const d of controlled) advance(d, Math.min(duration, (tick + 1) * step));
-    controlled = controlled.filter(d => d.distance < d.length && d.nextLight < d.lights.length);
+    const time = tick * step;
+    updateStops(controlled, time);
+    for (const d of controlled) {
+      let stop = Infinity;
+      if (d === ego) {
+        for (const car of queue) {
+          if (time + epsilon < car.start || time + epsilon >= car.end || car.rear <= d.distance) continue;
+          if (car.center - d.distance > queueRange) continue;
+          stop = Math.min(stop, car.rear - d.size[0] - queueClearance);
+        }
+      }
+      advance(d, Math.min(duration, (tick + 1) * step), stop);
+    }
+    controlled = controlled.filter(needsControl);
   }
   return new Map(drivers.map(d => {
     advance(d, duration);

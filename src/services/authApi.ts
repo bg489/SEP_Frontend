@@ -28,7 +28,7 @@ function userFromApi(user: TeamUser): DemoUser {
   if (!user.isActive) throw new Error("This account has been disabled.");
   const role = roleNames[user.role];
   if (!role) throw new Error(`The backend returned an unsupported role: ${user.role}.`);
-  return { name: user.displayName || user.email, email: user.email, role };
+  return { id: user.id, name: user.displayName || user.email, email: user.email, role };
 }
 function adminUserFromApi(user: TeamUser): AdminUser {
   const role = roleNames[user.role];

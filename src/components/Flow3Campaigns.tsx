@@ -4,6 +4,7 @@ import { campaignStorageKey, currentRuns, dateLabel, failureMessage, filteredCam
 import type { TeamApiClient } from "../services/teamContracts";
 import { flow3Outcome } from "../services/flow3Outcome";
 import { operationsApi, type OracleConfig, type TeamCampaign, type TeamRun } from "../services/teamOperations";
+import { hasPreviewConfig } from "../services/teamScenarioOracle";
 import { pollWhileVisible } from "../utils/pollWhileVisible";
 import { useFlow3Previews } from "../hooks/useFlow3Previews";
 import { usePages } from "../hooks/useFlow3Pages";
@@ -14,10 +15,17 @@ import { Icon } from "./Icon";
 import "./CampaignManagement.css";
 import "./Flow3Campaigns.css";
 
-interface Props { client: TeamApiClient; results: boolean; account: string }
+interface Props {
+  client: TeamApiClient;
+  results: boolean;
+  account: string;
+  reportPreview?: { campaignId: string; back: () => void };
+}
 
 function pinnedOracle(campaign: TeamCampaign, configs: OracleConfig[]) {
-  return campaign.oracleConfigId ? configs.find(c => c.id === campaign.oracleConfigId) : configs.find(c => c.isActive);
+  // An inactive pin still belongs to its campaign. Never swap in the current default.
+  const config = configs.find(c => c.id === campaign.oracleConfigId);
+  return hasPreviewConfig(config) ? config : undefined;
 }
 
 function CampaignPicker({ client, items, configs, selected, choose, close }: {
@@ -107,14 +115,14 @@ function ResultRow({ client, campaign, oracle, review }: CampaignProps & { revie
   </tr>;
 }
 
-function Review({ client, campaign, oracle, close }: CampaignProps & { close: () => void }) {
+function ResultRuns({ client, campaign, oracle }: CampaignProps) {
   const vi = useLocale().locale === "vi";
   const { runs, error } = useCurrentRuns(client, campaign.id);
-  return <FlowDialog title={(vi ? "Kết quả kiểm thử · " : "Test Result · ") + campaign.name} onClose={close}>
+  return <>
     {error && <div className="f3-error" role="alert">{error}</div>}
     {runs ? <RunList client={client} campaign={campaign} oracle={oracle} runs={runs} review />
       : !error && <div role="status">{vi ? "Đang tải…" : "Loading…"}</div>}
-  </FlowDialog>;
+  </>;
 }
 
 function ResultTable({ client, items, configs, review }: { client: TeamApiClient; items: TeamCampaign[]; configs: OracleConfig[]; review: (id: string) => void }) {
@@ -134,7 +142,7 @@ function ResultTable({ client, items, configs, review }: { client: TeamApiClient
   </section>;
 }
 
-export function Flow3Campaigns({ client, account, results }: Props) {
+export function Flow3Campaigns({ client, account, results, reportPreview }: Props) {
   const vi = useLocale().locale === "vi";
   const [items, setItems] = useState<TeamCampaign[]>();
   const [error, setError] = useState("");
@@ -155,19 +163,42 @@ export function Flow3Campaigns({ client, account, results }: Props) {
       if (current()) { setItems(data); setError(""); }
     } catch (e) { if (current()) setError(failureMessage(e)); }
   }, 15000), [client, revision, picker]);
-  useEffect(() => {
-    let current = true;
-    operationsApi(client).listOracleConfigs().then(data => {
-      if (current) { setConfigs(data); setOracleError(""); }
-    }).catch(e => { if (current) setOracleError(failureMessage(e)); });
-    return () => { current = false; };
-  }, [client, revision]);
+  useEffect(() => pollWhileVisible(async current => {
+    try {
+      const data = await operationsApi(client).listOracleConfigs();
+      if (!current()) return;
+      if (!Array.isArray(data)) throw new Error("Invalid Oracle response");
+      // Avoid resetting playback for existing pins when a new Oracle is activated.
+      setConfigs(previous => JSON.stringify(previous) === JSON.stringify(data) ? previous : data);
+      setOracleError("");
+    } catch (e) {
+      // Previously loaded immutable pins remain usable during a network outage.
+      if (current()) setOracleError(failureMessage(e));
+    }
+  }, 15000), [client, revision, picker]);
   const runnable = (items ?? []).filter(c => ["Queued", "Running"].includes(c.status));
   const completed = (items ?? []).filter(c => c.status === "Completed");
   const active = items?.find(c => c.id === selected && !["Draft", "Cancelled"].includes(c.status)) ?? runnable.find(c => c.status === "Running");
-  const viewing = completed.find(c => c.id === review);
+  const viewing = completed.find(c => c.id === (reportPreview?.campaignId ?? review));
   const title = results ? vi ? "Kết quả kiểm thử" : "Test Result" : vi ? "Chạy chiến dịch" : "Run Campaign";
   const choose = (id: string) => { rememberCampaign(account, id); setSelected(id); setPicker(false); };
+  if (reportPreview) return <section className="campaign-management flow3">
+    <div className="cm-row">
+      <h1>{title}</h1>
+      <button className="btn btn-light f3-back" onClick={reportPreview.back}>
+        <Icon name="arrow-right" size={15} />{vi ? "Quay lại chọn kết quả" : "Back to Choose Test Result"}
+      </button>
+    </div>
+    {(error || oracleError) && <div className="f3-error" role="alert">{error || oracleError}</div>}
+    {!items && !error && <div role="status">{vi ? "Đang tải…" : "Loading…"}</div>}
+    {items && !viewing && <div className="f3-error" role="alert">
+      {vi ? "Kết quả kiểm thử này không còn khả dụng." : "This test result is no longer available."}
+    </div>}
+    {viewing && <section className="f3-card">
+      <div><p className="f3-caption">{viewing.code} · {dateLabel(viewing.createdAt)}</p><h2>{viewing.name}</h2></div>
+      <ResultRuns key={viewing.id} client={client} campaign={viewing} oracle={pinnedOracle(viewing, configs)} />
+    </section>}
+  </section>;
   return <section className="campaign-management flow3">
     <div className="cm-row">
       <div className="cm-heading"><h1>{title}</h1>
@@ -192,6 +223,8 @@ export function Flow3Campaigns({ client, account, results }: Props) {
           : vi ? "Xuất bản chiến dịch trong Quản lý chiến dịch để bắt đầu." : "Publish a campaign in Campaign Management to get started."}</p>
       </div>)}
     {picker && <CampaignPicker client={client} configs={configs} items={runnable} selected={active?.id} choose={choose} close={() => setPicker(false)} />}
-    {viewing && <Review client={client} campaign={viewing} oracle={pinnedOracle(viewing, configs)} close={() => setReview("")} />}
+    {viewing && <FlowDialog title={(vi ? "Kết quả kiểm thử · " : "Test Result · ") + viewing.name} onClose={() => setReview("")}>
+      <ResultRuns key={viewing.id} client={client} campaign={viewing} oracle={pinnedOracle(viewing, configs)} />
+    </FlowDialog>}
   </section>;
 }

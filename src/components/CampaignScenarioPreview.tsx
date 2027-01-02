@@ -9,6 +9,7 @@ import type { RoadData } from "../services/scenarioRoadPlanner";
 import { teamNumber, teamObject, teamString, type TeamApiClient, type TeamExecutionPackage, type TeamObject } from "../services/teamContracts";
 import { TeamScenarioService } from "../services/teamScenarios";
 import { Icon } from "./Icon";
+import { OraclePreviewNotice } from "./TeamScenarioConditions";
 import { ScenarioRouteCanvas } from "./ScenarioRouteCanvas";
 import "./CampaignScenarioPreview.css";
 
@@ -17,9 +18,20 @@ const roads = import.meta.glob<string>("../data/roads/*.json", { query: "?raw", 
 const localMaps: TeamApiClient = {
   async request<T>(path: string) {
     const mapName = path.split("/").at(-1);
-    const { spawns }: RoadData = JSON.parse(await roads[`../data/roads/${mapName}.json`]());
-    // The canvas derives moving vehicles' headings from their traced lanes.
-    const spawnPoints = spawns.map(([x, y, z], index) => ({ index, x, y, z, yaw: 0 }));
+    const { spawns, edges }: RoadData = JSON.parse(await roads[`../data/roads/${mapName}.json`]());
+    // Parked vehicles have no trajectory. Use the nearest directed lane segment for their heading.
+    const spawnPoints = spawns.map(([x, y, z, lane], index) => {
+      const shape = edges[lane]?.[4] ?? [];
+      let nearest = Infinity, yaw: number | undefined;
+      for (let i = 1; i < shape.length; i++) {
+        const [ax, ay] = shape[i - 1], [bx, by] = shape[i];
+        const distance = Math.hypot(x - (ax + bx) / 2, y - (ay + by) / 2);
+        if (distance >= nearest || (ax === bx && ay === by)) continue;
+        nearest = distance;
+        yaw = Math.atan2(by - ay, bx - ax) * 180 / Math.PI;
+      }
+      return { index, x, y, z, yaw };
+    });
     return { mapName, spawnPoints } as T;
   },
   async download() { throw new Error("No downloads in a campaign preview"); },
@@ -55,11 +67,17 @@ function Legend({ content, peak }: { content: TeamObject; peak?: number }) {
   </div>;
 }
 
+// The offline training examples have no API client or campaign pin.
+const demoRules = {
+  collision: true, ttc: true, laneInvasion: true, redLight: true, freezing: true,
+  ttcThresholdS: 2, freezingMaxStillS: 10, routeGoalToleranceM: 5,
+};
+
 export function CampaignScenarioPreview({ scenario, onBack }: { scenario: DemoScenario; onBack: () => void }) {
   const { name, seconds, content } = createDemoScene(scenario);
   return <div className="campaign-scenario-preview">
     <Heading name={scenario.name} map={mapLabel(name)} onBack={onBack} />
-    <ScenarioRouteCanvas key={scenario.id} client={localMaps} content={content} readOnly activeActor="ego"
+    <ScenarioRouteCanvas key={scenario.id} client={localMaps} previewRules={demoRules} content={content} readOnly activeActor="ego"
       onChange={noEdit} onSelectActor={noEdit} durationSeconds={seconds} />
     <Legend content={content} peak={scenario.values[1]} />
   </div>;
@@ -97,7 +115,8 @@ export function ReadyScenarioPreview({ client, versionId, ...heading }: HeadingP
       </div> : <>
         <ScenarioRouteCanvas key={versionId} client={client} content={content} readOnly activeActor="ego"
           onChange={noEdit} onSelectActor={noEdit} durationSeconds={teamNumber(teamObject(content.execution).timeout_s)}
-          previewRules={oracle.rules} rulesLoading={oracle.loading} />
+          previewRules={oracle.rules} rulesLoading={!oracle.latest} />
+        <OraclePreviewNotice state={oracle} />
         <Legend content={content} />
       </>}
   </div>;

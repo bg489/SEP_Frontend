@@ -1,9 +1,11 @@
 import { collisionTime } from "./runTelemetry";
 import type { CanvasActor } from "./scenarioRoutes";
 import { buildMotion, type ActorMotion, type MotionSegment } from "./scenarioMotion";
-import { firstDrivingRisk, type DrivingRisk, type DrivingRules } from "./scenarioDrivingChecks";
+import { firstDrivingRisk, type DrivingRisk, type DrivingRules, type FreezingPeriod } from "./scenarioDrivingChecks";
 import type { SolidMarkings } from "./scenarioLaneMarkings";
 import type { scenarioSimulation } from "./scenarioSimulation";
+import { mapDistance } from "./teamMapGeometry";
+import { stillSpeedMs, stoppedAhead } from "./vehicleFreezing";
 
 interface ContactRules {
   collision: boolean;
@@ -12,7 +14,7 @@ interface ContactRules {
   estimated?: boolean;
 }
 
-export type PreviewRules = ContactRules & DrivingRules;
+export type PreviewRules = ContactRules & DrivingRules & { routeIncomplete?: boolean };
 
 interface ContactRisk {
   at: number;
@@ -22,6 +24,18 @@ interface ContactRisk {
 }
 
 export type PreviewRisk = ContactRisk | DrivingRisk;
+export type PlaybackRisk = PreviewRisk | { kind: "route_incomplete"; at: number; actorId: "ego" };
+
+/** Keep TTC in the estimates, but play through braking into a queue so the
+ * clock can reach freezing. Other near misses still pause playback. */
+export function playbackPauses(events: PlaybackRisk[], motions: ReadonlyMap<string, ActorMotion>) {
+  const [warning, violation] = events;
+  if (warning?.kind !== "ttc" || violation?.kind !== "freezing") return events;
+  const stoppedAt = violation.at - violation.stillFor;
+  const ego = motions.get(violation.actorId)?.positionAt(stoppedAt);
+  const lead = motions.get(warning.actorId)?.positionAt(stoppedAt);
+  return ego && lead && stoppedAhead(ego, lead, lead.speed / 3.6, "preview") ? events.slice(1) : events;
+}
 
 type Segment = MotionSegment & { vx: number; vy: number; vz: number };
 
@@ -136,4 +150,47 @@ export function firstSimulationRisk(actors: readonly CanvasActor[], duration: nu
   const contact = firstPreviewRisk(actors, duration, rules, simulation.motions);
   const driving = firstDrivingRisk(actors, contact?.at ?? duration, rules, simulation, markings);
   return contact && (!driving || contact.at <= driving.at) ? contact : driving;
+}
+
+/** Evaluate each rule independently so an earlier warning cannot mask another rule. */
+export function simulationRisksByRule(drivers: readonly CanvasActor[], duration: number, rules: PreviewRules,
+  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings, freezingPeriods?: FreezingPeriod[]) {
+  const events: PreviewRisk[] = [];
+  if (rules.ttc) {
+    const ttc = firstPreviewRisk(drivers, duration, { ...rules, collision: false }, simulation.motions);
+    if (ttc) events.push(ttc);
+  }
+  const contact = rules.collision
+    ? firstPreviewRisk(drivers, duration, { ...rules, ttc: false }, simulation.motions) : null;
+  if (contact) events.push(contact);
+  for (const key of ["redLight", "freezing", "laneInvasion"] as const) {
+    if (!rules[key]) continue;
+    // A stop caused by a recorded impact is not a second freezing fault.
+    const until = key === "freezing" && contact ? contact.at : duration;
+    const risk = firstDrivingRisk(drivers, until,
+      { ...rules, redLight: false, freezing: false, laneInvasion: false, [key]: true }, simulation, markings, freezingPeriods);
+    if (risk) events.push(risk);
+  }
+  return events.sort((a, b) => a.at - b.at);
+}
+
+/** All previews judge distance to the goal only at timeout. */
+export function editorPlaybackRisks(drivers: readonly CanvasActor[], duration: number, rules: PreviewRules,
+  simulation: ReturnType<typeof scenarioSimulation>, markings?: SolidMarkings, freezingPeriods?: FreezingPeriod[]): PlaybackRisk[] {
+  const events: PlaybackRisk[] = simulationRisksByRule(drivers, duration, rules, simulation, markings, freezingPeriods);
+  const ego = drivers.find(actor => actor.kind === "ego");
+  if (rules.routeIncomplete && duration > 0 && ego && ego.path.length >= 2) {
+    const end = simulation.motions.get(ego.id)?.positionAt(duration);
+    if (end && mapDistance(end, ego.path[ego.path.length - 1]) > rules.routeGoalToleranceM) {
+      // A scripted actor blocking a stationary Ego is a route warning in
+      // CARLA, not a failing prediction. Freezing is checked independently.
+      const blocked = end.speed / 3.6 < stillSpeedMs && drivers.some(actor => {
+        if (actor === ego) return false;
+        const pose = simulation.motions.get(actor.id)?.positionAt(duration);
+        return pose && stoppedAhead(end, pose, actor.kind === "pedestrian" ? pose.speed : pose.speed / 3.6, "preview");
+      });
+      if (!blocked) events.push({ kind: "route_incomplete", at: duration, actorId: "ego" });
+    }
+  }
+  return events;
 }

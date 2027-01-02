@@ -1,7 +1,8 @@
 import type { TeamObject } from "../services/teamContracts";
 import { describe, expect, it } from "vitest";
 import { changeTown, chooseActor, completeScenario, defaultRoute, highestEgoSpeedKmh, newScenarioContent, sameScenario } from "../services/scenarioComposer";
-import { canvasActors, changeCanvasSpeed } from "../services/scenarioRoutes";
+import { applyCanvasRoute, canvasActors, changeCanvasSpeed } from "../services/scenarioRoutes";
+import { previewEgoBrakeAt } from "../services/scenarioPlayback";
 
 describe("Scenario editor payload", () => {
   it("uses a compatible route and hidden defaults for a new profile", () => {
@@ -32,6 +33,20 @@ describe("Scenario editor payload", () => {
     expect(old.extensions.canvasRoutes.npc).toHaveLength(1);
   });
 
+  it("preserves a standalone 2D stop across saves until the Ego speed or route is replaced", () => {
+    const stop = { speeds: [{ id: "ego", at: 1, speed: 0 }] };
+    const draft = { ...newScenarioContent("Demo", "Town05"), extensions: { canvasPlayback: stop, oracle_config_id: "oracle" } };
+    const saved = completeScenario(draft, "Demo", "free_driving");
+    expect(saved.extensions).toEqual(draft.extensions);
+    expect(previewEgoBrakeAt(saved)).toBe(1);
+    const [ego] = canvasActors(saved, []);
+    expect(ego.previewBrakeAt).toBe(1);
+    const edited = changeCanvasSpeed(saved, ego, 35);
+    expect(edited.extensions).toEqual({ oracle_config_id: "oracle" });
+    expect(previewEgoBrakeAt(applyCanvasRoute(saved, ego, [{ x: 0, y: 0 }, { x: 10, y: 0 }]))).toBeUndefined();
+    expect(previewEgoBrakeAt(draft)).toBe(1);
+  });
+
   it("keeps unedited speed parameters and removes obsolete timed edits even without a speed change", () => {
     const draft = {
       route: defaultRoute("Town03"), execution: { timeout_s: 15 },
@@ -43,6 +58,7 @@ describe("Scenario editor payload", () => {
         { id: "ego", at: 15, speed: 110 }, { id: "ego", at: 1, speed: 0 },
       ] } },
     };
+    expect(previewEgoBrakeAt(draft)).toBeUndefined();
     const saved = completeScenario(draft, "Demo", "free_driving");
     expect(saved).toMatchObject({
       route: { speed_limit_kmh: 55 }, ego_vehicle: draft.ego_vehicle,

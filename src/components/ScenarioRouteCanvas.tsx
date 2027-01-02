@@ -3,8 +3,9 @@ import { mapImage, pedestrianImage, vehicleImage } from "../data/scenarioImages"
 import { mapLabel } from "../data/mapNames";
 import { createWalkways, loadWalkways, type WalkwayData } from "../services/scenarioWalkways";
 import { useLocale } from "../localeContext";
-import { firstSimulationRisk, type PreviewRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
-import { scenarioOracle } from "../services/teamScenarioOracle";
+import { editorPlaybackRisks, playbackPauses, type PlaybackRisk, type PreviewRules } from "../services/scenarioPreviewRisk";
+import { scenarioOracle, type OracleFrame } from "../services/teamScenarioOracle";
+import { freezingTimerAt, type FreezingPeriod } from "../services/scenarioDrivingChecks";
 import { routeProjection } from "../services/scenarioRouteMap";
 import { loadScenarioRoads } from "../services/loadScenarioRoads";
 import type { ScenarioRoadPlanner } from "../services/scenarioRoadPlanner";
@@ -37,7 +38,7 @@ export interface RoutePlayback {
   simulation: ReturnType<typeof scenarioSimulation>;
   markings: ScenarioRoadPlanner["markings"];
   valid: boolean;
-  warning: PreviewRisk | null;
+  warning: PlaybackRisk | null;
 }
 
 interface Props {
@@ -54,6 +55,7 @@ interface Props {
   previewRules?: PreviewRules;
   rulesLoading?: boolean;
   renderPlayback?: (frame: RoutePlayback) => ReactNode;
+  onOracleChange?: (frame: OracleFrame) => void;
   comparison?: ComparisonClock;
 }
 
@@ -104,26 +106,35 @@ export function ScenarioRouteCanvas(props: Props) {
   return <RouteStage key={name} {...props} name={name} points={points} planner={result.planner} />;
 }
 
-function usePlayback(duration: number, first: PreviewRisk | null, afterTtc: PreviewRisk | null, routeKey: string) {
+function usePlayback(duration: number, risks: PlaybackRisk[], routeKey: string, trackViolations: boolean) {
+  const first = risks.at(0) ?? null;
   const initial = { time: 0, from: null as number | null, first, risk: first, duration, routeKey, stopped: false };
   const [state, setState] = useState(initial);
   const { time, from, stopped, risk } = state;
+  const nextRisk = trackViolations ? risks.find(event => event.at > time + 1e-8) ?? null
+    : risk?.kind === "ttc" ? risks.at(1) ?? null : null;
   // Re-evaluate a changed risk without rewinding an edit made during a pause.
   if (state.routeKey !== routeKey || state.duration !== duration) setState(initial);
   else if (state.first !== first) seek(time);
   function seek(to: number, jumpToEvent = false) {
-    // Rewinding past the warning, resetting or editing re-arms the TTC check.
-    // An explicit event jump can inspect a later action past a TTC warning.
-    // Still stop at the first predicted failure, just as resuming playback does.
-    const pastWarning = jumpToEvent && first?.kind === "ttc" && to > first.at;
-    const target = pastWarning ? afterTtc : to > 0 && state.first === first && first && to >= first.at ? risk : first;
+    let target = to > 0 && state.first === first && first && to >= first.at ? risk : first;
+    if (trackViolations && state.first === first && to > 0) {
+      // Seeking back re-arms only the events ahead of the new position.
+      if (to < time - 1e-8) target = risks.find(event => event.at >= to - 1e-8) ?? null;
+      else if (stopped && to > time + 1e-8) target = nextRisk;
+    }
+    // A jump to a map event may skip the TTC warning, but not a violation.
+    if (jumpToEvent && target?.kind === "ttc" && to > target.at) {
+      const warningTime = target.at;
+      target = risks.find(event => event.kind !== "ttc" && event.at >= warningTime) ?? null;
+    }
     // A range input may emit the clamped time again with fewer decimal places.
     if (to > 0 && target && to + 1e-8 >= target.at) setState({ ...initial, risk: target, time: target.at, stopped: true });
     else setState({ ...initial, risk: target, time: to });
   }
   function setPlaying(play: boolean) {
-    if (play && stopped && risk?.kind === "ttc" && afterTtc) {
-      setState({ ...initial, risk: afterTtc, time, from: time });
+    if (play && stopped && (nextRisk || (trackViolations && time < duration))) {
+      setState({ ...initial, risk: nextRisk, time, from: time });
     } else if (play && (stopped || time >= duration)) {
       setState({ ...initial, from: 0 });
     } else setState({ ...state, from: play ? time : null });
@@ -143,7 +154,7 @@ function usePlayback(duration: number, first: PreviewRisk | null, afterTtc: Prev
     let handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
   }, [from, duration, risk]);
-  return { playing: from !== null, setPlaying, seek, time, warning: stopped ? risk : null };
+  return { playing: from !== null, setPlaying, seek, time, warning: stopped ? risk : null, nextRisk };
 }
 
 const fallbackRules = scenarioOracle([]).rules;
@@ -152,12 +163,13 @@ const warningColor = "#d51f32";
 interface Camera { center: MapPoint; zoom: number }
 type StageProps = Props & { name: string; points: TeamSpawnPoint[]; planner: ScenarioRoadPlanner };
 
-function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, previewRules = fallbackRules, rulesLoading, renderPlayback, comparison }: StageProps) {
+function RouteStage({ content, points, name, planner, activeActor, onSelectActor, onChange, readOnly, onDrawingChange, onSpeedValidityChange, onRouteValidityChange, durationSeconds, previewRules = fallbackRules, rulesLoading, renderPlayback, onOracleChange, comparison }: StageProps) {
   const vi = useLocale().locale === "vi";
   const t = (en: string, vn: string) => vi ? vn : en;
   const projection = useMemo(() => routeProjection(name, points), [name, points]);
   const signals = scenarioSignals(name);
   const routes = useMemo(() => canvasActors(content, points), [content, points]);
+  const egoBrakeAt = routes[0]?.previewBrakeAt;
   const hasWalker = routes.some(a => a.kind === "pedestrian") || scenarioNpcCounts(content).pedestrians > 0;
   const [nav, setNav] = useState<WalkwayData | null | undefined>();
   useEffect(() => {
@@ -378,16 +390,25 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
   useEffect(() => {
     reportDuration?.(canPlay ? duration : 0);
   }, [reportDuration, canPlay, duration]);
-  const risk = useMemo(() => reportDuration || pending || rulesLoading || !valid ? null : firstSimulationRisk(drivers, duration, previewRules, simulation, planner.markings),
-    [reportDuration, pending, rulesLoading, valid, drivers, duration, previewRules, simulation, planner]);
-  // A projected TTC can be a near miss. Check the same motion for contact and
-  // other violations independently before offering to play through the warning.
-  const afterTtc = useMemo(() => risk?.kind === "ttc"
-    ? firstSimulationRisk(drivers, duration, { ...previewRules, ttc: false }, simulation, planner.markings) : null,
-    [risk, drivers, duration, previewRules, simulation, planner]);
-  const routeKey = useMemo(() => JSON.stringify(actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])), [actors]);
-  const { playing, setPlaying, seek, time: previewTime, warning } = usePlayback(duration, risk, afterTtc, routeKey);
+  const trackViolations = !!onOracleChange;
+  const { risks, periods } = useMemo(() => {
+    const periods: FreezingPeriod[] = [];
+    if (reportDuration || pending || rulesLoading || !valid || (trackViolations && !routeTime)) return { risks: [], periods };
+    const risks = editorPlaybackRisks(drivers, duration, previewRules, simulation, planner.markings, periods);
+    return { risks: playbackPauses(risks, simulation.motions), periods };
+  }, [reportDuration, pending, rulesLoading, valid, trackViolations, routeTime, drivers, duration, previewRules, simulation, planner]);
+  const routeKey = useMemo(() => JSON.stringify([rulesLoading, previewRules,
+    actors.map(a => [a.id, a.kind, a.blueprint, a.stops, a.delay])]), [actors, rulesLoading, previewRules]);
+  const { playing, setPlaying, seek, time: previewTime, warning, nextRisk } = usePlayback(duration, risks, routeKey, trackViolations);
   const time = comparison ? clamp(comparison.time, 0, duration) : previewTime;
+  const reached = trackViolations && (time > 0 || warning)
+    ? risks.findLastIndex(event => event.at <= time + 1e-8) + 1 : 0;
+  const violations = useMemo(() => risks.slice(0, reached).filter(event => event.kind !== "ttc"), [risks, reached]);
+  const { since, seconds } = freezingTimerAt(periods, time) ?? {};
+  useLayoutEffect(() => {
+    onOracleChange?.({ violations, freezing: since !== undefined && seconds !== undefined ? { since, seconds } : undefined });
+  }, [onOracleChange, violations, since, seconds]);
+  useLayoutEffect(() => () => onOracleChange?.({ violations: [] }), [onOracleChange]);
   function startAction(event?: TeamObject) {
     const target = event ? actors.find(a => a.id === event.actor_ref) : actor;
     if (readOnly || !target || target.kind !== "vehicle") return;
@@ -651,13 +672,14 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
           warning.kind === "red_light" ? t("Traffic-light violation", "Vượt đèn đỏ") + " #" + warning.stop.signal.id
           : warning.kind === "lane_invasion" ? t("Lane invasion · Solid line crossed", "Lấn làn · Cắt vạch liền")
           : warning.kind === "freezing" ? t("Vehicle freezing", "Xe đứng yên bất thường") + " · " + warning.stillFor.toFixed(2) + " s"
+          : warning.kind === "route_incomplete" ? t("Route incompletion", "Chưa hoàn thành tuyến")
           : warning.kind === "collision" ? t("Possible collision", "Nguy cơ va chạm")
           : t(`Estimated TTC ${warning.ttc!.toFixed(2)} s`, `TTC ước tính ${warning.ttc!.toFixed(2)} giây`)}</span>
         {warning.kind === "ttc" && <span>{previewRules.estimated
           ? t("Estimated threshold", "Ngưỡng ước tính") : t("Oracle threshold", "Ngưỡng Oracle")} {previewRules.ttcThresholdS} s</span>}
-        {warning.kind === "ttc" && afterTtc && <span>{afterTtc.kind === "collision" && afterTtc.actorId === warning.actorId
-          ? t(`Press Play to see the predicted collision at ${afterTtc.at.toFixed(2)} s.`,
-            `Nhấn Phát để xem va chạm dự kiến ở giây ${afterTtc.at.toFixed(2)}.`)
+        {warning.kind === "ttc" && nextRisk && <span>{nextRisk.kind === "collision" && nextRisk.actorId === warning.actorId
+          ? t(`Press Play to see the predicted collision at ${nextRisk.at.toFixed(2)} s.`,
+            `Nhấn Phát để xem va chạm dự kiến ở giây ${nextRisk.at.toFixed(2)}.`)
           : t("Press Play to continue.", "Nhấn Phát để xem tiếp.")}</span>}
       </div>
       <button type="button" aria-label={t("Reset preview", "Về đầu bản xem trước")} title={t("Reset preview", "Về đầu bản xem trước")}
@@ -678,6 +700,10 @@ function RouteStage({ content, points, name, planner, activeActor, onSelectActor
       </button>
     </div>}
   </section>
+    {egoBrakeAt !== undefined && egoBrakeAt < duration && <small className="team-condition-note">
+      {t(`Ego starts braking at ${egoBrakeAt} s in the 2D preview only.`,
+        `Ego bắt đầu phanh ở giây ${egoBrakeAt} chỉ trong mô phỏng 2D.`)}
+    </small>}
     {!readOnly && <ScenarioMapEvents content={content} time={time} duration={duration} vi={vi}
       preview={simulation} issues={simulation.vehicleEventIssues} disabled={pending} edit={startAction}
       seek={at => { setSpeedId(""); setLightId(null); seek(at, true); }}

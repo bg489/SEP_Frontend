@@ -1,5 +1,6 @@
 import type { TeamApiClient } from "./teamContracts";
-import { operationsApi, type RankResult } from "./teamOperations";
+import { operationsApi, type OracleConfig, type RankResult } from "./teamOperations";
+import { isOracleCheckEnabled } from "./teamScenarioOracle";
 
 type Vector = (number | null)[];
 export interface RankedScenario {
@@ -17,6 +18,7 @@ export interface RankingAnalysis {
   min: Vector;
   max: Vector;
   active: boolean[];
+  excludedByOracle?: boolean[];
   normalized: Vector[];
   distances: number[][];
   risks: number[];
@@ -25,11 +27,12 @@ export interface RankingAnalysis {
   accepted: number[][];
 }
 
-export type CampaignRanking = { scenarios: RankedScenario[]; analysis: RankingAnalysis };
+export type CampaignRanking = { scenarios: RankedScenario[]; analysis: RankingAnalysis; oracle?: OracleConfig };
 
 type Flow2Detail = {
+  oracle: OracleConfig;
   matrixVersionIds: string[];
-  columns: { key: string; min?: number | null; max?: number | null; active: boolean }[];
+  columns: { key: string; min?: number | null; max?: number | null; active: boolean; excludedByOracle: boolean }[];
   rows: (Omit<RankedScenario, "id" | "versionId" | "name"> & {
     scenarioVersionId: string; normalized: Vector; risk: number;
   })[];
@@ -40,7 +43,14 @@ type Flow2Detail = {
   }[];
 };
 
-const fields = ["speedLimitKmh", "peakSharedVehicles", "minTtcS", "lightOverrideCount", "frontObjectSeconds"];
+// Match the backend's vector order. Min. TTC predicts collision, independently of the hidden TTC warning.
+export const flow2Features = [
+  { key: "speedLimitKmh", checks: ["collision", "lane_invasion"] },
+  { key: "peakSharedVehicles", checks: ["collision", "lane_invasion"] },
+  { key: "minTtcS", checks: ["collision"] },
+  { key: "lightOverrideCount", checks: ["red_light"] },
+  { key: "frontObjectSeconds", checks: ["collision", "freezing"] },
+] as const;
 
 export class Flow2RankingError extends Error {
   constructor() {
@@ -61,25 +71,29 @@ function label(index: number) {
 }
 
 function isVector(values: Vector) {
-  return Array.isArray(values) && values.length === fields.length &&
+  return Array.isArray(values) && values.length === flow2Features.length &&
     values.every(value => value === null || Number.isFinite(value));
 }
 
 /** Matrix labels, candidates and final ranks refer to immutable version IDs, never to display names. */
-export async function rankFlow2(client: TeamApiClient, scenarioVersionIds: string[]): Promise<CampaignRanking> {
+export async function rankFlow2(client: TeamApiClient, scenarioVersionIds: string[], oracleConfigId?: string): Promise<CampaignRanking> {
   const count = scenarioVersionIds.length;
   check(count >= 1 && count <= 100 && new Set(scenarioVersionIds).size === count);
   const result: RankResult & { flow2?: Flow2Detail } = await operationsApi(client)
-    .rank({ strategy: "flow2_v1", scenarioVersionIds });
+    .rank({ strategy: "flow2_v1", scenarioVersionIds, oracleConfigId });
   check(result?.strategy === "flow2_v1" && result.flow2);
-  const { matrixVersionIds, columns, rows, rounds } = result.flow2;
+  const { matrixVersionIds, columns, rows, rounds, oracle } = result.flow2;
+  check(oracle?.id && (!oracleConfigId || oracle.id === oracleConfigId) && typeof oracle.name === "string" &&
+    Number.isInteger(oracle.version) && (Array.isArray(oracle.disabledChecks) || Array.isArray(oracle.enabledChecks)));
   const distances = result.distanceMatrix;
   check(Array.isArray(matrixVersionIds) && matrixVersionIds.length === count &&
     Array.isArray(rows) && rows.length === count && Array.isArray(result.ordered) && result.ordered.length === count &&
     Array.isArray(rounds) && Array.isArray(distances) && distances.length === count &&
     distances.every(row => Array.isArray(row) && row.length === count && row.every(Number.isFinite)));
-  check(Array.isArray(columns) && columns.length === fields.length && columns.every((column, i) =>
-    column?.key === fields[i] && typeof column.active === "boolean" &&
+  check(Array.isArray(columns) && columns.length === flow2Features.length && columns.every((column, i) =>
+    column?.key === flow2Features[i].key && typeof column.active === "boolean" &&
+    column.excludedByOracle === flow2Features[i].checks.every(id => !isOracleCheckEnabled(oracle, id)) &&
+    (!column.excludedByOracle || (!column.active && column.min == null && column.max == null)) &&
     (column.min == null || Number.isFinite(column.min)) && (column.max == null || Number.isFinite(column.max))));
 
   const indices = new Map(matrixVersionIds.map((id, i) => [id, i]));
@@ -90,6 +104,7 @@ export async function rankFlow2(client: TeamApiClient, scenarioVersionIds: strin
   const aligned = matrixVersionIds.map(versionId => {
     const row = byId.get(versionId);
     check(typeof names.get(versionId) === "string" && row && isVector(row.values) && isVector(row.normalized) &&
+      columns.every((column, c) => !column.excludedByOracle || row.normalized[c] === null) &&
       Number.isInteger(row.pass) && Number.isInteger(row.fail) && Number.isFinite(row.risk) &&
       typeof row.isDefault === "boolean" && Array.isArray(row.warnings) && row.warnings.every(w => typeof w === "string"));
     return row;
@@ -124,7 +139,8 @@ export async function rankFlow2(client: TeamApiClient, scenarioVersionIds: strin
   }
   check(confirmed === count);
 
-  return { scenarios, analysis: {
+  return { scenarios, oracle, analysis: {
+    excludedByOracle: columns.map(c => c.excludedByOracle),
     min: columns.map(c => c.min ?? null), max: columns.map(c => c.max ?? null), active: columns.map(c => c.active),
     normalized: aligned.map(row => row.normalized), distances, risks: aligned.map(row => row.risk),
     order, rounds: candidates, accepted,

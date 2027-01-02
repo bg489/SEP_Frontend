@@ -7,7 +7,7 @@ import { authApi, type AuthSession } from "../services/authApi";
 import { expireTokenSession, getAccessToken, setAccessToken, storeTokenSession } from "../services/authToken";
 import { bootstrapAuthRequested, loginRequested, logoutRequested, registerRequested, profileUpdateRequested, passwordResetRequested } from "../features/auth/authSlice";
 
-const session: AuthSession = { user: { name: "Tester", email: "tester@example.invalid", role: "Test Engineer" }, accessToken: "fixture-token" };
+const session: AuthSession = { user: { id: "test", name: "Tester", email: "tester@example.invalid", role: "Test Engineer" }, accessToken: "fixture-token" };
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(yes => { resolve = yes; }); return { promise, resolve }; };
 const tasks: Task[] = [];
 afterEach(async () => { for (const task of tasks.splice(0)) { task.cancel(); await task.toPromise(); } setAccessToken(null); });

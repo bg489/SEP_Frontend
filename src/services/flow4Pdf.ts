@@ -1,8 +1,9 @@
 import pdfMake from "pdfmake/build/pdfmake";
 import fonts from "pdfmake/build/vfs_fonts";
 import type { Column, Content, Size, TableCell } from "pdfmake/interfaces";
-import { percent, violationName } from "./flow4Labels";
-import type { OrderScore, TestResult } from "./flow4Reports";
+import { curveCaption, excludedRuns, percent, violationName } from "./flow4Labels";
+import type { OrderScore } from "./flow4Reports";
+import type { Report } from "./flow4Api";
 
 pdfMake.addVirtualFileSystem(fonts);
 
@@ -67,9 +68,10 @@ function curveSvg(proposed: OrderScore, random: OrderScore) {
     </g></svg>`;
 }
 
-export async function downloadReport(
-  result: TestResult, proposed: OrderScore, random: OrderScore, publishedAt: string, vi: boolean,
-): Promise<void> {
+export async function downloadReport(report: Report, vi: boolean): Promise<void> {
+  const { result, proposed, random, publishedAt } = report;
+  if (!publishedAt || report.status !== "published") throw new Error("Only published reports can be exported.");
+  const excluded = excludedRuns(report, vi);
   const n = proposed.rows.length, m = proposed.first.length;
   const title = vi ? "Báo cáo hiệu quả ưu tiên" : "Prioritization Effectiveness Report";
   const proposedLabel = vi ? "Thứ tự đề xuất" : "Proposed Order";
@@ -78,9 +80,10 @@ export async function downloadReport(
   const ratio = (count: number) => `${count}/${m} = ${percent(count / m, vi)}`;
   const content: Content[] = [
     { text: title, fontSize: 21, bold: true },
-    { text: vi ? `${result.name}     /     ${n} kịch bản     /     ${m} loại vi phạm`
-      : `${result.name}     /     ${n} scenarios     /     ${m} distinct violations`,
-      fontSize: 11, color: muted, margin: [0, 5, 0, 18] },
+    { text: vi ? `${result.name}     /     ${n} lượt chạy hợp lệ     /     ${m} loại vi phạm`
+      : `${result.name}     /     Valid runs   ${n}     /     Distinct violations   ${m}`,
+      fontSize: 11, color: muted, margin: [0, 5, 0, excluded ? 6 : 18] },
+    ...(excluded ? [{ text: excluded, color: "#804909", margin: [0, 0, 0, 12] }] satisfies Content[] : []),
     { columnGap: 20, columns: [
       orderColumn(proposedLabel, proposed, green, vi),
       orderColumn(randomLabel, random, blue, vi),
@@ -89,8 +92,7 @@ export async function downloadReport(
   if (m) {
     content.push(
       { pageBreak: "before", text: vi ? "Đường cong phát hiện tích lũy" : "Cumulative Detection Curve", bold: true, fontSize: 21 },
-      { text: vi ? "X là tỷ lệ kịch bản đã chạy. Y là tỷ lệ loại vi phạm đã phát hiện."
-        : "X is the share of scenarios run. Y is the share of distinct violations detected.",
+      { text: curveCaption(vi),
         fontSize: 11, color: muted, margin: [0, 5, 0, 24] },
       { columnGap: 22, columns: [
         table(["#", "X", "Y   " + proposedLabel, "Y   " + randomLabel], [20, 51, "*", "*"],

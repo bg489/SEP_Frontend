@@ -27,7 +27,7 @@
 }
 
 .team-conditions label { color: var(--condition-ink); font-size: 13px; font-weight: 600; }
-.team-conditions :is(input:not([type="checkbox"]), select) {
+.team-conditions :is(input, select) {
   min-width: 0;
   width: 100%;
   min-height: 36px;
@@ -40,7 +40,7 @@
   font-size: 13px;
   font-weight: 500;
 }
-.team-conditions :is(input:not([type="checkbox"]), select):focus {
+.team-conditions :is(input, select):focus {
   border-color: var(--condition-accent);
   outline: 2px solid var(--scenario-focus, #5f9677);
   outline-offset: 1px;
@@ -70,15 +70,12 @@
   background: #fff;
 }
 
-.team-oracle-version { display: grid; gap: 6px; min-width: 0; }
 .team-oracle-summary {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: end;
-  gap: 16px 28px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
 }
-.team-oracle-version span { font-size: 12px; color: var(--condition-muted); }
-.team-oracle-version strong { font-size: 16px; overflow-wrap: anywhere; }
 .team-oracle-estimate { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .team-oracle-estimate p { flex: 1 1 220px; margin: 0; font-size: 13px; line-height: 1.5; }
 .team-condition-note { margin: 0; color: var(--condition-muted); font-size: 12px; line-height: 1.5; }

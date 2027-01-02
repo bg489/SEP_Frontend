@@ -1,5 +1,5 @@
 import { mapChoiceIds } from "../data/mapNames";
-import { egoSpeedSettings } from "./scenarioPlayback";
+import { egoSpeedSettings, previewEgoBrakeAt } from "./scenarioPlayback";
 import { mapNumber } from "./teamMapGeometry";
 import { fallbackEgoSpeedKmh } from "./teamTrajectoryDraft";
 import { defaultWeatherPreset, scenarioWeather } from "./teamScenarioWeather";
@@ -82,7 +82,7 @@ function withoutLegacyMotion(content: TeamObject): TeamObject {
   const playback = { ...teamObject(extensions.canvasPlayback) };
   if (!("canvasRoutes" in extensions) && !("speeds" in playback)) return content;
   delete extensions.canvasRoutes;
-  if ("speeds" in playback) {
+  if ("speeds" in playback && previewEgoBrakeAt(content) === undefined) {
     delete playback.speeds;
     if (Object.keys(playback).length) extensions.canvasPlayback = playback;
     else delete extensions.canvasPlayback;

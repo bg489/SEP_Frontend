@@ -6,7 +6,7 @@ export type LightEdit = { id: string; at: number; color: Lamp; seconds: number; 
 type State = { color: Lamp; seconds: number };
 type Phase = Pick<TrafficSignal, "id" | "phase" | "phaseCount" | "groupId">;
 
-// Older drafts store light overrides here. New signals use CARLA events.
+// Older drafts store preview-only commands here. New signals use CARLA events.
 function playback(content: TeamObject) {
   return teamObject(teamObject(content.extensions).canvasPlayback);
 }
@@ -15,12 +15,27 @@ function patchPlayback(content: TeamObject, patch: TeamObject): TeamObject {
   const extensions = { ...teamObject(content.extensions) };
   const next = { ...playback(content), ...patch };
   if (Array.isArray(next.lights) && !next.lights.length) delete next.lights;
+  if (Array.isArray(next.speeds) && !next.speeds.length) delete next.speeds;
   if (Object.keys(next).length) extensions.canvasPlayback = next;
   else delete extensions.canvasPlayback;
   return { ...content, extensions };
 }
 
 export const egoSpeedSettings = { id: "ego", kind: "ego", min: 5, max: 130 } as const;
+
+// Some saved 2D scenarios use a single stop to model a frozen Ego. A stop
+// inside a discarded speed profile might have a later restart, so never
+// replay just that part of a multi-command profile.
+export function previewEgoBrakeAt(content: TeamObject): number | undefined {
+  const speeds = playback(content).speeds;
+  if (!Array.isArray(speeds) || speeds.length !== 1) return;
+  const { id, at, speed } = teamObject(speeds[0]);
+  if (id === "ego" && speed === 0 && typeof at === "number" && Number.isFinite(at) && at > 0) return at;
+}
+
+export function clearPreviewEgoStop(content: TeamObject) {
+  return previewEgoBrakeAt(content) === undefined ? content : patchPlayback(content, { speeds: [] });
+}
 
 // CARLA 0.9.16 TrafficLightController.h and TrafficLightGroup.cpp.
 // One approach at a time, with a brief all-red clearance between controllers.

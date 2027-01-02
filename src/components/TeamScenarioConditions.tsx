@@ -1,12 +1,13 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { useLocale } from "../localeContext";
 import { teamObject, type TeamObject } from "../services/teamContracts";
 import type { ScenarioOracleState } from "../hooks/useScenarioOracle";
+import { createOraclePlayback } from "../services/teamScenarioOracle";
 import { schemaUpdate } from "../services/teamSchemaEditor";
 import { displayScenarioTime, isScenarioTimeout, maxScenarioTimeout, minScenarioTimeout,
   scenarioTimeHasError, toScenarioSeconds, type TimeUnit } from "../services/teamScenarioTime";
 import { Icon } from "./Icon";
-import { TeamScenarioOracleRules } from "./TeamScenarioOracleRules";
+import { OracleSummary } from "./TeamScenarioOracleRules";
 import "./TeamScenarioConditions.css";
 
 type Props = {
@@ -14,10 +15,14 @@ type Props = {
   readOnly: boolean;
   onChange: (content: TeamObject) => void;
   oracleState: ScenarioOracleState;
+  playback?: ReturnType<typeof createOraclePlayback>;
   onValidityChange?: (valid: boolean) => void;
 };
 
-export function TeamScenarioConditions({ content, readOnly, onChange, oracleState, onValidityChange }: Props) {
+const idlePlayback = createOraclePlayback();
+
+export function TeamScenarioConditions({ content, readOnly, onChange, oracleState, playback = idlePlayback, onValidityChange }: Props) {
+  const frame = useSyncExternalStore(playback.subscribe, playback.getSnapshot);
   const { locale } = useLocale();
   const t = (en: string, vi: string) => locale === "vi" ? vi : en;
   const id = useId();
@@ -26,10 +31,6 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
   const execution = teamObject(content.execution);
   const timeout = execution.timeout_s;
   const oracle = oracleState.latest;
-  const version = oracle ? "v" + oracle.version : "";
-  const name = oracle?.name.trim() ?? "";
-  const oracleLabel = name.split(/\s+/).at(-1)?.toLowerCase() === version
-    ? name : [name, version].filter(Boolean).join(" · ");
   const timeText = timeEdit ?? (typeof timeout === "number" ? displayScenarioTime(timeout, timeUnit) : (timeout == null ? "" : String(timeout)));
   const timeInvalid = timeEdit !== null ? !isScenarioTimeout(toScenarioSeconds(timeEdit, timeUnit)) : scenarioTimeHasError(content);
 
@@ -75,29 +76,22 @@ export function TeamScenarioConditions({ content, readOnly, onChange, oracleStat
       </div>
     </div>
     <div className="team-condition-content">
-      {oracleState.loading ? <p role="status">{t("Loading Oracle…", "Đang tải Oracle…")}</p> : <>
-        {oracle && <div className="team-oracle-summary">
-          <div className="team-oracle-version">
-            <span>{t("Latest Oracle version", "Phiên bản Oracle mới nhất")}</span>
-            <strong>{oracleLabel}</strong>
-          </div>
-          <p className="team-condition-note">{t(
-            "The 2D preview automatically uses the latest Oracle version. You can only view its rules here.",
-            "Bản xem trước 2D tự động dùng phiên bản Oracle mới nhất. Bạn chỉ có thể xem các quy tắc tại đây.",
-          )}</p>
-          <TeamScenarioOracleRules oracle={oracle} />
-        </div>}
-        {oracleState.rules.estimated && oracleState.rules.ttc && <div className="team-oracle-estimate">
-          <p role="status">{!oracle && (oracleState.failed
-            ? t("Could not load Oracle versions.", "Không tải được danh sách phiên bản Oracle.")
-            : t("No Oracle versions are available.", "Chưa có phiên bản Oracle."))}{" "}
-            {t(
-              `The 2D preview uses an estimated TTC threshold of ${oracleState.rules.ttcThresholdS} s.`,
-              `Bản xem trước 2D dùng ngưỡng TTC ước tính ${oracleState.rules.ttcThresholdS} giây.`,
-            )}</p>
-          <button type="button" className="btn btn-light" onClick={oracleState.retry}>{t("Retry", "Thử lại")}</button>
-        </div>}
-      </>}
+      {oracle ? <OracleSummary oracle={oracle} {...frame} note={t(
+        "The 2D preview uses the active Oracle.",
+        "Mô phỏng 2D sử dụng Oracle đang hoạt động.",
+      )} /> : <OraclePreviewNotice state={oracleState} />}
     </div>
   </section>;
+}
+
+export function OraclePreviewNotice({ state }: { state: ScenarioOracleState }) {
+  const vi = useLocale().locale === "vi";
+  if (state.latest) return null;
+  if (state.loading) return <p role="status">{vi ? "Đang tải Oracle…" : "Loading Oracle…"}</p>;
+  return <div className="team-oracle-estimate">
+    <p role="alert">{state.failed
+      ? vi ? "Không tải được Oracle. Tạm dừng mô phỏng 2D." : "Could not load Oracle. 2D preview paused."
+      : vi ? "Chưa có cấu hình Oracle hợp lệ để mô phỏng 2D." : "A valid Oracle is required for the 2D preview."}</p>
+    <button type="button" className="btn btn-light" onClick={state.retry}>{vi ? "Tải lại Oracle" : "Retry Oracle"}</button>
+  </div>;
 }

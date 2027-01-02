@@ -14,6 +14,7 @@ import uuid
 
 TOOLS = Path(__file__).resolve().parents[2] / "Backend" / "tools"
 sys.path.insert(0, str(TOOLS))
+from campaign_checks import CampaignChecks, RouteFinish, stopped_ahead
 from carla_maps import normalize_map_name
 from carla_vehicle_sync import start_vehicle_crossing_sync
 from carla_windows import find_local_carla_process
@@ -33,105 +34,6 @@ from carla_recorder import (
 
 SIGNAL_RADIUS_M = 65.0
 SIGNAL_STATES = LIGHT_STATES | {"off", "unknown"}
-EVENT_PRIORITY = ("collision", "red_light", "lane_invasion")
-STILL_SPEED_MS = 0.1
-BLOCKED_AHEAD_M = 15.0
-HALF_LANE_M = 1.75
-
-
-def stopped_ahead(ego, actors):
-    """Match OracleEvaluator.StoppedAhead for every actor in the recorded tick."""
-    yaw = ego.get("yaw", 0) * math.pi / 180
-    cos, sin = math.cos(yaw), math.sin(yaw)
-    for actor in actors:
-        if math.sqrt(actor["vx"] ** 2 + actor["vy"] ** 2) >= STILL_SPEED_MS:
-            continue
-        dx, dy = actor["x"] - ego["x"], actor["y"] - ego["y"]
-        # Lane IDs are local to a road. Across a junction use lateral offset instead.
-        if actor.get("road_id") == ego.get("road_id"):
-            same_lane = actor.get("lane_id") == ego.get("lane_id")
-        else:
-            same_lane = abs(dy * cos - dx * sin) <= HALF_LANE_M
-        if same_lane and dx * cos + dy * sin > 0 and math.sqrt(dx * dx + dy * dy) <= BLOCKED_AHEAD_M:
-            return True
-    return False
-
-
-class CampaignChecks:
-    """Dừng ở tick phát hiện lỗi. OracleEvaluator vẫn chấm bản ghi để quyết định kết quả."""
-
-    def __init__(self, config):
-        self.disabled = set(config.get("disabledChecks") or ())
-        self.tolerance_kmh = config["speedingToleranceKmh"]
-        self.speeding_s = config["speedingMinDurationS"]
-        self.freezing_s = config["freezingMaxStillS"]
-        self.goal_m = config["routeGoalToleranceM"]
-        self.fast_since = self.still_since = None
-
-    def within_goal_tolerance(self, header, ego):
-        goal = header["goal"]
-        return math.sqrt((ego["x"] - goal["x"]) ** 2 + (ego["y"] - goal["y"]) ** 2) <= self.goal_m
-
-    def motion_failure(self, header, ego, t, *, traffic_light="none", actors=()):
-        # Dùng đúng số đã làm tròn trong JSONL, kể cả khi tốc độ sát ngưỡng.
-        speed = math.sqrt(ego["vx"] ** 2 + ego["vy"] ** 2)
-        limit = header.get("route_speed_limit_kmh")
-        if limit is None:
-            limit = ego.get("speed_limit_kmh", math.inf)
-        if "speeding" not in self.disabled and speed * 3.6 - limit > self.tolerance_kmh:
-            if self.fast_since is None:
-                self.fast_since = t
-            elif t - self.fast_since - self.speeding_s > 1e-7:
-                return "speeding"
-        else:
-            self.fast_since = None
-        # A red light or a stopped actor breaks the interval regardless of other enabled checks.
-        if ("freezing" not in self.disabled and traffic_light != "red" and t >= header["warmup_s"]
-                and speed < STILL_SPEED_MS and not self.within_goal_tolerance(header, ego)
-                and not stopped_ahead(ego, actors)):
-            if self.still_since is None:
-                self.still_since = t
-            elif t - self.still_since > self.freezing_s:
-                return "freezing"
-        else:
-            self.still_since = None
-        return None
-
-    def event_failure(self, event):
-        kind = event["type"]
-        if kind in self.disabled:
-            return False
-        if kind == "lane_invasion":
-            return any(m in ("Solid", "SolidSolid") for m in event["markings"])
-        return kind in ("collision", "red_light")
-
-
-class RouteFinish:
-    """The flag is a finish line across the final lane, not the Oracle scoring radius."""
-
-    def __init__(self, goal, last_transform, route_length, tolerance):
-        self.x, self.y = goal["x"], goal["y"]
-        last = last_transform.location
-        self.z = last.z
-        yaw = math.radians(last_transform.rotation.yaw)
-        self.forward = math.cos(yaw), math.sin(yaw)
-        self.tolerance = tolerance
-        # CARLA samples every 2 m and can end the plan a few metres from the
-        # actual goal. Require progress on the final approach even on a loop.
-        self.approach = route_length - math.hypot(last.x - self.x, last.y - self.y) - 2.0
-        self.previous = None
-
-    def reached(self, position, progress):
-        dx, dy = position.x - self.x, position.y - self.y
-        along = dx * self.forward[0] + dy * self.forward[1]
-        previous, self.previous = self.previous, along
-        if progress < self.approach or abs(position.z - self.z) > 2.0:
-            return False
-        # Use the centre of the car. A tick can cross the line without landing
-        # exactly on the flag, especially at speed or with a lateral offset.
-        distance = math.hypot(dx, dy)
-        return distance <= self.tolerance and (
-            distance <= 0.1 or (previous is not None and previous < 0 <= along))
 
 
 def crossed_stop_line(prev_front, front, stop_lines):
@@ -698,13 +600,8 @@ def record(pkg, profile, out_dir, host, port, tm_port, run_id=None, seed=None,
                 batch = []
                 while events:
                     batch.append(events.popleft())
-                failure, stop_at = None, t
-                for event in sorted(batch, key=lambda e: (e["t"], EVENT_PRIORITY.index(e["type"]))):
-                    if checks.event_failure(event):
-                        failure, stop_at = event["type"], event["t"]
-                        break
-                failure = failure or checks.motion_failure(
-                    header, ego_tick, t, traffic_light=signal_tick["traffic_light"], actors=nearby)
+                failure, stop_at = checks.first_failure(
+                    batch, header, ego_tick, t, traffic_light=signal_tick["traffic_light"], actors=nearby)
                 for event in batch:
                     if event["t"] <= stop_at:
                         out.event({**event, "post_stop": False})

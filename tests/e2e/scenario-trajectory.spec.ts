@@ -1,4 +1,5 @@
 import { routeProjection } from '../../src/services/scenarioRouteMap';
+import { fastQueueApproach, slowQueueApproach, townFiveSpawnPoints } from '../../src/tests/townFiveQueue';
 import type { Locator, Page } from '@playwright/test';
 import { expect, ids, test, town01Spawns } from './fixtures';
 
@@ -344,14 +345,127 @@ function withParkedTraffic() {
   return {
     ego_vehicle: { blueprint: 'vehicle.tesla.model3', target_speed_kmh: 36 },
     actors: [
-      { id: 'npc_1', type: 'vehicle', blueprint: 'vehicle.ford.mustang', spawn: { spawn_point_index: 1 }, initial_speed_kmh: 0 },
+      // Face Ego head-on for collision tests. A same-direction queue now gets a braking response.
+      { id: 'npc_1', type: 'vehicle', blueprint: 'vehicle.ford.mustang', spawn: { x: 191.32, y: 133.24, z: 0.3, yaw: 180 }, initial_speed_kmh: 0 },
       { id: 'npc_2', type: 'vehicle', blueprint: 'vehicle.audi.tt', spawn: { spawn_point_index: 2 }, initial_speed_kmh: 0 },
     ],
     events: [],
   };
 }
 
-test('an estimated TTC stops playback and highlights every vehicle until reset', async ({ workspace: page, backend }) => {
+async function townFivePreview(page: Page) {
+  await page.route('**/api/v1/reference/maps/Town05', route => route.fulfill({
+    json: { mapName: 'Town05', carlaVersion: '0.9.16', spawnPointCount: 302, spawnPoints: townFiveSpawnPoints },
+  }));
+  await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
+    { id: 'road', name: 'Oracle v2', version: 2, ttcThresholdS: 1.5, disabledChecks: [],
+      routeGoalToleranceM: 15, freezingMaxStillS: 20 },
+  ] }));
+}
+
+test('Town 5 at 95 km/h warns about TTC, then shows a collision with the first vehicle', async ({ workspace: page, backend }) => {
+  const ready = backend.scenarios.get(ids.rain)!;
+  ready.latestContent = { ...ready.latestContent, ...fastQueueApproach };
+  await townFivePreview(page);
+  await page.locator('aside').getByRole('button', { name: 'Scenario Management', exact: true }).click();
+  await page.getByRole('button', { name: /Rain crossing/ }).click();
+  const map = page.getByRole('region', { name: 'Routes and speed' });
+  const timeline = map.getByRole('slider', { name: 'Preview time' });
+  const rules = page.getByRole('list', { name: 'Oracle rules' });
+  await expect(timeline).toBeEnabled();
+  await scrub(map, 5);
+  await expect(map).toHaveAttribute('data-risk', 'ttc');
+  await expect(map.getByRole('alert')).toContainText('NPC 1');
+  await map.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(map).toHaveAttribute('data-risk', 'collision');
+  expect(Math.abs(Number(await timeline.inputValue()) - 2.15)).toBeLessThan(0.25);
+  await expect(rules.getByRole('listitem').first()).toContainText(/Collision.*Violation/);
+  await scrub(map, 5);
+  await expect(rules.getByText(/Counting ·/)).toHaveCount(0);
+  const ego = map.getByRole('button', { name: /^Speed · Ego/ });
+  await expect(ego).toHaveAttribute('data-speed', '0.00');
+  expect(Math.abs(Number(await ego.getAttribute('data-distance')) - 51.3)).toBeLessThan(1.5);
+  await scrub(map, 0);
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
+});
+
+test('Town 5 replays a saved Ego stop before the queue and detects freezing instead of contact', async ({ workspace: page, backend }) => {
+  const ready = backend.scenarios.get(ids.rain)!;
+  ready.latestContent = {
+    ...ready.latestContent, ...slowQueueApproach,
+    extensions: { canvasPlayback: { speeds: [{ id: 'ego', at: 1, speed: 0 }] } },
+  };
+  await townFivePreview(page);
+  await page.locator('aside').getByRole('button', { name: 'Scenario Management', exact: true }).click();
+  await page.getByRole('button', { name: /Rain crossing/ }).click();
+  const map = page.getByRole('region', { name: 'Routes and speed' });
+  const ego = map.getByRole('button', { name: /^Speed · Ego/ });
+  const rules = page.getByRole('list', { name: 'Oracle rules' });
+  const first = rules.getByRole('listitem').first();
+  const expectCounting = async (elapsed: string) => {
+    await expect(first).toContainText('Vehicle freezing');
+    await expect(first).toHaveAttribute('data-counting', 'true');
+    await expect(first).toHaveCSS('background-color', 'rgb(255, 244, 229)');
+    await expect(first).toContainText(`Counting · ${elapsed} s`);
+    await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
+  };
+  await expect(map.getByRole('slider', { name: 'Preview time' })).toBeEnabled();
+  await scrub(map, 3.35);
+  await expect(first).toContainText('Collision');
+  await expect(rules.getByText(/Counting ·/)).toHaveCount(0);
+  await scrub(map, 3.4);
+  await expectCounting('0.00');
+  await scrub(map, 4.47);
+  await expectCounting('1.05');
+  await expect(map.getByRole('alert')).toHaveCount(0);
+  await expect(ego).toHaveAttribute('data-speed', '0.00');
+  expect(Number(await ego.getAttribute('data-distance'))).toBeCloseTo(18.25, 1);
+  await scrub(map, 23.4);
+  await expectCounting('20.00');
+  await expect(map.getByRole('alert')).toHaveCount(0);
+  await scrub(map, 30);
+  await expect(map).toHaveAttribute('data-risk', 'freezing');
+  await expect(first).toContainText('Vehicle freezing');
+  await expect(first).toHaveCSS('background-color', 'rgb(255, 241, 240)');
+  await expect(rules.getByText(/Counting ·/)).toHaveCount(0);
+  await expect(rules.getByText('Violation · 23.45 s')).toBeVisible();
+  await expect(page.getByText('Ego starts braking at 1 s in the 2D preview only.')).toBeVisible();
+  await scrub(map, 4.47);
+  await expectCounting('1.05');
+  await scrub(map, 0.5);
+  await expect(first).toContainText('Collision');
+  await expect(rules.getByText(/Counting ·/)).toHaveCount(0);
+  await expect(ego).toHaveAttribute('data-speed', '30.00');
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
+  await page.clock.install();
+  await map.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.clock.fastForward(4000);
+  const timer = first.getByRole('timer');
+  await expect(timer).toContainText('Counting');
+  await map.getByRole('button', { name: 'Pause', exact: true }).click();
+  const paused = await timer.innerText();
+  await page.clock.fastForward(2000);
+  await expect(timer).toHaveText(paused);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(map.getByRole('slider', { name: 'Preview time' })).toBeEnabled();
+  await scrub(map, 30);
+  await expect(map).toHaveAttribute('data-risk', 'freezing');
+  await ego.click();
+  const speed = map.getByRole('spinbutton', { name: 'Speed' });
+  await speed.fill('35');
+  await speed.press('Enter');
+  // Replacing the legacy brake still leaves two parked vehicles ahead.
+  await scrub(map, 10);
+  await expect(ego).toHaveAttribute('data-speed', '0.00');
+  await expect(first).toContainText('Counting');
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
+  await scrub(map, 30);
+  await expect(map).toHaveAttribute('data-risk', 'freezing');
+  await expect(first).toContainText('Vehicle freezing');
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(1);
+});
+
+test('a TTC warning stops playback and highlights every vehicle until reset', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, ...withParkedTraffic() };
   const map = await openDraft(page);
@@ -363,7 +477,7 @@ test('an estimated TTC stops playback and highlights every vehicle until reset',
   const alert = map.getByRole('alert');
   await expect(alert).toContainText('may FAIL');
   await expect(alert).toContainText('Estimated TTC');
-  await expect(alert).toContainText('Estimated threshold 2 s');
+  await expect(alert).toContainText('Oracle threshold 2 s');
   await expect(alert).toContainText('NPC 1');
   await expect(play).toBeVisible();
   const timeline = map.getByRole('slider', { name: 'Preview time' });
@@ -385,7 +499,8 @@ test('with TTC disabled, seeking past contact stops on the possible collision', 
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, ...withParkedTraffic() };
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
-    { id: 'road', name: 'Road', version: 2, isActive: true, ttcThresholdS: 3, disabledChecks: ['ttc'] },
+    { id: 'road', name: 'Road v2', version: 2, isActive: true, ttcThresholdS: 3, disabledChecks: ['ttc'],
+      routeGoalToleranceM: 15, freezingMaxStillS: 20 },
   ] }));
   const map = await openDraft(page);
   const timeline = map.getByRole('slider', { name: 'Preview time' });
@@ -394,14 +509,66 @@ test('with TTC disabled, seeking past contact stops on the possible collision', 
   await expect(map.getByRole('alert')).toContainText('Possible collision');
   await expect(map).toHaveAttribute('data-risk', 'collision');
   expect(Number(await timeline.inputValue())).toBeCloseTo(2.93, 1);
+  const panel = page.getByRole('region', { name: 'Oracle and time' });
+  await expect(panel.locator('dd')).toHaveText(['Road', '2']);
+  const first = panel.getByRole('listitem').first();
+  await expect(first).toContainText('Collision');
+  await expect(first).toContainText('Violation · 2.93 s');
+  await scrub(map, 1);
+  await expect(panel.getByText(/Violation ·/)).toHaveCount(0);
+  await page.clock.install();
+  await map.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.clock.fastForward(3000);
+  await expect(first).toContainText('Violation · 2.93 s');
+  await map.getByRole('button', { name: 'Reset preview' }).click();
+  await expect(panel.getByText(/Violation ·/)).toHaveCount(0);
 });
 
-test('the TTC stop follows the latest Oracle even when an older version is active', async ({ workspace: page, backend }) => {
+test('the editor promotes reached rules in time order and rewinds one violation at a time', async ({ workspace: page, backend }) => {
+  const draft = backend.drafts.get(ids.draft)!;
+  draft.content = {
+    ...draft.content, ...withParkedTraffic(), execution: { timeout_s: 10 },
+    route: { start: { spawn_point_index: 0 }, goal: { spawn_point_index: 2 } },
+    ego_vehicle: { blueprint: 'vehicle.tesla.model3', target_speed_kmh: 18 },
+  };
+  await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
+    { id: 'road', name: 'Oracle v2', version: 2, ttcThresholdS: 1.5, disabledChecks: [],
+      routeGoalToleranceM: 15, freezingMaxStillS: 20 },
+  ] }));
+  const map = await openDraft(page);
+  const rules = page.getByRole('list', { name: 'Oracle rules' });
+  const hits = rules.getByRole('listitem').filter({ hasText: 'Violation ·' });
+  await expect(rules).toBeVisible();
+  await expect(rules).not.toContainText('TTC');
+  await scrub(map, 10);
+  await expect(map).toHaveAttribute('data-risk', 'ttc');
+  await expect(hits).toHaveCount(0);
+  await page.clock.install();
+  const play = map.getByRole('button', { name: 'Play', exact: true });
+  await play.click();
+  await page.clock.fastForward(3000);
+  await expect(map).toHaveAttribute('data-risk', 'collision');
+  await expect(hits).toHaveCount(1);
+  await play.click();
+  await page.clock.fastForward(5000);
+  await expect(map).toHaveAttribute('data-risk', 'route_incomplete');
+  await expect(hits).toHaveCount(2);
+  await expect(hits.first()).toContainText('Route incompletion');
+  await expect(hits.first()).toContainText('Violation · 10.00 s');
+  await expect(hits.last()).toContainText('Collision');
+  await scrub(map, 7);
+  await expect(hits).toHaveCount(1);
+  await expect(hits.first()).toContainText('Collision');
+  await scrub(map, 1);
+  await expect(hits).toHaveCount(0);
+});
+
+test('the TTC stop follows the active Oracle even when a newer version exists', async ({ workspace: page, backend }) => {
   const draft = backend.drafts.get(ids.draft)!;
   draft.content = { ...draft.content, ...withParkedTraffic() };
   await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
-    { id: 'v7', name: 'Active', version: 7, isActive: true, ttcThresholdS: 1 },
-    { id: 'v8', name: 'New', version: 8, isActive: false, ttcThresholdS: 5 },
+    { id: 'v7', name: 'Active', version: 7, isActive: true, ttcThresholdS: 5, freezingMaxStillS: 20, routeGoalToleranceM: 15, disabledChecks: [] },
+    { id: 'v8', name: 'New', version: 8, isActive: false, ttcThresholdS: 1, freezingMaxStillS: 20, routeGoalToleranceM: 15, disabledChecks: [] },
   ] }));
   const map = await openDraft(page);
   const play = map.getByRole('button', { name: 'Play', exact: true });
@@ -570,6 +737,10 @@ test('scrubbing cannot bypass the minimum speed or create a timed Ego stop', asy
 });
 
 test('Town 3 catches an early red after a green override and clears the warning on rewind', async ({ workspace: page, backend }) => {
+  await page.route('**/api/v1/oracle-configs', route => route.fulfill({ json: [
+    { id: 'road', name: 'Oracle v2', version: 2, ttcThresholdS: 1.5, disabledChecks: [],
+      routeGoalToleranceM: 15, freezingMaxStillS: 20 },
+  ] }));
   const spawnPoints = [
     { index: 46, x: 9.185, y: -101.743, z: 0.275, yaw: -88.586 },
     { index: 238, x: 6.64, y: -156.769, z: 0.275, yaw: -88.586 },
@@ -593,13 +764,40 @@ test('Town 3 catches an early red after a green override and clears the warning 
   const map = await openDraft(page);
   await scrub(map, 1.5);
   await expect(map.getByRole('alert')).toHaveCount(0);
+  const rules = page.getByRole('list', { name: 'Oracle rules' });
+  const first = rules.getByRole('listitem').first();
+  await expect(first).toContainText('Collision');
+  await expect(rules.getByRole('listitem').nth(2)).toContainText('Traffic-light violation');
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
+  // Capture the initial displacements during the reorder, before a fast animation can finish.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const slides = await rules.evaluateHandle(list => {
+    const samples: number[][] = [];
+    new MutationObserver(() => {
+      samples.push(Array.from(list.children, row => {
+        const effect = row.getAnimations().find(animation => animation.id === 'rule-slide')?.effect;
+        if (!(effect instanceof KeyframeEffect)) return 0;
+        return Math.sign(new DOMMatrix(String(effect.getKeyframes()[0].transform)).m42);
+      }));
+    }).observe(list, { childList: true });
+    return samples;
+  });
   await scrub(map, 2.4);
   await expect(map.getByRole('alert')).toContainText('Traffic-light violation #2020');
   await expect(map.getByRole('slider', { name: 'Preview time' })).toHaveValue('2.1');
+  await expect(first).toContainText('Traffic-light violation');
+  await expect(first).toContainText('Violation · 2.10 s');
+  await expect(first).toHaveCSS('background-color', 'rgb(255, 241, 240)');
+  expect(await slides.jsonValue()).toEqual([[1, -1, -1, 0, 0]]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await scrub(map, 0.5);
   await expect(map.getByRole('alert')).toHaveCount(0);
+  await expect(first).toContainText('Collision');
+  await expect(rules.getByText(/Violation ·/)).toHaveCount(0);
   await scrub(map, 8);
   await expect(map).toHaveAttribute('data-risk', 'red_light');
+  await expect(first).toContainText('Violation · 2.10 s');
+  expect((await slides.jsonValue()).slice(1)).toEqual([[0, 0, 0, 0, 0], [0, 0, 0, 0, 0]]);
 });
 
 test('Town 3 keeps the second light at its own junction when Ego slows down', async ({ workspace: page, backend }) => {
