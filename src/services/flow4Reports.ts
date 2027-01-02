@@ -10,7 +10,7 @@ export type TestResult = {
   id: string;
   code: string;
   name: string;
-  createdAt: string;
+  createdAt?: string;
   rows: ResultRow[];
 };
 
