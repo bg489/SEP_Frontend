@@ -3,6 +3,7 @@ import { useFlow4Report } from "../hooks/useFlow4Report";
 import { useLocale } from "../localeContext";
 import { dateLabel } from "../services/flow3Campaigns";
 import { steps, type Report } from "../services/flow4Api";
+import { excludedRuns } from "../services/flow4Labels";
 import type { TeamApiClient } from "../services/teamContracts";
 import { Flow3Campaigns } from "./Flow3Campaigns";
 import { PublishedReports, ResultPicker } from "./Flow4Browser";
@@ -28,8 +29,8 @@ function ReportDetail({ client, initial, userId, close, onPublished }: {
   const vi = useLocale().locale === "vi";
   const { report, step, saved, pending, error, conflict, readOnly, canWrite, move, perform } = useFlow4Report(client, initial, userId);
   const [exportState, setExportState] = useState<"idle" | "working" | "error">("idle");
-  const { result, proposed, random, publishedAt, sourceChanged, errorRunIds, missingRunIds, blockedReason } = report;
-  const excluded = errorRunIds.length + missingRunIds.length;
+  const { result, proposed, random, publishedAt, sourceChanged, blockedReason } = report;
+  const excluded = excludedRuns(report, vi);
   const busy = !!pending;
   const names = vi ? ["Thứ tự đề xuất", "Thứ tự ngẫu nhiên", "Đường cong phát hiện tích lũy"]
     : ["Proposed Order", "Random Order", "Cumulative Detection Curve"];
@@ -49,7 +50,7 @@ function ReportDetail({ client, initial, userId, close, onPublished }: {
     setExportState("working");
     try {
       const { downloadReport } = await import("../services/flow4Pdf");
-      await downloadReport(result, proposed, random, publishedAt, vi);
+      await downloadReport(report, vi);
       setExportState("idle");
     } catch {
       setExportState("error");
@@ -75,9 +76,7 @@ function ReportDetail({ client, initial, userId, close, onPublished }: {
         <button className="btn btn-light f4-close" disabled={busy} aria-label={vi ? "Đóng" : "Close"} onClick={close}><Icon name="close" size={16} /></button>
       </div>
     </div>
-    {excluded > 0 && <p className="f4-notice">{vi
-      ? `Đã loại ${excluded} lượt chạy khỏi báo cáo (${errorRunIds.length} lỗi, ${missingRunIds.length} thiếu kết quả hợp lệ).`
-      : `${excluded} runs excluded from this report (${errorRunIds.length} errors, ${missingRunIds.length} missing valid results).`}</p>}
+    {excluded && <p className="f4-notice">{excluded}</p>}
     {publishedAt ? <>
       {exportState === "error" && <div role="alert" className="f3-error">
         {vi ? "Không thể xuất PDF. Vui lòng thử lại." : "Could not export the PDF. Please try again."}

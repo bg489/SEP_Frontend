@@ -3,7 +3,7 @@ import { usePages } from "../hooks/useFlow3Pages";
 import { useLocale } from "../localeContext";
 import { dateLabel, failureMessage, filteredCampaigns } from "../services/flow3Campaigns";
 import { flow4Api, type PublishedPage, type Report, type ReportSort } from "../services/flow4Api";
-import { percent } from "../services/flow4Labels";
+import { excludedRuns, percent } from "../services/flow4Labels";
 import type { TeamApiClient } from "../services/teamContracts";
 import { operationsApi, type TeamCampaign } from "../services/teamOperations";
 import { CampaignPager } from "./CampaignPicker";
@@ -144,7 +144,7 @@ function ResultRow({ client, campaign, open, preview }: PickerProps & { campaign
   // Only PASS/FAIL runs from the campaign's pinned Oracle enter the comparison.
   const runs = report?.result.rows;
   const fail = runs?.filter(row => row.violation != null).length;
-  const excluded = report && report.errorRunIds.length + report.missingRunIds.length;
+  const excluded = report && excludedRuns(report, vi);
   const draft = report?.status === "draft";
   const published = report?.status === "published";
   const action = published ? vi ? "Xem báo cáo" : "Review" : draft
@@ -152,12 +152,11 @@ function ResultRow({ client, campaign, open, preview }: PickerProps & { campaign
   return <tr>
     <td>
       <strong>{campaign.name}</strong><small>{campaign.code}{draft && (vi ? " · Bản nháp" : " · Draft")}</small>
-      {!!excluded && <small>{vi ? `Đã loại ${excluded} lượt lỗi hoặc thiếu kết quả`
-        : `Excluded ${excluded} ${excluded === 1 ? "run" : "runs"} with errors or missing results`}</small>}
+      {excluded && <small>{excluded}</small>}
       {report?.blockedReason && <small className="f3-warn">{report.blockedReason}</small>}
       {error !== undefined && <small className="f3-fail" role="alert">{error}</small>}
     </td>
-    <td data-label={vi ? "kịch bản" : "scenarios"}>{runs?.length ?? "—"}</td>
+    <td data-label={vi ? "lượt chạy" : "runs"}>{runs?.length ?? "—"}</td>
     <td className="f3-fail" data-label="FAIL">{fail ?? "—"}</td>
     <td className="f3-pass" data-label="PASS">{runs && fail !== undefined ? runs.length - fail : "—"}</td>
     <td>{dateLabel(campaign.createdAt)}</td>
@@ -190,7 +189,7 @@ export function ResultPicker({ client, open, close, preview }: PickerProps & { c
     <div className="f3-table f4-picker-list">
       <table>
         <thead><tr>
-          <th>{vi ? "Tên" : "Name"}</th><th>{vi ? "Số kịch bản" : "Scenario Amount"}</th>
+          <th>{vi ? "Tên" : "Name"}</th><th>{vi ? "Lượt chạy hợp lệ" : "Valid runs"}</th>
           <th>FAIL</th><th>PASS</th><th>{vi ? "Ngày tạo" : "Date of Creation"}</th>
           <th aria-label={vi ? "Thao tác" : "Actions"} />
         </tr></thead>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { usePages } from "../hooks/useFlow3Pages";
 import { useLocale } from "../localeContext";
-import { percent } from "../services/flow4Labels";
+import { curveCaption, percent } from "../services/flow4Labels";
 import type { OrderScore } from "../services/flow4Reports";
 import "./Flow4Analysis.css";
 
@@ -25,8 +25,8 @@ export function Flow4Curve({ proposed, random }: { proposed: OrderScore; random:
       <h3>{title}</h3>
       <span className="cm-badge">{vi ? m + " loại vi phạm" : m + (m === 1 ? " distinct violation" : " distinct violations")}</span>
     </div>
-    {!m ? <p className="f4-note">{vi ? "Tất cả kịch bản đều đạt. Không có vi phạm để vẽ đường cong."
-      : "All scenarios passed. There are no violations to plot."}</p> :
+    {!m ? <p className="f4-note">{vi ? "Tất cả lượt chạy hợp lệ đều đạt. Không có vi phạm để vẽ đường cong."
+      : "All valid runs passed. There are no violations to plot."}</p> :
       <div className="f4-curve-layout">
         <div className="f4-points">
           <div className="f3-table">
@@ -74,8 +74,7 @@ export function Flow4Curve({ proposed, random }: { proposed: OrderScore; random:
               <title>{percent((i + 1) / n, vi)} — {proposedLabel} {percent(proposed.curve[i] / m, vi)}, {randomLabel} {percent(random.curve[i] / m, vi)}</title>
             </rect>)}
           </svg>
-          <p>{vi ? "X là tỷ lệ kịch bản đã chạy. Y là tỷ lệ loại vi phạm đã phát hiện." :
-            "X is the share of scenarios run. Y is the share of distinct violations detected."}</p>
+          <p>{curveCaption(vi)}</p>
         </figure>
       </div>}
   </section>;

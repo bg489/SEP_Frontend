@@ -45,7 +45,7 @@ describe("Flow 4 order and curve views", () => {
   it("does not plot a misleading zero curve when all scenarios pass", () => {
     const allPass = score([], [0, 0, 0], null);
     render(<Flow4Curve proposed={allPass} random={allPass} />);
-    expect(screen.getByText(/All scenarios passed/)).toBeInTheDocument();
+    expect(screen.getByText(/All valid runs passed/)).toBeInTheDocument();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 });

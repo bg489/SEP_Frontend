@@ -85,6 +85,7 @@ describe("Flow 4 report browser", () => {
     expect(screen.queryByText("Campaign 0")).toBeNull();
     const blocked = within(screen.getByRole("row", { name: /Campaign 5/ }));
     expect(blocked.getByText("No eligible runs.")).toBeVisible();
+    expect(blocked.getByText("Excluded from APFD · 1 error")).toBeVisible();
     expect(blocked.getByRole("button", { name: "Create Report" })).toBeDisabled();
     await userEvent.click(blocked.getByRole("button", { name: "Preview" }));
     expect(preview).toHaveBeenCalledExactlyOnceWith("5");

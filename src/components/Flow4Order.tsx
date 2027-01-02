@@ -34,7 +34,7 @@ export function Flow4Order({ score, kind }: { score: OrderScore; kind: "proposed
     </div>
     {pager}
     <dl className="f4-stats">
-      <div><dt>{vi ? "Số kịch bản" : "Scenarios"}</dt><dd>{n}</dd></div>
+      <div><dt>{vi ? "Lượt chạy hợp lệ" : "Valid runs"}</dt><dd>{n}</dd></div>
       <div><dt>{vi ? "Số loại vi phạm" : "Distinct violations"}</dt><dd>{m}</dd></div>
     </dl>
     {score.apfd == null ? <p className="f4-note">
