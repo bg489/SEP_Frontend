@@ -32,6 +32,7 @@ export type AppPage =
   | "profile";
 
 export interface DemoUser {
+  id?: string;
   name: string;
   email: string;
   role: UserRole;
